@@ -14,9 +14,9 @@
     letter-spacing: 0.12em; text-transform: uppercase; pointer-events: none;
     text-shadow: 0 1px 4px #000;
   }
-  /* Match HUD — top centre, minimal. */
+  /* Match HUD — top centre, below the health bars. */
   #matchHud {
-    position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 10;
+    position: absolute; top: 62px; left: 50%; transform: translateX(-50%); z-index: 10;
     text-align: center; color: #fff; pointer-events: none;
     font: 13px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
     text-shadow: 0 1px 4px #000; display: none;
@@ -24,6 +24,21 @@
   #matchHud .hud-line { font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
   #matchHud .hud-msg { color: #f5b301; font-weight: 700; }
   #matchHud .hud-pin { color: #ff5a5a; font-weight: 800; font-size: 18px; letter-spacing: 0.2em; }
+  #matchHud .hud-count { color: #ff9d5c; font-weight: 800; font-size: 20px; letter-spacing: 0.15em; }
+  /* Health bars — one per fighter, across the top. */
+  #healthBars {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 10;
+    display: none; gap: 10px; pointer-events: none;
+    font: 700 12px/1.3 -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  #healthBars.on { display: flex; }
+  .hb { width: min(110px, 26vw); }
+  .hb .hb-name { color: #fff; text-shadow: 0 1px 3px #000; display: flex; justify-content: space-between; }
+  .hb .hb-bar { height: 9px; border-radius: 5px; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.35); overflow: hidden; margin-top: 2px; }
+  .hb .hb-fill { height: 100%; width: 100%; transition: width 0.15s ease; }
+  .hb.hit .hb-bar { border-color: #fff; box-shadow: 0 0 10px rgba(255,255,255,0.8); }
+  .hb.ko .hb-fill { background: #555 !important; }
+  .hb .hb-hp { color: rgba(255,255,255,0.85); }
   #skipEntranceBtn {
     position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); z-index: 30;
     border: 1px solid #e11d2e; background: #b91c1c; color: #fff; border-radius: 8px;
@@ -153,7 +168,8 @@
 <div id="perfectFlash">PERFECT!</div>
 <button id="blockBtn">BLOCK</button>
 <div id="joyBase"></div><div id="joyNub"></div>
-<div id="matchHud"><div class="hud-line" id="hudLine"></div><div class="hud-msg" id="hudMsg"></div><div class="hud-pin" id="hudPin"></div></div>
+<div id="healthBars"></div>
+<div id="matchHud"><div class="hud-line" id="hudLine"></div><div class="hud-msg" id="hudMsg"></div><div class="hud-pin" id="hudPin"></div><div class="hud-count" id="hudCount"></div></div>
 <button id="skipEntranceBtn" hidden>Skip entrances</button>
 <button id="endMatchBtn">End match</button>
 <div id="setupPanel" class="panel">
@@ -164,7 +180,7 @@
     <button class="type-btn" data-type="kotR">King of the Ring</button>
     <button class="type-btn" data-type="lcs">Last Cat Standing</button>
   </div>
-  <p id="matchTypeDesc">First pin or ring-out wins. 2–4 cats.</p>
+  <p id="matchTypeDesc">First pin, KO, or count-out wins. 2–4 cats.</p>
   <div id="catList"></div>
   <div class="row">
     <button id="loadGlbBtn">Load cat GLB…</button>
@@ -196,7 +212,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
    Blueprint C — Physics Ragdoll Rumble
    ----------------------------------------------------------------------------
    PHYSICS PASS: cannon-es world, ragdoll rigs, moves (grab / throw / pounce /
-   block), match rules (pin / ring-out / last cat standing) and a GLB loader.
+   block), match rules (pin / KO / count-out / last cat standing) and a GLB loader.
    The arena auto-loads the Double Agent stand-in cats (Moxie, Mabel,
    Margo) until Kyle's own cat GLBs arrive — no invented art. Ragdoll rigs
    are shape-agnostic physics bodies; a loaded GLB attaches to a rig's
@@ -250,14 +266,17 @@ scene.background = new THREE.Color(0x050510);
 scene.fog = new THREE.Fog(0x050510, 28 * S, 95 * S);
 
 // FOV 60 (was 45) so the 9 m ring fits a portrait phone screen. The home
-// view frames the ring + barricades from the +X side with the ramp and
-// stage visible beyond the ring — the ring fills ~3/4 of the width.
-// Camera distance is deliberately NOT scaled by the full 3x: the bigger
-// ring + closer camera is what makes the game read BIG on a phone.
+// view is an elevated broadcast three-quarter angle — hard-cam style, high
+// and pulled back, looking down ~32° from the east-southeast corner, so
+// the whole ring plus the floor around it reads and no ring post sits in
+// the centre (the camera is deliberately off the exact diagonal: a true
+// diagonal puts the near post dead-centre). The ring fills the width of
+// a portrait frame; the camera then follows the action centroid (see
+// updateCameraFollow) so the fight stays framed.
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 600);
-const CAM_HOME = new THREE.Vector3(5, 7, 16.5); // square-on to the south side: posts sit at the frame edges instead of dead centre, ring spans the width (was 15, 9.5, 13 — diagonal view put the near post mid-frame)     // default wide view
+const CAM_HOME = new THREE.Vector3(18, 13.5, 6); // elevated broadcast 3/4 angle, ~32° down from the east-southeast
 const CAM_START = new THREE.Vector3(-28, 17, 30);    // intro sweep start
-const TARGET_HOME = new THREE.Vector3(-1.5, 1.0, 0);
+const TARGET_HOME = new THREE.Vector3(0, 1.2, 0);
 camera.position.copy(CAM_START);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -399,9 +418,9 @@ scene.add(floor);
 // Ring — mat, apron, posts, pads, ropes, turnbuckles, steel steps
 // PHYSICS: mat + apron = one static box body, halfExtents
 //   (RING/2, MAT_TOP/2, RING/2) centred at y = MAT_TOP/2. Posts = 4 static
-//   cylinder bodies. Ropes are VISUAL ONLY in this pass — the physics pass
-//   will add either a low invisible wall at the rope line or a chain of
-//   small sphere bodies with distance constraints.
+//   cylinder bodies. Ropes are VISUAL ONLY (segmented, they wobble on
+//   impact) — there is deliberately no rope wall, so fights spill
+//   outside the ring and the ring edge never traps a cat.
 // ---------------------------------------------------------------------------
 const ringGroup = new THREE.Group();
 ringGroup.name = 'ring';
@@ -456,20 +475,42 @@ for (const c of cornerSigns) {
 }
 
 // Ropes: 3 heights x 4 sides, red, with turnbuckles at the ends.
+// SEGMENTED so they can wobble: each rope is 10 short cylinders whose
+// rest positions are stored; an impact sets the rope's amp and the
+// segments ride a decaying standing wave (see updateRopes /
+// wobbleRopesNear). There is deliberately no rope wall — fights spill
+// outside the ring, and the ropes are visual only.
 const ropesGroup = new THREE.Group();
 ropesGroup.name = 'ringRopes';
 ringGroup.add(ropesGroup);
+const ropes = []; // { side, heightIdx, y, segments: [{ mesh, rest, u }], amp, phase, normal }
+let ropeMaxDisp = 0; // largest segment displacement this frame (test API)
+const ROPE_SEGS = 10;
 const ropeLen = POST_OFFSET * 2;
-for (const y of ROPE_Y) {
+const ropeSegGeo = new THREE.CylinderGeometry(0.025 * S, 0.025 * S, ropeLen / ROPE_SEGS, 8);
+for (let hi = 0; hi < ROPE_Y.length; hi++) {
+  const y = ROPE_Y[hi];
   for (const side of [0, 1, 2, 3]) {
-    const ropeGeo = new THREE.CylinderGeometry(0.025 * S, 0.025 * S, ropeLen, 8);
-    const rope = new THREE.Mesh(ropeGeo, M.rope);
-    rope.castShadow = true;
-    if (side === 0)      { rope.position.set(0, y,  POST_OFFSET); rope.rotation.z = Math.PI / 2; }
-    else if (side === 1) { rope.position.set(0, y, -POST_OFFSET); rope.rotation.z = Math.PI / 2; }
-    else if (side === 2) { rope.position.set( POST_OFFSET, y, 0); rope.rotation.x = Math.PI / 2; }
-    else                 { rope.position.set(-POST_OFFSET, y, 0); rope.rotation.x = Math.PI / 2; }
-    ropesGroup.add(rope);
+    const alongX = side < 2; // sides 0/1 run along X (at +/-Z), sides 2/3 along Z (at +/-X)
+    const fixed = side === 0 ? POST_OFFSET : side === 1 ? -POST_OFFSET : side === 2 ? POST_OFFSET : -POST_OFFSET;
+    const normal = new THREE.Vector3(
+      side === 2 ? 1 : side === 3 ? -1 : 0, 0,
+      side === 0 ? 1 : side === 1 ? -1 : 0);
+    const rope = { side, heightIdx: hi, y, segments: [], amp: 0, phase: Math.random() * Math.PI * 2, normal };
+    for (let i = 0; i < ROPE_SEGS; i++) {
+      const u = (i + 0.5) / ROPE_SEGS;
+      const seg = new THREE.Mesh(ropeSegGeo, M.rope);
+      seg.castShadow = true;
+      const rest = alongX
+        ? new THREE.Vector3(-ropeLen / 2 + u * ropeLen, y, fixed)
+        : new THREE.Vector3(fixed, y, -ropeLen / 2 + u * ropeLen);
+      seg.position.copy(rest);
+      if (alongX) seg.rotation.z = Math.PI / 2;
+      else seg.rotation.x = Math.PI / 2;
+      ropesGroup.add(seg);
+      rope.segments.push({ mesh: seg, rest, u });
+    }
+    ropes.push(rope);
   }
   // Turnbuckles: small blocks where each rope meets each post.
   for (const c of cornerSigns) {
@@ -482,6 +523,82 @@ for (const y of ROPE_Y) {
       tb2.rotation.y = Math.PI / 2;
       tb2.position.set(c.x * 0.92, y, c.z);
       ropesGroup.add(tb2);
+    }
+  }
+}
+
+// --- Apron rumble + rope wobble (feel) ---
+// Big impacts shake the apron (and the mat, less) with a jitter that
+// decays over ~0.5 s, and set the nearest rope wobbling. The camera gets
+// a tiny micro-shake on the biggest impacts only (see animate).
+const rumble = { amp: 0, t: 0 };
+let apronRumbleOffset = 0; // current apron jitter magnitude (test API)
+function triggerRumble(strength) {
+  rumble.amp = Math.min(1.2, Math.max(rumble.amp, strength));
+  rumble.t = 0.5;
+}
+function updateRumble(dt) {
+  if (rumble.t <= 0) {
+    if (apron.position.x !== 0 || apron.position.z !== 0 || apron.position.y !== APRON_H / 2) {
+      apron.position.set(0, APRON_H / 2, 0);
+      mat.position.x = 0; mat.position.z = 0;
+    }
+    rumble.amp = 0;
+    apronRumbleOffset = 0;
+    return;
+  }
+  rumble.t -= dt;
+  const a = rumble.amp * Math.max(0, rumble.t / 0.5);
+  const j = 0.03 * S * a;
+  apron.position.x = (Math.random() - 0.5) * j * 2;
+  apron.position.z = (Math.random() - 0.5) * j * 2;
+  apron.position.y = APRON_H / 2 + (Math.random() - 0.5) * j;
+  mat.position.x = (Math.random() - 0.5) * j * 0.5;
+  mat.position.z = (Math.random() - 0.5) * j * 0.5;
+  apronRumbleOffset = Math.abs(apron.position.x) + Math.abs(apron.position.z);
+  if (rumble.t <= 0) {
+    apron.position.set(0, APRON_H / 2, 0);
+    mat.position.x = 0; mat.position.z = 0;
+    rumble.amp = 0;
+    apronRumbleOffset = 0;
+  }
+}
+// Wobble the rope nearest an impact point (nearest side + nearest height).
+function wobbleRopesNear(x, z, y, strength) {
+  const d = [
+    Math.abs(z - POST_OFFSET), Math.abs(z + POST_OFFSET),
+    Math.abs(x - POST_OFFSET), Math.abs(x + POST_OFFSET),
+  ];
+  let bi = 0;
+  for (let i = 1; i < 4; i++) if (d[i] < d[bi]) bi = i;
+  let hi = 0;
+  for (let i = 1; i < ROPE_Y.length; i++) if (Math.abs(y - ROPE_Y[i]) < Math.abs(y - ROPE_Y[hi])) hi = i;
+  const rope = ropes.find((r) => r.side === bi && r.heightIdx === hi);
+  if (rope) rope.amp = Math.min(1.5, rope.amp + strength);
+}
+// Standing-wave wobble along each rope; amplitude decays exponentially.
+// Segment displacement is mostly horizontal (outward normal) with a
+// smaller vertical component, so the rope visibly shudders.
+function updateRopes(dt) {
+  ropeMaxDisp = 0;
+  for (const rope of ropes) {
+    if (rope.amp < 0.005) {
+      if (rope.amp !== 0) {
+        for (const seg of rope.segments) seg.mesh.position.copy(seg.rest);
+        rope.amp = 0;
+      }
+      continue;
+    }
+    rope.amp *= Math.exp(-dt * 2.2);
+    rope.phase += dt * 16;
+    for (const seg of rope.segments) {
+      const w = rope.amp * Math.sin(Math.PI * seg.u) * Math.sin(rope.phase - seg.u * 5);
+      const disp = w * 0.18 * S;
+      seg.mesh.position.copy(seg.rest)
+        .addScaledVector(rope.normal, disp)
+        .add(new THREE.Vector3(0, w * 0.06 * S, 0));
+      const ad = Math.abs(disp);
+      if (ad > ropeMaxDisp) ropeMaxDisp = ad;
     }
   }
 }
@@ -524,24 +641,33 @@ function makeBarricade(length) {
   mid.position.y = h * 0.55;
   g.add(top, mid);
   const nBars = Math.max(2, Math.round(length / (0.9 * S)));
+  const inset = 0.06 * S; // end bars stay clear of the corners
   for (let i = 0; i <= nBars; i++) {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05 * S, h, 0.05 * S), M.barricade);
-    bar.position.set(-length / 2 + (i * length) / nBars, h / 2, 0);
+    bar.position.set(-length / 2 + inset + (i * (length - inset * 2)) / nBars, h / 2, 0);
     g.add(bar);
   }
   return g;
 }
 {
-  const sideLen = BARRICADE_DIST * 2 + 0.6 * S;
+  // Clean abutting corners: the +Z/-Z rails run the full span (2*D) and
+  // the +X/-X rails stop one rail-thickness short (2*D - t), so each side
+  // rail's end face butts against the neighbouring rail's inner face
+  // instead of crossing it. Previously every side ran 2*D + 0.6*S, so the
+  // rails crossed and overlapped at all four corners.
+  const D = BARRICADE_DIST;
+  const t = 0.06 * S; // rail thickness
+  const lenZ = D * 2;          // +Z / -Z sides (run along X)
+  const lenX = D * 2 - t;      // +X / -X sides (run along Z)
   const gapHalf = 1.5 * S; // ramp gap on the -X side
   const place = (g, x, z, rotY) => { g.position.set(x, 0, z); g.rotation.y = rotY; barricadesGroup.add(g); };
-  place(makeBarricade(sideLen),  BARRICADE_DIST, 0, Math.PI / 2);            // +X
-  place(makeBarricade(sideLen), 0,  BARRICADE_DIST, 0);                       // +Z
-  place(makeBarricade(sideLen), 0, -BARRICADE_DIST, 0);                       // -Z
+  place(makeBarricade(lenX),  D, 0, Math.PI / 2);            // +X
+  place(makeBarricade(lenZ), 0,  D, 0);                       // +Z
+  place(makeBarricade(lenZ), 0, -D, 0);                       // -Z
   // -X side, split in two around the ramp gap.
-  const segLen = (sideLen - gapHalf * 2) / 2;
-  place(makeBarricade(segLen), -BARRICADE_DIST,  (gapHalf + segLen / 2), Math.PI / 2);
-  place(makeBarricade(segLen), -BARRICADE_DIST, -(gapHalf + segLen / 2), Math.PI / 2);
+  const segLen = (lenX - gapHalf * 2) / 2;
+  place(makeBarricade(segLen), -D,  (gapHalf + segLen / 2), Math.PI / 2);
+  place(makeBarricade(segLen), -D, -(gapHalf + segLen / 2), Math.PI / 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -757,15 +883,18 @@ for (const c of cornerSigns) {                                        // posts
   b.position.set(c.x, POST_TOP / 2, c.z);
   world.addBody(b);
 }
-{ // barricades: one box per side (-X side split around the ramp gap)
+{ // barricades: one box per side (-X side split around the ramp gap).
+  // Lengths match the visual rails: full span on +Z/-Z, one rail-thickness
+  // short on +X/-X, so the corner boxes abut instead of overlapping.
   const BAR_H = 0.95 * S;
-  const sideLen = BARRICADE_DIST * 2 + 0.6 * S;
-  staticBox(0.05 * S, BAR_H / 2, sideLen / 2,  BARRICADE_DIST, BAR_H / 2, 0);
-  staticBox(sideLen / 2, BAR_H / 2, 0.05 * S, 0, BAR_H / 2,  BARRICADE_DIST);
-  staticBox(sideLen / 2, BAR_H / 2, 0.05 * S, 0, BAR_H / 2, -BARRICADE_DIST);
-  const gapHalf = 1.5 * S, segLen = (sideLen - gapHalf * 2) / 2;
-  staticBox(0.05, BAR_H / 2, segLen / 2, -BARRICADE_DIST, BAR_H / 2,  (gapHalf + segLen / 2));
-  staticBox(0.05, BAR_H / 2, segLen / 2, -BARRICADE_DIST, BAR_H / 2, -(gapHalf + segLen / 2));
+  const D = BARRICADE_DIST, t = 0.06 * S;
+  const lenZ = D * 2, lenX = D * 2 - t;
+  staticBox(0.05 * S, BAR_H / 2, lenX / 2,  D, BAR_H / 2, 0);
+  staticBox(lenZ / 2, BAR_H / 2, 0.05 * S, 0, BAR_H / 2,  D);
+  staticBox(lenZ / 2, BAR_H / 2, 0.05 * S, 0, BAR_H / 2, -D);
+  const gapHalf = 1.5 * S, segLen = (lenX - gapHalf * 2) / 2;
+  staticBox(0.05 * S, BAR_H / 2, segLen / 2, -D, BAR_H / 2,  (gapHalf + segLen / 2));
+  staticBox(0.05 * S, BAR_H / 2, segLen / 2, -D, BAR_H / 2, -(gapHalf + segLen / 2));
 }
 staticBox(2 * S, 0.6 * S, 2.5 * S, STAGE_X, 0.6 * S, 0);               // stage platform
 { // entrance ramp: rotated box, same pose as the visual ramp
@@ -776,19 +905,12 @@ staticBox(2 * S, 0.6 * S, 2.5 * S, STAGE_X, 0.6 * S, 0);               // stage 
 }
 staticBox(1.2 * S, 0.5 * S, 0.45 * S, 0, 0.5 * S, TABLE_Z);           // commentator desk
 staticBox(0.45 * S, 0.18 * S, 0.45 * S, -(POST_OFFSET + 0.75 * S), 0.09 * S, POST_OFFSET + 0.75 * S); // steel steps
-// Rope wall: LOW — up to the first rope only. Ropes are visual; this wall
-// keeps cats from walking out, but a thrown or pounced cat can clear it —
-// that is how ring-outs happen. (Alternative, not built: a chain of small
-// sphere bodies with distance constraints along each rope line.)
-{
-  const WALL_TOP = ROPE_Y[0];
-  const WALL_H = WALL_TOP - MAT_TOP;
-  const WALL_X = RING_HALF + 0.10; // just inside the rope line
-  staticBox(0.04, WALL_H / 2, WALL_X,  WALL_X, MAT_TOP + WALL_H / 2, 0);
-  staticBox(0.04, WALL_H / 2, WALL_X, -WALL_X, MAT_TOP + WALL_H / 2, 0);
-  staticBox(WALL_X, WALL_H / 2, 0.04, 0, MAT_TOP + WALL_H / 2,  WALL_X);
-  staticBox(WALL_X, WALL_H / 2, 0.04, 0, MAT_TOP + WALL_H / 2, -WALL_X);
-}
+// No rope wall: the low invisible wall from the physics pass was REMOVED
+// so fights spill outside the ring. Cats can be thrown or knocked out of
+// the ring and brawl on the arena floor; the ropes are visual only and the
+// ring edge never traps a cat. Getting back in: hop the apron (re-entry
+// assist in updateMatch) or pounce at an in-ring opponent, which arcs
+// back over the apron. Staying outside runs the 10-count (see updateMatch).
 
 // --- Ragdoll rig (shape-agnostic: physics bodies only) ---
 // Standing cat height derives from CAT_RING_SCALE; part sizes are fractions
@@ -888,7 +1010,13 @@ function createRagdollCat({ name, isPlayer = false, spawnIndex = 0, visualMode =
     bodies: { torso, head, foreL, foreR, hindL, hindR },
     constraints,
     visual: null, visualParts: null, visualMode, glb: null,
-    state: 'in', // 'in' | 'out' (ring-out) | 'ko' | 'waiting' (KOTR queue)
+    state: 'in', // 'in' | 'out' (counted out) | 'ko' | 'waiting' (KOTR queue)
+    hp: HP_MAX, maxHp: HP_MAX, koPending: false,
+    outTimer: 0, reentryCooldownUntil: 0, ropeBrushUntil: 0,
+    aiOverride: false, // test API: let the AI drive the player cat
+    lastMoveX: 0, lastMoveZ: 0, lastMoveAt: 0, // last move direction catMove was given + when (re-entry intent)
+    hopUntil: 0, // while hopping the apron, catMove damps horizontal push (see catMove)
+    barColor: color,
     blocking: false, blockUntil: 0,
     grabbing: null, grabbedBy: null, grabConstraint: null,
     pounceAt: -1, pounceCooldownUntil: 0, grabCooldownUntil: 0, lastGrabAttempt: 0,
@@ -898,6 +1026,7 @@ function createRagdollCat({ name, isPlayer = false, spawnIndex = 0, visualMode =
   };
   for (const [part, body] of Object.entries(cat.bodies)) bodyToCat.set(body.id, { cat, part });
   torso.addEventListener('collide', (e) => onTorsoCollide(cat, e));
+  torso.addEventListener('collide', (e) => onTorsoImpact(cat, e));
   cats.push(cat);
 
   if (visualMode === 'dummy') buildDummyVisual(cat, color);
@@ -968,6 +1097,8 @@ function resetCatToSpawn(cat, i) {
   releaseGrab(cat);
   if (cat.grabbedBy) releaseGrab(cat.grabbedBy);
   cat.state = 'in';
+  cat.hp = cat.maxHp; cat.koPending = false;
+  cat.outTimer = 0; cat.reentryCooldownUntil = 0; cat.ropeBrushUntil = 0;
   cat.downTimer = 0; cat.lastHitBy = null; cat.thrownAt = -1;
   cat.blocking = false; cat.blockUntil = 0;
   if (cat.visual) cat.visual.visible = true;
@@ -1024,6 +1155,17 @@ function nearestOpponent(cat) {
 }
 function findCat(name) { return cats.find((c) => c.name === name) || null; }
 
+// Surface height under a point: ring mat inside the ring, stage/ramp on
+// the entrance side, arena floor everywhere else. The stand spring uses
+// this so a cat brawling OUTSIDE the ring stands on the FLOOR instead of
+// floating up toward the mat.
+function surfaceYAt(x, z) {
+  if (Math.abs(x) < RING_HALF && Math.abs(z) < RING_HALF) return MAT_TOP;
+  if (x < STAGE_EDGE_X && Math.abs(z) < STAGE_W / 2) return STAGE_H;
+  if (x < RAMP_FOOT_X && Math.abs(z) < 1.1 * S) return entranceSurfaceY(x);
+  return 0;
+}
+
 // Stand-height assist: a soft vertical spring that keeps an upright cat's
 // torso at standing height. The ragdoll's ball-joint legs buckle otherwise
 // and the torso sinks, dragging its legs on the mat — which brakes walks
@@ -1032,7 +1174,7 @@ function applyStand(cat) {
   if (cat.state !== 'in' || cat.grabbedBy) return;
   const b = cat.bodies.torso;
   if (torsoUp(cat).y < 0.5) return;
-  const targetY = MAT_TOP + 0.51 * CAT_H;
+  const targetY = surfaceYAt(b.position.x, b.position.z) + 0.51 * CAT_H;
   const dy = targetY - b.position.y;
   if (dy <= 0.01) return;
   const F = Math.min(dy * 150, 50) - Math.max(0, b.velocity.y) * 6;
@@ -1072,8 +1214,25 @@ function applyBalance(cat) {
 const MOVE_SPEED = 2.4 * S; // m/s across the mat — scales with the ring
 function catMove(cat, dirX, dirZ, speedMul = 1) {
   if (cat.grabbedBy || cat.state !== 'in') return;
+  const now = performance.now() / 1000;
   const b = cat.bodies.torso;
   b.wakeUp();
+  // Rising over the apron (re-entry hop): while still below the mat top,
+  // don't grind the wall — damping the horizontal push lets the hop's
+  // vertical velocity survive instead of being eaten by wall friction.
+  // Once above the apron, drive inward on the hop's own direction so the
+  // cat lands inside even if the AI stopped steering (e.g. it toppled).
+  if (cat.hopUntil && now < cat.hopUntil) {
+    if (b.position.y > MAT_TOP + 0.3 && cat.hopDirX !== undefined) {
+      b.velocity.x = cat.hopDirX * 3.3 * S;
+      b.velocity.z = cat.hopDirZ * 3.3 * S;
+    } else {
+      b.velocity.x *= 0.3; b.velocity.z *= 0.3;
+    }
+    cat.lastMoveX = dirX; cat.lastMoveZ = dirZ; cat.lastMoveAt = now;
+    return;
+  }
+  cat.lastMoveX = dirX; cat.lastMoveZ = dirZ; cat.lastMoveAt = now;
   const sp = MOVE_SPEED * speedMul * (cat.grabbing ? 0.55 : 1) * (isDown(cat) ? 0.5 : 1);
   b.velocity.x = dirX * sp;
   b.velocity.z = dirZ * sp;
@@ -1142,6 +1301,8 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1) {
   if (!cat || cat.state !== 'in') return false;
   const now = performance.now() / 1000;
   if (now < cat.pounceCooldownUntil || cat.grabbedBy) return false;
+  // Pinned down at 30% HP or below: no escape — the count completes.
+  if (Match.pin.target === cat && cat.hp <= 0.3 * cat.maxHp) return false;
   cat.pounceCooldownUntil = now + 1.1;
   cat.pounceAt = now;
   // Tap-to-pounce names the target; a charged release names a direction
@@ -1185,11 +1346,14 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1) {
 }
 
 function kickOut(cat) {
+  // A pinned cat only escapes if it still has fight left (HP > 30% of max).
+  if (Match.pin.target === cat && cat.hp <= 0.3 * cat.maxHp) return false;
   const b = cat.bodies.torso;
   b.wakeUp();
   b.velocity.y = Math.max(b.velocity.y, 3.0 * S);
   b.angularVelocity.set((Math.random() - 0.5) * 8, 0, (Math.random() - 0.5) * 8);
   if (Match.pin.target === cat) Match.pin = { target: null, by: null, t: 0 };
+  return true;
 }
 
 function setBlock(cat, on) {
@@ -1212,8 +1376,27 @@ function setBlock(cat, on) {
   }
 }
 
+// --- Health + damage ---
+// HP 250 per cat. Pounce 5, throw impact 6–10 by impact speed —
+// tuned so an AI-vs-AI match runs about 1–3 minutes (measured headless).
+// Blocking halves throw damage and cuts pounce damage to 35%.
+// A KO is deferred to updateMatch (koPending) so a fall never fires from
+// inside a physics collide callback.
+const HP_MAX = 250;
+const DMG_POUNCE = 5, DMG_THROW_HARD = 10, DMG_THROW_SOFT = 6;
+function damageCat(cat, amount, source) {
+  if (!cat || cat.state !== 'in' || Match.state !== 'fighting') return;
+  if (amount <= 0) return;
+  cat.hp = Math.max(0, cat.hp - amount);
+  if (source) cat.lastHitBy = source;
+  flashHealthBar(cat);
+  triggerRumble(Math.min(1, amount / 18));
+  updateHUD();
+  if (cat.hp <= 0) cat.koPending = true;
+}
+
 // Pounce impact: a fresh pounce landing on an opponent shoves them.
-// A blocking opponent takes 35% of the force.
+// A blocking opponent takes 35% of the force (and of the damage).
 function onTorsoCollide(cat, e) {
   const now = performance.now() / 1000;
   if (now - cat.pounceAt > 0.9 || now - cat.pounceAt < 0) return;
@@ -1228,12 +1411,31 @@ function onTorsoCollide(cat, e) {
   target.bodies.torso.wakeUp();
   target.bodies.torso.applyImpulse(new CANNON.Vec3(dir.x * 3.6 * S * scale, 1.6 * S * scale, dir.z * 3.6 * S * scale));
   target.lastHitBy = cat;
+  damageCat(target, DMG_POUNCE * scale, cat);
+  wobbleRopesNear(tp.x, tp.z, tp.y, 0.6);
   cat.pounceAt = -1; // one hit per pounce
+}
+
+// Throw impact: the first hard contact after a throw hurts the thrown cat.
+// 18 on a hard impact (posts, floor, another cat), 12 on a soft one.
+// Blocking halves it. Consumed once per throw; a soft touch does not
+// consume it, but the window closes 2 s after the throw.
+function onTorsoImpact(cat, e) {
+  if (cat.thrownAt < 0) return;
+  const now = performance.now() / 1000;
+  if (now - cat.thrownAt > 2) { cat.thrownAt = -1; return; }
+  const impact = Math.abs(e.contact ? e.contact.getImpactVelocityAlongNormal() : 0);
+  if (impact < 3) return;
+  cat.thrownAt = -1;
+  const dmg = (impact > 6 ? DMG_THROW_HARD : DMG_THROW_SOFT) * (isBlocking(cat) ? 0.5 : 1);
+  const p = cat.bodies.torso.position;
+  damageCat(cat, dmg, cat.lastHitBy);
+  wobbleRopesNear(p.x, p.z, p.y, 1.0);
 }
 
 // --- Simple AI: approach, grab, throw, pounce, block ---
 function updateAI(cat, dt) {
-  if (!cat || cat.isPlayer || cat.state !== 'in' || Match.state !== 'fighting') return;
+  if (!cat || (cat.isPlayer && !cat.aiOverride) || cat.state !== 'in' || Match.state !== 'fighting') return;
   if (cat.grabbedBy) return;
   const now = performance.now() / 1000;
   if (now < cat.staggerUntil) return;
@@ -1258,13 +1460,41 @@ function updateAI(cat, dt) {
   if (isDown(cat)) { if (roll < 0.5) doPounce(cat); return; }
   if (d < 0.6 * S) {
     if (roll < 0.45) tryGrab(cat);
-    else if (roll < 0.7) doPounce(cat);
-    else if (roll < 0.78) { cat.ai.moveDir.set(-dx / d, 0, -dz / d); cat.ai.moveUntil = now + 0.25; }
+    else if (roll < 0.6) doPounce(cat);
+    else if (roll < 0.68) { cat.ai.moveDir.set(-dx / d, 0, -dz / d); cat.ai.moveUntil = now + 0.25; }
     else { cat.ai.moveDir.set(dx / d, 0, dz / d); cat.ai.moveUntil = now + 0.3; }
     return;
   }
-  // Approach — but steer back to the centre near the ropes.
-  if (r > RING_HALF - 0.25) { cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); }
+  // Outside the ring: brawl if the target is out here too, otherwise head
+  // back in (steer to the edge, then pounce at an in-ring opponent to arc
+  // back over the apron).
+  const outside = r > RING_HALF + 0.2;
+  if (outside) {
+    const targetOut = Math.hypot(tp.x, tp.z) > RING_HALF + 0.2;
+    // Been out too long: break off and head back to the ring, even mid-brawl,
+    // so an outside fight naturally migrates back inside.
+    if (cat.outTimer > 6) {
+      cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); cat.ai.moveUntil = now + 0.3;
+      if (r < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
+      return;
+    }
+    if (targetOut && d < 2.5 * S) {
+      cat.ai.moveDir.set(dx / d, 0, dz / d); cat.ai.moveUntil = now + 0.3;
+      if (d < 0.6 * S && roll < 0.45) tryGrab(cat);
+      else if (d < 1.2 * S && roll < 0.4) doPounce(cat);
+      return;
+    }
+    cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); cat.ai.moveUntil = now + 0.3;
+    if (r < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
+    return;
+  }
+  // Approach — chase an outside target out of the ring, otherwise steer
+  // back to the centre near the ropes.
+  if (r > RING_HALF - 0.25) {
+    const targetOut = Math.hypot(tp.x, tp.z) > RING_HALF;
+    if (targetOut && d < 1.5 * S) { cat.ai.moveDir.set(dx / d, 0, dz / d); }
+    else { cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); }
+  }
   else { cat.ai.moveDir.set(dx / d, 0, dz / d); }
   cat.ai.moveUntil = now + 0.3;
   if (d < 1.2 * S && roll > 0.92) {
@@ -1273,7 +1503,7 @@ function updateAI(cat, dt) {
   }
 }
 
-// --- Match engine: pin / ring-out / last cat standing / King of the Ring ---
+// --- Match engine: pin / KO / count-out / last cat standing / King of the Ring ---
 const Match = {
   type: 'ffa',          // 'ffa' | 'kotR' | 'lcs'
   state: 'setup',       // 'setup' | 'entrances' | 'fighting' | 'over'
@@ -1326,6 +1556,7 @@ function endMatch(winner) {
 
 function endMatchToSetup() {
   stopEntrances();
+  restoreGameCamera();
   Match.state = 'setup';
   Match.winner = null;
   Match.pin = { target: null, by: null, t: 0 };
@@ -1355,12 +1586,12 @@ function firstAlive() {
 function onFall(winner, loser, how) {
   if (loser.state !== 'in') return;
   Match.falls++;
-  loser.state = how === 'ring-out' ? 'out' : 'ko';
+  loser.state = how === 'count-out' ? 'out' : 'ko';
   if (loser.grabbing) releaseGrab(loser);
   if (loser.grabbedBy) releaseGrab(loser.grabbedBy);
   if (how === 'pin') Match.message = `PIN! ${winner ? winner.name : 'Nobody'} beats ${loser.name}`;
-  else if (how === 'ring-out') Match.message = `RING OUT — ${loser.name}!`;
-  else Match.message = `${loser.name} is down for the count!`;
+  else if (how === 'count-out') Match.message = `COUNTED OUT — ${loser.name} never made it back!`;
+  else Match.message = `${loser.name} is knocked out!`;
   if (Match.type === 'ffa') { endMatch(winner || firstAlive()); return; }
   if (Match.type === 'lcs') { checkWin(); return; }
   // King of the Ring
@@ -1386,12 +1617,17 @@ function checkWin() {
   else if (inRing.length === 0) endMatch(null);
 }
 
+// Pins only count inside the ring.
+function inRing(cat) {
+  const p = cat.bodies.torso.position;
+  return Math.hypot(p.x, p.z) < RING_HALF;
+}
 function updatePin(dt) {
   let target = null, by = null;
   for (const cat of Match.fighters) {
-    if (cat.state !== 'in' || !isDown(cat)) continue;
+    if (cat.state !== 'in' || !isDown(cat) || !inRing(cat)) continue;
     for (const o of Match.fighters) {
-      if (o === cat || o.state !== 'in' || !isUpright(o)) continue;
+      if (o === cat || o.state !== 'in' || !isUpright(o) || !inRing(o)) continue;
       const d = Math.hypot(
         cat.bodies.torso.position.x - o.bodies.torso.position.x,
         cat.bodies.torso.position.z - o.bodies.torso.position.z);
@@ -1401,7 +1637,16 @@ function updatePin(dt) {
   }
   if (target) {
     if (Match.pin.target !== target || Match.pin.by !== by) Match.pin = { target, by, t: 0 };
+    const prevT = Match.pin.t;
     Match.pin.t += dt;
+    // The 2-count: a cat with fight left (HP > 30% of max) kicks out and
+    // the pin resets. At 30% or below there is no kick-out — the count goes on.
+    if (prevT < 2 && Match.pin.t >= 2 && target.hp > 0.3 * target.maxHp) {
+      kickOut(target);
+      Match.message = `${target.name} kicks out at two!`;
+      Match.pin = { target: null, by: null, t: 0 };
+      return;
+    }
     if (Match.pin.t >= 3) {
       const winner = by;
       Match.pin = { target: null, by: null, t: 0 };
@@ -1412,26 +1657,99 @@ function updatePin(dt) {
   }
 }
 
+// Outside the ring, for the count: past the ropes and low, or well clear.
+function isOutsideRing(cat) {
+  const p = cat.bodies.torso.position;
+  const r = Math.hypot(p.x, p.z);
+  return (r > RING_HALF + 0.35 && p.y < MAT_TOP + 0.15) || r > RING_HALF + 0.6;
+}
+
 function updateMatch(dt) {
   if (Match.state !== 'fighting') return;
+  // The count only runs while the fight is inside: if EVERYONE is outside
+  // brawling, the count pauses (it punishes stalling outside, not an
+  // outside brawl — or every spill would end the match in 10 s).
+  const anyInside = Match.fighters.some((c) => c.state === 'in' && !isOutsideRing(c));
   for (const cat of Match.fighters) {
     if (Match.state !== 'fighting') break;
     if (cat.state !== 'in') continue;
+    // KO from damage (deferred out of the collide callback).
+    if (cat.koPending) { cat.koPending = false; onFall(cat.lastHitBy, cat, 'ko'); continue; }
     const p = cat.bodies.torso.position;
     const r = Math.hypot(p.x, p.z);
-    // Ring-out: past the ropes and down at floor level, or well clear of the ring.
-    if ((r > RING_HALF + 0.35 && p.y < MAT_TOP + 0.15) || r > RING_HALF + 0.6) {
-      onFall(cat.lastHitBy, cat, 'ring-out');
-      continue;
+    // Outside the ring: the 10-count runs. Fighting outside is legal —
+    // only staying out loses the fall.
+    const outside = isOutsideRing(cat);
+    if (outside) {
+      if (anyInside) {
+        cat.outTimer += dt;
+        if (cat.outTimer >= 10) { onFall(cat.lastHitBy, cat, 'count-out'); continue; }
+      }
+      // else: everyone is outside — the count pauses while the brawl is out here.
+    } else {
+      cat.outTimer = 0;
     }
-    // KO: on its back and still for 5 s with nobody pinning it.
+    // Re-entry assist: close to the edge and moving inward, hop the apron.
+    updateReentry(cat);
+    // Rope brush: shoving past a rope line at speed makes it wobble.
+    brushRopes(cat);
+    // KO: on its back and still. At 40 HP or below, 5 s down ends the fall;
+    // a healthier cat gets 15 s (the AI keeps trying to right it) so a
+    // single knockdown does not end a full-HP cat's match.
     if (isDown(cat)) {
       cat.downTimer += dt;
-      if (cat.downTimer > 5) { onFall(cat.lastHitBy, cat, 'ko'); continue; }
+      const koAt = cat.hp <= 0.4 * cat.maxHp ? 5 : 15;
+      if (cat.downTimer > koAt) { onFall(cat.lastHitBy, cat, 'ko'); continue; }
     } else cat.downTimer = 0;
   }
   if (Match.state !== 'fighting') return;
   updatePin(dt);
+}
+
+// Re-entry assist: a cat outside the ring, close to the edge and moving
+// inward, gets a hop onto the apron so the fight can come back in.
+// Intent ONLY, and it must be FRESH (steered in the last 0.75 s): a cat
+// pressed against the apron has ~zero velocity (the wall stops it), but its
+// move direction still points in — while a frozen, idle, or merely drifting
+// cat (knocked, jostled, landing) has no fresh intent and must NOT hop,
+// or count-outs break and idle cats bounce themselves back in.
+function updateReentry(cat) {
+  const now = performance.now() / 1000;
+  if (now < cat.reentryCooldownUntil) return;
+  if (torsoUp(cat).y < 0.3) return; // must not be flat on its back to hop the apron
+  const p = cat.bodies.torso.position;
+  const r = Math.hypot(p.x, p.z);
+  if (r <= RING_HALF || r > RING_HALF + 1.2) return;
+  const intentFresh = (now - (cat.lastMoveAt || 0)) < 0.75;
+  if (!intentFresh) return;
+  const intentInward = -(p.x * cat.lastMoveX + p.z * cat.lastMoveZ) / (r || 1);
+  if (intentInward < 0.3) return;
+  const b = cat.bodies.torso;
+  b.wakeUp();
+  // Hop strength: must clear the 1.95 m mat from the floor — a 4.2 m/s hop
+  // only rises ~0.9 m and never clears it (wall friction eats the rest).
+  // 5*S = 7.5 m/s rises ~2.9 m, clearing the apron with margin.
+  b.velocity.y = Math.max(b.velocity.y, 5 * S);
+  // Remember the inward direction: once above the apron, the hop drives
+  // the cat inside on this heading (see catMove's hop lockout).
+  cat.hopDirX = -p.x / (r || 1); cat.hopDirZ = -p.z / (r || 1);
+  cat.hopUntil = now + 0.35;
+  cat.reentryHops = (cat.reentryHops || 0) + 1;
+  cat.reentryCooldownUntil = now + 0.8;
+}
+
+// Rope brush: a cat shoving past a rope line at speed makes it wobble.
+function brushRopes(cat) {
+  const now = performance.now() / 1000;
+  if (now < cat.ropeBrushUntil) return;
+  const p = cat.bodies.torso.position;
+  const r = Math.max(Math.abs(p.x), Math.abs(p.z)); // Chebyshev distance to the rope square
+  if (Math.abs(r - POST_OFFSET) > 0.45) return;
+  if (p.y < MAT_TOP || p.y > MAT_TOP + 1.5 * S) return;
+  const v = cat.bodies.torso.velocity;
+  if (Math.hypot(v.x, v.z) < 1.0 * S) return;
+  cat.ropeBrushUntil = now + 0.4;
+  wobbleRopesNear(p.x, p.z, p.y, 0.25);
 }
 
 // --- Entrances: unique per-cat walk-ins at match start ---
@@ -1544,6 +1862,20 @@ function restoreGameCamera() {
   controls.enabled = true;
   controls.update();
   hideNameCard();
+}
+
+// Broadcast follow: ease the orbit target toward the action centroid so
+// the fight stays framed. Small weight — the view tracks the action
+// without whipping around.
+function updateCameraFollow(dt) {
+  const fighters = Match.fighters.filter((c) => c.state === 'in');
+  if (!fighters.length) return;
+  let cx = 0, cz = 0;
+  for (const c of fighters) { cx += c.bodies.torso.position.x; cz += c.bodies.torso.position.z; }
+  cx /= fighters.length; cz /= fighters.length;
+  const goal = new THREE.Vector3(cx * 0.45, TARGET_HOME.y, cz * 0.45);
+  const k = 1 - Math.exp(-dt * 1.4);
+  controls.target.lerp(goal, k);
 }
 
 const Entrance = {
@@ -1961,7 +2293,7 @@ window.addEventListener('keyup', (e) => {
 
 function updatePlayer(dt) {
   const player = playerCat();
-  if (!player || Match.state !== 'fighting' || player.state !== 'in') return;
+  if (!player || player.aiOverride || Match.state !== 'fighting' || player.state !== 'in') return;
   const now = performance.now() / 1000;
   // A fresh pounce owns the player's velocity for its flight — moving or
   // braking here would kill the leap on the very next frame.
@@ -2381,6 +2713,7 @@ function addCatFromGLTF(gltf, baseName) {
   let name = baseName, n = 2;
   while (cats.some((c) => c.name === name)) name = `${baseName} ${n++}`;
   const cat = createRagdollCat({ name, isPlayer: cats.length === 0, spawnIndex: cats.length, visualMode: 'glb' });
+  cat.barColor = entranceConfig(cat).lasers;
   attachGLB(cat, gltf.scene);
   // Animation: mixer on the loaded model + this cat's own clips into the
   // pool (own name first, then Mabel/Margo/Moxie/More — same 33-bone rig).
@@ -2568,9 +2901,9 @@ function updateCatClips() {
 
 // --- Setup panel + HUD ---
 const MATCH_DESCS = {
-  ffa: 'First pin or ring-out wins. 2–4 cats.',
-  kotR: 'One champion defends the crown. Challengers enter one at a time — pin or ring out the champion to take it.',
-  lcs: 'Pin, ring out, or knock out your rivals. Last cat in the ring wins.',
+  ffa: 'First pin, KO, or count-out wins. 2–4 cats.',
+  kotR: 'One champion defends the crown. Challengers enter one at a time — pin, KO, or count out the champion to take it.',
+  lcs: 'Pin, KO, or count out your rivals. Last cat in the ring wins.',
 };
 let selectedMatchType = 'ffa';
 
@@ -2629,6 +2962,41 @@ window.addEventListener('drop', (e) => {
   for (const f of e.dataTransfer.files) loadCatGLB(f);
 });
 
+// Health bars: one per fighter, rebuilt when the fighter set changes.
+function updateHealthBars() {
+  const wrap = document.getElementById('healthBars');
+  if (Match.state === 'setup' || !Match.fighters.length) { wrap.classList.remove('on'); wrap.innerHTML = ''; wrap.dataset.key = ''; return; }
+  wrap.classList.add('on');
+  const key = Match.fighters.map((c) => c.name).join('|');
+  if (wrap.dataset.key !== key) {
+    wrap.dataset.key = key;
+    wrap.innerHTML = '';
+    for (const c of Match.fighters) {
+      const d = document.createElement('div');
+      d.className = 'hb'; d.id = `hb-${c.index}`;
+      d.innerHTML = '<div class="hb-name"><span></span><span class="hb-hp"></span></div><div class="hb-bar"><div class="hb-fill"></div></div>';
+      d.querySelector('.hb-name span').textContent = c.name;
+      wrap.appendChild(d);
+    }
+  }
+  for (const c of Match.fighters) {
+    const d = document.getElementById(`hb-${c.index}`);
+    if (!d) continue;
+    const fill = d.querySelector('.hb-fill');
+    fill.style.background = '#' + c.barColor.toString(16).padStart(6, '0');
+    fill.style.width = `${Math.max(0, Math.round((c.hp / c.maxHp) * 100))}%`;
+    d.querySelector('.hb-hp').textContent = `${Math.ceil(c.hp)}`;
+    d.classList.toggle('ko', c.state === 'ko' || c.hp <= 0);
+  }
+}
+function flashHealthBar(cat) {
+  const d = document.getElementById(`hb-${cat.index}`);
+  if (!d) return;
+  d.classList.add('hit');
+  clearTimeout(cat._hbTimer);
+  cat._hbTimer = setTimeout(() => d.classList.remove('hit'), 220);
+}
+
 function updateHUD() {
   const hud = document.getElementById('matchHud');
   if (Match.state === 'setup') { hud.style.display = 'none'; return; }
@@ -2644,6 +3012,16 @@ function updateHUD() {
   } else {
     pinEl.textContent = '';
   }
+  // Referee count: the cat furthest into an outside 10-count.
+  const countEl = document.getElementById('hudCount');
+  let counting = null;
+  for (const c of Match.fighters) {
+    if (c.state === 'in' && c.outTimer > 0.5 && (!counting || c.outTimer > counting.outTimer)) counting = c;
+  }
+  countEl.textContent = (counting && Match.state === 'fighting')
+    ? `COUNT ${Math.min(10, Math.floor(counting.outTimer) + 1)} — ${counting.name} outside!`
+    : '';
+  updateHealthBars();
   // Touch: the Block button lives only while fighting.
   document.getElementById('blockBtn').classList.toggle('on', Match.state === 'fighting');
 }
@@ -2728,7 +3106,7 @@ function animate() {
     for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
     updatePlayer(dt);
     updateTouch(dt);
-    for (const cat of cats) if (!cat.isPlayer) updateAI(cat, dt);
+    for (const cat of cats) if (!cat.isPlayer || cat.aiOverride) updateAI(cat, dt);
     updateMatch(dt);
     updateHUD();
   }
@@ -2743,8 +3121,11 @@ function animate() {
   } else if (!Entrance.active) {
     // During entrances the camera is driven by updateEntranceCamera —
     // OrbitControls.update would fight it by re-aiming at its target.
+    if (Match.state === 'fighting') updateCameraFollow(dt);
     controls.update();
   }
+  updateRumble(dt);
+  updateRopes(dt);
 
   // Scrolling apron text.
   apronTexture.offset.x -= dt * 0.06;
@@ -2768,7 +3149,15 @@ function animate() {
     }
   }
 
+  // Camera micro-shake on the biggest impacts (small — not nauseating).
+  let shakeOffset = null;
+  if (rumble.t > 0 && rumble.amp >= 0.8) {
+    const sa = 0.05 * S * rumble.amp * (rumble.t / 0.5);
+    shakeOffset = new THREE.Vector3((Math.random() - 0.5) * sa, (Math.random() - 0.5) * sa, (Math.random() - 0.5) * sa);
+    camera.position.add(shakeOffset);
+  }
   renderer.render(scene, camera);
+  if (shakeOffset) camera.position.sub(shakeOffset);
 }
 animate();
 
@@ -2814,6 +3203,7 @@ window.__fwfArena = {
         grabbedBy: c.grabbedBy ? c.grabbedBy.name : null,
         blocking: isBlocking(c),
         downTimer: c.downTimer,
+        hp: Math.round(c.hp * 10) / 10, outTimer: Math.round(c.outTimer * 10) / 10,
         pin: Match.pin.target ? { target: Match.pin.target.name, by: Match.pin.by.name, t: Match.pin.t } : null,
       };
     },
@@ -2825,6 +3215,7 @@ window.__fwfArena = {
       queue: Match.queue.map((c) => c.name),
       inRing: Match.fighters.filter((c) => c.state === 'in').map((c) => c.name),
       all: Match.fighters.map((c) => ({ name: c.name, state: c.state })),
+      counts: Match.fighters.map((c) => ({ name: c.name, outTimer: Math.round(c.outTimer * 10) / 10 })),
     }),
     // Headless-verification helper: advance the simulation by `seconds` of
     // game time WITHOUT rendering. SwiftShader renders at <1 FPS, so a 3 s
@@ -2843,6 +3234,7 @@ window.__fwfArena = {
           updateCatClips();
           for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
           updateHUD();
+          updateRumble(dt); updateRopes(dt);
           continue;
         }
         for (const cat of cats) { applyBalance(cat); applyStand(cat); }
@@ -2852,11 +3244,13 @@ window.__fwfArena = {
         for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
         updatePlayer(dt);
         updateTouch(dt);
-        for (const cat of cats) if (!cat.isPlayer) updateAI(cat, dt);
+        for (const cat of cats) if (!cat.isPlayer || cat.aiOverride) updateAI(cat, dt);
         updateMatch(dt);
+        if (Match.state === 'fighting') updateCameraFollow(dt);
         updateHUD();
+        updateRumble(dt); updateRopes(dt);
       }
-      return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null, entrance: Entrance.active ? { current: Entrance.current ? Entrance.current.name : null, t: Entrance.t } : null };
+      return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null, entrance: Entrance.active ? { current: Entrance.current ? Entrance.current.name : null, t: Entrance.t } : null, hp: Match.fighters.map((c) => ({ name: c.name, hp: Math.round(c.hp) })), counts: Match.fighters.map((c) => Math.round(c.outTimer * 10) / 10) };
     },
     entrance: () => ({ active: Entrance.active, current: Entrance.current ? Entrance.current.name : null, t: Entrance.t, queue: Entrance.queue.map((c) => c.name), fogPuffs: fogPuffs.length, pyroVisible: pyroPoints.visible, lasersVisible: entranceGroup.visible }),
     skipEntrances: () => skipEntrances(),
@@ -2867,6 +3261,35 @@ window.__fwfArena = {
     throw: (name) => doThrow(findCat(name)),
     pounce: (name) => doPounce(findCat(name)),
     setBlock: (name, on) => setBlock(findCat(name), on),
+    aiControl: (name, on) => { const c = findCat(name); if (c) c.aiOverride = !!on; },
+    setHp: (name, hp) => { const c = findCat(name); if (c) { c.hp = hp; updateHUD(); } },
+    damage: (name, amount) => { const c = findCat(name); if (c) damageCat(c, amount, null); },
+    rumble: (strength) => triggerRumble(strength),
+    rumbleState: () => ({ amp: Math.round(rumble.amp * 1000) / 1000, t: Math.round(rumble.t * 100) / 100, offset: Math.round(apronRumbleOffset * 1000) / 1000 }),
+    ropeWobble: (x, z, y, strength) => wobbleRopesNear(x, z, y, strength),
+    ropeWobbleState: () => ({ maxDisp: Math.round(ropeMaxDisp * 1000) / 1000, maxAmp: Math.round(Math.max(0, ...ropes.map((r) => r.amp)) * 1000) / 1000 }),
+    cameraTarget: () => controls.target.toArray(),
+    reentryState: (name) => {
+      const c = findCat(name);
+      if (!c) return null;
+      const p = c.bodies.torso.position;
+      return {
+        up: torsoUp(c).toArray(),
+        lastMove: [Math.round(c.lastMoveX * 100) / 100, Math.round(c.lastMoveZ * 100) / 100],
+        lastMoveAt: Math.round(c.lastMoveAt * 100) / 100,
+        nextThink: c.ai.nextThink === Infinity ? 'Inf' : Math.round(c.ai.nextThink * 100) / 100,
+        moveUntil: Math.round(c.ai.moveUntil * 100) / 100,
+        cooldownUntil: Math.round(c.reentryCooldownUntil * 100) / 100,
+        now: Math.round(performance.now() / 100) / 10,
+        hops: c.reentryHops || 0,
+        r: Math.round(Math.hypot(p.x, p.z) * 100) / 100,
+        vel: c.bodies.torso.velocity.toArray().map((v) => Math.round(v * 100) / 100),
+      };
+    },
+    postScreen: () => { const v = new THREE.Vector3(POST_OFFSET, POST_TOP, POST_OFFSET).project(camera); return { x: (v.x + 1) / 2 * window.innerWidth, y: (1 - v.y) / 2 * window.innerHeight, behind: v.z > 1 }; },
+    healthBars: () => [...document.querySelectorAll('#healthBars .hb')].map((d) => ({ name: d.querySelector('.hb-name span').textContent, hp: d.querySelector('.hb-hp').textContent, width: d.querySelector('.hb-fill').style.width })),
+    hudCount: () => document.getElementById('hudCount').textContent,
+    surfaceY: (x, z) => surfaceYAt(x, z),
     teleport: (name, x, y, z) => { const c = findCat(name); if (c) poseCat(c, x, y, z); },
     setTorsoQuat: (name, x, y, z, w) => { const c = findCat(name); if (c) poseCat(c, c.bodies.torso.position.x, c.bodies.torso.position.y, c.bodies.torso.position.z, new CANNON.Quaternion(x, y, z, w)); },
     setTorsoVel: (name, x, y, z) => { const c = findCat(name); if (c) c.bodies.torso.velocity.set(x, y, z); },
