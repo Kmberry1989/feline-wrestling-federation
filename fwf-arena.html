@@ -1983,12 +1983,17 @@ function hideNameCard() {
   document.getElementById('nameCard').classList.remove('on');
 }
 
-// Entrance camera: wrestling-broadcast cuts. Taunt beat first (low
-// close-up on the rearing cat), then the four walk-in shots — low ramp
-// reveal, tracking close-up, wide as they enter the ring, brief orbit —
-// with the camera side varied per cat so no two entrances shoot alike.
-// Hard cuts between shots, smooth follow within a shot. Restores the
-// gameplay camera when the sequence ends.
+// Entrance camera: wrestling-broadcast cuts. Taunt beat first — a TIGHT
+// HEADSHOT on the rearing cat (see below) — then the four walk-in shots —
+// low ramp reveal, tracking close-up, wide as they enter the ring, brief
+// orbit — with the camera side varied per cat so no two entrances shoot
+// alike. Hard cuts between shots, smooth follow within a shot. Restores
+// the gameplay camera when the sequence ends.
+function headPos(cat) {
+  // Head height of the (rearing) cat: torso + 3/4 of the standing height.
+  const p = cat.bodies.torso.position;
+  return new THREE.Vector3(p.x, p.y + CAT_H * 0.75, p.z);
+}
 function updateEntranceCamera(dt) {
   const E = Entrance;
   const cat = E.current;
@@ -1999,10 +2004,25 @@ function updateEntranceCamera(dt) {
   const shot = E.t < TAUNT_DUR ? -1 : E.t < 5.5 ? 0 : E.t < 8.5 ? 1 : E.t < 10 ? 2 : 3;
   const look = new THREE.Vector3();
   const pos = new THREE.Vector3();
+  if (shot !== -1 && camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
   if (shot === -1) {
-    // Taunt beat: low close-up from the ring side, looking up at the cat.
-    pos.set(catPos.x + 1.6 * S, catPos.y + 0.5 * S, side * 1.8 * S);
-    look.copy(catPos).add(new THREE.Vector3(0, CAT_H * 0.45, 0));
+    // Taunt beat: TIGHT HEADSHOT with dynamic motion. The cat faces the
+    // ring (+X), so the camera sits in front of it, just below head height
+    // looking up ~10-15 deg, head + shoulders filling the frame (FOV
+    // tightened 55 -> 42 for the beat). Across the 2.75 s it pushes in
+    // ~15%, arcs a few degrees toward the front, and sways gently like a
+    // handheld — motion, but not nauseating.
+    const head = headPos(cat);
+    const k = Math.min(1, Math.max(0, E.t / TAUNT_DUR));
+    const dist = (0.9 - 0.15 * k) * S; // 2.7 m -> 2.3 m push-in
+    const arcZ = side * (0.45 - 0.2 * k) * S;
+    pos.set(
+      head.x + dist + Math.sin(E.t * 1.3) * 0.02 * S,
+      head.y - 0.25 * S + Math.sin(E.t * 2.1) * 0.03 * S,
+      head.z + arcZ + Math.sin(E.t * 1.7) * 0.03 * S
+    );
+    look.copy(head);
+    if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); }
   } else if (shot === 0) {
     // Low at the ramp foot, looking up-stage at the cat.
     pos.set(RAMP_FOOT_X - 1.5 * S, MAT_TOP + 0.5 * S, side * 2.2 * S);
@@ -2034,6 +2054,7 @@ function updateEntranceCamera(dt) {
 }
 function restoreGameCamera() {
   camera.position.copy(CAM_HOME);
+  if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
   controls.target.copy(TARGET_HOME);
   controls.enabled = true;
   controls.update();
@@ -2062,6 +2083,9 @@ const Entrance = {
   t: 0,            // seconds into the current entrance
   dur: 11,         // seconds per entrance (playtest 3: slowed from 7 for drama)
   tauntMid: false, // mid-taunt pyro burst fired yet?
+  laserFade: 0,  // 0..1 — lasers are OFF during the taunt (they cross the
+                 // headshot line from behind the stage), fading back in
+                 // over ~0.5 s once the walk starts (see entranceUpdate)
   fogTimer: 0,
   pyroTimer: 0,
   path: null,      // waypoints for the current cat
@@ -2107,16 +2131,19 @@ function makeSparkTexture() {
 const sparkTexture = makeSparkTexture();
 
 const LASER_ORIGIN = new THREE.Vector3(STAGE_X - 2.2 * S, 3.4 * S, 0);
+const LASER_CONE_OPACITY = 0.28; // full-strength cone opacity (gated by Entrance.laserFade)
+const LASER_SPOT_INTENSITY = 60 * S * S; // full-strength laser spot (gated the same way)
 const laserCones = [];
 const laserSpots = [];
 for (let i = 0; i < 4; i++) {
   const cone = new THREE.Mesh(
     new THREE.ConeGeometry(0.55 * S, 14 * S, 20, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
   );
+  cone.visible = false;
   cone.position.copy(LASER_ORIGIN);
   entranceGroup.add(cone); laserCones.push(cone);
-  const spot = new THREE.SpotLight(0xffffff, 60 * S * S, 30 * S, 0.35, 0.5, 1.2);
+  const spot = new THREE.SpotLight(0xffffff, 0, 30 * S, 0.35, 0.5, 1.2);
   spot.position.set(STAGE_X - 2.2 * S, 3.4 * S, [-2, -0.7, 0.7, 2][i] * S);
   spot.target.position.set(0, MAT_TOP, 0);
   entranceGroup.add(spot); entranceGroup.add(spot.target); laserSpots.push(spot);
@@ -2687,8 +2714,16 @@ function startNextEntrance() {
   poseCat(cat, STAGE_EDGE_X, STAGE_H + Entrance.torsoOff, 0, new CANNON.Quaternion(q.x, q.y, q.z, q.w));
   Match.message = `${cat.name} is entering the ring…`;
   applyEntranceColors();
-  spawnFog(STAGE_EDGE_X + 1 * S, STAGE_H, 0, Entrance.cfg.fog);
-  spawnFog(STAGE_EDGE_X + 2 * S, STAGE_H, 0, Entrance.cfg.fog);
+  // Lasers OFF for the taunt beat: from behind the stage they cross the
+  // headshot line and block the cat. They fade back in once the walk
+  // starts (see entranceUpdate).
+  Entrance.laserFade = 0;
+  for (const cone of laserCones) { cone.visible = false; cone.material.opacity = 0; }
+  for (const spot of laserSpots) spot.intensity = 0;
+  // Opening fog low and BEHIND the cat, to the sides — never in front of
+  // the headshot camera or at the cat's head.
+  spawnFog(STAGE_EDGE_X - 1 * S, STAGE_H, -1.8 * S, Entrance.cfg.fog);
+  spawnFog(STAGE_EDGE_X - 2 * S, STAGE_H, 1.8 * S, Entrance.cfg.fog);
   // Taunt pyro + cheer swell, peaking while the cat rears up.
   firePyro(new THREE.Vector3(STAGE_EDGE_X, STAGE_H + 1.2 * S, -1.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
   firePyro(new THREE.Vector3(STAGE_EDGE_X, STAGE_H + 1.2 * S, 1.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
@@ -2720,6 +2755,7 @@ function arriveCat(cat) {
 function finishEntrances() {
   stopTheme();
   Entrance.active = false; Entrance.current = null; Entrance.queue = [];
+  Entrance.laserFade = 0;
   entranceGroup.visible = false;
   clearFog();
   pyroLife = 0; pyroPoints.visible = false; pyroFlash.intensity = 0;
@@ -2747,6 +2783,7 @@ function stopEntrances() {
   if (!Entrance.active) return;
   stopTheme();
   Entrance.active = false; Entrance.current = null; Entrance.queue = [];
+  Entrance.laserFade = 0;
   entranceGroup.visible = false;
   clearFog();
   pyroLife = 0; pyroPoints.visible = false; pyroFlash.intensity = 0;
@@ -2773,7 +2810,10 @@ function entranceUpdate(dt) {
     bob = Math.abs(Math.sin(E.t * 6)) * 0.05 * S; // rear-up sway
     if (!E.tauntMid && E.t >= TAUNT_DUR / 2) {
       E.tauntMid = true;
-      firePyro(new THREE.Vector3(STAGE_EDGE_X, STAGE_H + 1.2 * S, 0), E.cfg.pyro, E.cfg.pyro2);
+      // Mid-taunt pyro BEHIND the cat and out to the sides — never between
+      // the headshot camera and the head, never directly over the head.
+      firePyro(new THREE.Vector3(STAGE_EDGE_X - 1.5 * S, STAGE_H + 0.8 * S, -2.2 * S), E.cfg.pyro, E.cfg.pyro2);
+      firePyro(new THREE.Vector3(STAGE_EDGE_X - 1.5 * S, STAGE_H + 0.8 * S, 2.2 * S), E.cfg.pyro, E.cfg.pyro2);
       playSfx('pyro');
     }
   } else {
@@ -2793,22 +2833,38 @@ function entranceUpdate(dt) {
       poseCat(c, STAGE_X - 1.5 * S, STAGE_H + E.torsoOff, (c.spawnIndex - 1.5) * 1.1 * S, new CANNON.Quaternion(wq.x, wq.y, wq.z, wq.w));
     }
   }
-  // Fog puffs along the ramp.
+  // Fog puffs along the ramp. During the taunt they spawn low, behind the
+  // cat and out to the sides — never at the cat's head or in front of the
+  // headshot camera. Once the walk starts they trail the cat as before.
   E.fogTimer -= dt;
   if (E.fogTimer <= 0) {
     E.fogTimer = 0.3;
-    spawnFog(p.x + (Math.random() - 0.5) * S, surfY, p.z + (Math.random() - 0.5) * 1.4 * S, E.cfg.fog);
+    if (inTaunt) {
+      const sideZ = (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random() * 0.8) * S;
+      spawnFog(p.x - (0.5 + Math.random() * 0.8) * S, surfY, sideZ, E.cfg.fog);
+    } else {
+      spawnFog(p.x + (Math.random() - 0.5) * S, surfY, p.z + (Math.random() - 0.5) * 1.4 * S, E.cfg.fog);
+    }
   }
   updateFog(dt);
-  // Lasers: during the taunt they converge on the rearing cat; once the
-  // walk starts they sweep the ring as before.
+  // Lasers: OFF during the taunt — the cones run from behind the stage
+  // straight across the headshot line and the spots backlight the cat
+  // into silhouette. Once the walk starts they fade back in over ~0.5 s
+  // and sweep the ring (they are aimed at the sweep, never at the cat, so
+  // the fade-in lands clean with no snap). The main spot, moving spots
+  // and stage wash are NOT aimed at the ramp-top cat — main spot targets
+  // the ring centre, moving spots sweep the ring, stage wash lights the
+  // stage from above — so they stay as they are and the taunt is lit by
+  // ambient + rim + stage wash only.
+  E.laserFade = inTaunt ? 0 : Math.min(1, E.laserFade + dt / 0.5);
   const catPos = cat.bodies.torso.position;
   for (let i = 0; i < laserCones.length; i++) {
-    const target = inTaunt
-      ? new THREE.Vector3(catPos.x, catPos.y + 0.3 * S, catPos.z)
-      : new THREE.Vector3(Math.sin(E.t * 0.9 + i * 2.1) * 2.2 * S, MAT_TOP, Math.cos(E.t * 0.7 + i * 1.7) * 2.2 * S);
+    const target = new THREE.Vector3(Math.sin(E.t * 0.9 + i * 2.1) * 2.2 * S, MAT_TOP, Math.cos(E.t * 0.7 + i * 1.7) * 2.2 * S);
     aimCone(laserCones[i], LASER_ORIGIN, target);
     laserSpots[i].target.position.copy(target);
+    laserCones[i].visible = E.laserFade > 0.02;
+    laserCones[i].material.opacity = LASER_CONE_OPACITY * E.laserFade;
+    laserSpots[i].intensity = LASER_SPOT_INTENSITY * E.laserFade;
   }
   updatePyro(dt);
   updateSparklers(dt);
@@ -4034,7 +4090,24 @@ window.__fwfArena = {
       }
       return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null, entrance: Entrance.active ? { current: Entrance.current ? Entrance.current.name : null, t: Entrance.t } : null, hp: Match.fighters.map((c) => ({ name: c.name, hp: Math.round(c.hp) })), counts: Match.fighters.map((c) => Math.round(c.outTimer * 10) / 10) };
     },
-    entrance: () => ({ active: Entrance.active, current: Entrance.current ? Entrance.current.name : null, t: Entrance.t, dur: Entrance.dur, tauntDur: TAUNT_DUR, taunting: Entrance.current ? !!Entrance.current.taunting : false, tauntClip: Entrance.current ? (Entrance.current.tauntClip || null) : null, queue: Entrance.queue.map((c) => c.name), fogPuffs: fogPuffs.length, pyroVisible: pyroPoints.visible, lasersVisible: entranceGroup.visible, lasers: laserCones.length, sparklersVisible: sparkPoints.visible, sparklerCount: SPARK_N, pyroN: PYRO_N }),
+    entrance: () => ({ active: Entrance.active, current: Entrance.current ? Entrance.current.name : null, t: Entrance.t, dur: Entrance.dur, tauntDur: TAUNT_DUR, taunting: Entrance.current ? !!Entrance.current.taunting : false, tauntClip: Entrance.current ? (Entrance.current.tauntClip || null) : null, queue: Entrance.queue.map((c) => c.name), fogPuffs: fogPuffs.length, pyroVisible: pyroPoints.visible, lasersVisible: entranceGroup.visible, lasers: laserCones.length, laserFade: Math.round(Entrance.laserFade * 100) / 100, laserConeVisible: entranceGroup.visible && laserCones.some((cn) => cn.visible), laserSpotIntensity: entranceGroup.visible ? Math.round(Math.max(...laserSpots.map((s) => s.intensity))) : 0, sparklersVisible: sparkPoints.visible, sparklerCount: SPARK_N, pyroN: PYRO_N }),
+    // Taunt headshot state: camera-to-head distance, head screen position,
+    // laser gating — used by the headless probe to verify the taunt beat.
+    headshot: () => {
+      const c = Entrance.current; if (!c) return null;
+      const head = headPos(c);
+      const v = head.clone().project(camera);
+      return {
+        t: Math.round(Entrance.t * 100) / 100, shot: Entrance.shot, fov: camera.fov,
+        head: head.toArray().map((n) => Math.round(n * 100) / 100),
+        cam: camera.position.toArray().map((n) => Math.round(n * 100) / 100),
+        dist: Math.round(camera.position.distanceTo(head) * 100) / 100,
+        screen: { x: Math.round((v.x + 1) / 2 * window.innerWidth), y: Math.round((1 - v.y) / 2 * window.innerHeight), behind: v.z > 1 },
+        laserFade: Math.round(Entrance.laserFade * 100) / 100,
+        laserConeVisible: laserCones.some((cn) => cn.visible),
+        laserSpotIntensity: Math.round(Math.max(...laserSpots.map((s) => s.intensity))),
+      };
+    },
     skipEntrances: () => skipEntrances(),
     startMatch: (type) => startMatch(type),
     endMatchToSetup,
