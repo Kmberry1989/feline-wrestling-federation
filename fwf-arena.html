@@ -24,6 +24,11 @@
   #matchHud .hud-line { font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
   #matchHud .hud-msg { color: #f5b301; font-weight: 700; }
   #matchHud .hud-pin { color: #ff5a5a; font-weight: 800; font-size: 18px; letter-spacing: 0.2em; }
+  #skipEntranceBtn {
+    position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); z-index: 30;
+    border: 1px solid #e11d2e; background: #b91c1c; color: #fff; border-radius: 8px;
+    padding: 11px 22px; font: 700 15px -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer;
+  }
   /* Setup + winner panels. */
   .panel {
     position: absolute; z-index: 20; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -88,6 +93,7 @@
 <body>
 <div id="label">Feline Wrestling Federation &middot; Arena &middot; WASD move &middot; G grab &middot; T throw &middot; Space pounce &middot; Shift block &middot; drag to orbit &middot; scroll to zoom</div>
 <div id="matchHud"><div class="hud-line" id="hudLine"></div><div class="hud-msg" id="hudMsg"></div><div class="hud-pin" id="hudPin"></div></div>
+<button id="skipEntranceBtn" hidden>Skip entrances</button>
 <button id="endMatchBtn">End match</button>
 <div id="setupPanel" class="panel">
   <h2><span class="fwf">FWF</span> — Match Setup</h2>
@@ -122,6 +128,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as CANNON from 'cannon-es';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 /* ============================================================================
    FELINE WRESTLING FEDERATION — ARENA (procedural environment)
@@ -129,9 +136,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
    ----------------------------------------------------------------------------
    PHYSICS PASS: cannon-es world, ragdoll rigs, moves (grab / throw / pounce /
    block), match rules (pin / ring-out / last cat standing) and a GLB loader.
-   The arena is EMPTY until a real cat GLB is loaded — no cats, no invented
-   art. Ragdoll rigs are shape-agnostic physics bodies; a loaded GLB attaches
-   to a rig's torso. All textures are canvas-generated. No image assets.
+   The arena auto-loads the Double Agent stand-in cats (Moxie, Mabel,
+   Margo) until Kyle's own cat GLBs arrive — no invented art. Ragdoll rigs
+   are shape-agnostic physics bodies; a loaded GLB attaches to a rig's
+   torso. Entrances: per-cat walk-ins at match start (lasers, fog, pyro,
+   theme), player last, with Skip. All textures are canvas-generated.
+   No image assets.
    ========================================================================== */
 
 // ---------------------------------------------------------------------------
@@ -1154,7 +1164,7 @@ function updateAI(cat, dt) {
 // --- Match engine: pin / ring-out / last cat standing / King of the Ring ---
 const Match = {
   type: 'ffa',          // 'ffa' | 'kotR' | 'lcs'
-  state: 'setup',       // 'setup' | 'fighting' | 'over'
+  state: 'setup',       // 'setup' | 'entrances' | 'fighting' | 'over'
   fighters: [],
   champion: null,
   queue: [],
@@ -1166,6 +1176,7 @@ const Match = {
 
 function startMatch(type) {
   if (cats.length < 2) return false;
+  if (Entrance.active) return false;
   Match.type = type;
   Match.fighters = cats.slice(0, 4);
   Match.winner = null;
@@ -1183,10 +1194,8 @@ function startMatch(type) {
     for (let i = 2; i < Match.fighters.length; i++) parkCat(Match.fighters[i]);
     Match.message = `${Match.champion.name} defends the crown vs ${Match.fighters[1].name}`;
   }
-  Match.state = 'fighting';
-  document.getElementById('setupPanel').hidden = true;
   document.getElementById('winnerPanel').hidden = true;
-  document.getElementById('endMatchBtn').style.display = 'block';
+  beginEntrances();
   return true;
 }
 
@@ -1204,6 +1213,7 @@ function endMatch(winner) {
 }
 
 function endMatchToSetup() {
+  stopEntrances();
   Match.state = 'setup';
   Match.winner = null;
   Match.pin = { target: null, by: null, t: 0 };
@@ -1312,6 +1322,428 @@ function updateMatch(dt) {
   updatePin(dt);
 }
 
+// --- Entrances: unique per-cat walk-ins at match start ---
+// Procedural only — no new assets. Each cat gets its own lasers, fog,
+// pyro, and theme. Themes are synthesized WebAudio motifs; a real theme
+// file dropped at assets/sfx/themes/<lowercase-name>.mp3 is used instead
+// when present, with no code change. The synth motifs are procedural
+// stand-ins for Kyle's real themes.
+// Sequence: at match start, cats enter one at a time in load order with
+// the player last. Each walks from the stage top down the ramp into the
+// ring (~7 s) while fog, lasers, and pyro play. Skip ends the sequence
+// and starts the fight immediately. Entrances run only at match start,
+// never on page load. KOTR: only the cats in the ring at match start
+// (champion + first challenger) get entrances; mid-match challenger
+// entries stay as they are.
+const ENTRANCE_CONFIGS = {
+  Moxie: {
+    lasers: 0x2b2bff, laser2: 0x8a2be2, pyro: 0xffffff, pyro2: 0xc0c0c0,
+    fog: 0x223377, bpm: 120, motif: 'minor-drive',
+    // "midnight": deep blue/violet lasers, white/silver pyro, dark blue fog.
+  },
+  Mabel: {
+    lasers: 0xff6fa5, laser2: 0xffffff, pyro: 0xff9ec4, pyro2: 0xffffff,
+    fog: 0x8a3a5a, bpm: 90, motif: 'waltz',
+    // "waltz": pink/white lasers, pink-white pyro, rose fog, 3/4 time.
+  },
+  Margo: {
+    lasers: 0xffc94d, laser2: 0xd8d8d8, pyro: 0xffd76a, pyro2: 0xe8e8e8,
+    fog: 0x6a5a3a, bpm: 70, motif: 'slow-smooth',
+    // "velvet": gold lasers, gold/silver pyro, warm gray-gold fog.
+  },
+};
+const DEFAULT_ENTRANCE = {
+  lasers: 0xffffff, laser2: 0x4da6ff, pyro: 0xffffff, pyro2: 0x9ecfff,
+  fog: 0x3a4a6a, bpm: 100, motif: 'minor-drive',
+};
+const entranceConfig = (cat) => ENTRANCE_CONFIGS[cat.name] || DEFAULT_ENTRANCE;
+
+const Entrance = {
+  active: false,
+  queue: [],       // cats left to enter, in order
+  current: null,   // cat currently walking in
+  cfg: null,
+  t: 0,            // seconds into the current entrance
+  dur: 7,          // seconds per entrance
+  fogTimer: 0,
+  pyroTimer: 0,
+  path: null,      // waypoints for the current cat
+  speed: 0,
+  torsoOff: 0.51 * CAT_H,
+};
+
+// --- Entrance effects (built once, reused per cat) ---
+const entranceGroup = new THREE.Group();
+entranceGroup.name = 'entranceFx';
+entranceGroup.visible = false;
+scene.add(entranceGroup);
+
+function makeFogTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,0.85)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.32)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const fogTexture = makeFogTexture();
+const fogPuffs = []; // { sprite, life, maxLife }
+
+const LASER_ORIGIN = new THREE.Vector3(STAGE_X - 2.2, 3.4, 0);
+const laserCones = [];
+const laserSpots = [];
+for (let i = 0; i < 2; i++) {
+  const cone = new THREE.Mesh(
+    new THREE.ConeGeometry(0.55, 14, 20, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+  );
+  cone.position.copy(LASER_ORIGIN);
+  entranceGroup.add(cone); laserCones.push(cone);
+  const spot = new THREE.SpotLight(0xffffff, 60, 30, 0.35, 0.5, 1.2);
+  spot.position.set(STAGE_X - 2.2, 3.4, i === 0 ? -2 : 2);
+  spot.target.position.set(0, MAT_TOP, 0);
+  entranceGroup.add(spot); entranceGroup.add(spot.target); laserSpots.push(spot);
+}
+
+const PYRO_N = 90;
+const pyroGeo = new THREE.BufferGeometry();
+const pyroPos = new Float32Array(PYRO_N * 3);
+const pyroCol = new Float32Array(PYRO_N * 3);
+pyroGeo.setAttribute('position', new THREE.BufferAttribute(pyroPos, 3));
+pyroGeo.setAttribute('color', new THREE.BufferAttribute(pyroCol, 3));
+const pyroPoints = new THREE.Points(pyroGeo, new THREE.PointsMaterial({ size: 0.09, vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+pyroPoints.visible = false; pyroPoints.frustumCulled = false;
+entranceGroup.add(pyroPoints);
+const pyroVel = Array.from({ length: PYRO_N }, () => [0, 0, 0]);
+let pyroLife = 0;
+const pyroFlash = new THREE.PointLight(0xffffff, 0, 9, 1.5);
+entranceGroup.add(pyroFlash);
+
+function aimCone(cone, origin, target) {
+  const dir = new THREE.Vector3().subVectors(target, origin);
+  const len = dir.length();
+  dir.normalize();
+  cone.position.copy(origin).addScaledVector(dir, len / 2);
+  // Cone apex (+Y) sits at the origin end: map +Y onto -dir.
+  cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().negate());
+}
+function applyEntranceColors() {
+  const cfg = Entrance.cfg;
+  laserCones[0].material.color.set(cfg.lasers);
+  laserCones[1].material.color.set(cfg.laser2);
+  laserSpots[0].color.set(cfg.lasers);
+  laserSpots[1].color.set(cfg.laser2);
+}
+function spawnFog(x, y, z, color) {
+  const mat = new THREE.SpriteMaterial({ map: fogTexture, color, transparent: true, opacity: 0.5, depthWrite: false });
+  const s = new THREE.Sprite(mat);
+  s.position.set(x + (Math.random() - 0.5) * 0.6, y + 0.25 + Math.random() * 0.3, z + (Math.random() - 0.5) * 0.8);
+  const sc = 0.9 + Math.random() * 0.7;
+  s.scale.set(sc, sc * 0.6, 1);
+  entranceGroup.add(s);
+  fogPuffs.push({ sprite: s, life: 2.2, maxLife: 2.2 });
+}
+function updateFog(dt) {
+  for (let i = fogPuffs.length - 1; i >= 0; i--) {
+    const f = fogPuffs[i]; f.life -= dt;
+    if (f.life <= 0) { entranceGroup.remove(f.sprite); f.sprite.material.dispose(); fogPuffs.splice(i, 1); continue; }
+    f.sprite.material.opacity = 0.5 * (f.life / f.maxLife);
+    f.sprite.scale.multiplyScalar(1 + dt * 0.25);
+  }
+}
+function clearFog() {
+  for (const f of fogPuffs.splice(0)) { entranceGroup.remove(f.sprite); f.sprite.material.dispose(); }
+}
+function firePyro(origin, colorA, colorB) {
+  const cA = new THREE.Color(colorA), cB = new THREE.Color(colorB);
+  for (let i = 0; i < PYRO_N; i++) {
+    pyroPos[i * 3] = origin.x; pyroPos[i * 3 + 1] = origin.y; pyroPos[i * 3 + 2] = origin.z;
+    const a = Math.random() * Math.PI * 2;
+    const r = 0.6 + Math.random() * 2.2;
+    pyroVel[i] = [Math.cos(a) * r, 2.5 + Math.random() * 4, Math.sin(a) * r];
+    const c = Math.random() < 0.6 ? cA : cB;
+    pyroCol[i * 3] = c.r; pyroCol[i * 3 + 1] = c.g; pyroCol[i * 3 + 2] = c.b;
+  }
+  pyroGeo.attributes.position.needsUpdate = true;
+  pyroGeo.attributes.color.needsUpdate = true;
+  pyroLife = 1.2;
+  pyroPoints.visible = true;
+  pyroFlash.position.copy(origin);
+  pyroFlash.color.set(colorA);
+  pyroFlash.intensity = 120;
+}
+function updatePyro(dt) {
+  if (pyroLife <= 0) { pyroPoints.visible = false; pyroFlash.intensity = 0; return; }
+  pyroLife -= dt;
+  for (let i = 0; i < PYRO_N; i++) {
+    pyroVel[i][1] -= 7 * dt;
+    pyroPos[i * 3] += pyroVel[i][0] * dt;
+    pyroPos[i * 3 + 1] += pyroVel[i][1] * dt;
+    pyroPos[i * 3 + 2] += pyroVel[i][2] * dt;
+  }
+  pyroGeo.attributes.position.needsUpdate = true;
+  pyroFlash.intensity = Math.max(0, pyroFlash.intensity - dt * 400);
+}
+
+// --- Entrance themes (WebAudio) ---
+let audioCtx = null;
+let themeTimer = null;
+let themeSrc = null;
+function ensureAudio() {
+  if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; } }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+const nf = (m) => 440 * Math.pow(2, (m - 69) / 12);
+function playNote(midi, time, dur, type, gain) {
+  const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+  o.type = type; o.frequency.value = nf(midi);
+  g.gain.setValueAtTime(0, time);
+  g.gain.linearRampToValueAtTime(gain, time + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(time); o.stop(time + dur + 0.05);
+}
+// Synth motifs are procedural stand-ins; a real theme file at
+// assets/sfx/themes/<lowercase-name>.mp3 replaces them with no code change.
+const MOTIFS = {
+  'minor-drive': { bpm: 120, beats: 8, type: 'sawtooth', gain: 0.09, notes: [
+    [45, 0], [45, 0.5], [48, 1], [45, 1.5], [52, 2], [48, 2.5], [45, 3], [43, 3.5],
+    [45, 4], [45, 4.5], [48, 5], [52, 5.5], [55, 6], [52, 6.5], [48, 7], [45, 7.5],
+  ] },
+  'waltz': { bpm: 90, beats: 3, type: 'triangle', gain: 0.11, notes: [
+    [48, 0], [60, 1], [64, 1], [60, 2], [64, 2],
+  ] },
+  'slow-smooth': { bpm: 70, beats: 8, type: 'sine', gain: 0.10, notes: [
+    [50, 0, 3.2], [57, 0, 3.2], [62, 0, 3.2],
+    [54, 4, 3.2], [59, 4, 3.2], [66, 4, 3.2],
+  ] },
+};
+function playSynthTheme(cfg) {
+  const ctx = ensureAudio(); if (!ctx) return;
+  const m = MOTIFS[cfg.motif] || MOTIFS['minor-drive'];
+  const beatSec = 60 / m.bpm;
+  const barDur = m.beats * beatSec;
+  const events = m.notes.map(([midi, beat, dur]) => ({ midi, at: beat * beatSec, dur: (dur || 0.45) * beatSec })).sort((a, b) => a.at - b.at);
+  let barStart = ctx.currentTime + 0.1, idx = 0;
+  themeTimer = setInterval(() => {
+    while (barStart + barDur < ctx.currentTime) { barStart += barDur; idx = 0; }
+    const horizon = ctx.currentTime + 0.35;
+    while (barStart + events[idx].at < horizon) {
+      playNote(events[idx].midi, Math.max(barStart + events[idx].at, ctx.currentTime), events[idx].dur, m.type, m.gain);
+      idx++;
+      if (idx >= events.length) { idx = 0; barStart += barDur; }
+    }
+  }, 120);
+}
+function stopTheme() {
+  if (themeTimer) { clearInterval(themeTimer); themeTimer = null; }
+  if (themeSrc) { try { themeSrc.stop(); } catch (e) {} themeSrc.disconnect(); themeSrc = null; }
+}
+async function playTheme(cat) {
+  stopTheme();
+  const cfg = entranceConfig(cat);
+  try {
+    const res = await fetch(`assets/sfx/themes/${cat.name.toLowerCase()}.mp3`);
+    if (res.ok) {
+      const ctx = ensureAudio(); if (!ctx) return;
+      const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      src.connect(ctx.destination); src.start(); themeSrc = src; return;
+    }
+  } catch (e) { /* fall through to the synthesized motif */ }
+  playSynthTheme(cfg);
+}
+
+// --- Entrance sequence ---
+function entranceSurfaceY(x) {
+  if (x < -9.24) return 1.2;                        // stage top
+  if (x < -2.86) return 1.2 * (x + 2.86) / -6.38;   // down the ramp
+  if (x < -RING_HALF) return 0;                     // arena floor
+  return MAT_TOP;                                   // ring mat
+}
+function buildEntrancePath(cat) {
+  const s = SPAWNS[cat.spawnIndex % SPAWNS.length];
+  const pts = [
+    { x: STAGE_X, z: 0 },
+    { x: -9.24, z: 0 },
+    { x: -2.86, z: 0 },
+    { x: -RING_HALF, z: 0 },
+    { x: s.x, z: s.z },
+  ];
+  let len = 0;
+  const segs = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const d = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
+    segs.push({ a: pts[i], b: pts[i + 1], len: d, start: len });
+    len += d;
+  }
+  return { pts, segs, len };
+}
+function pointOnPath(path, dist) {
+  dist = Math.max(0, Math.min(dist, path.len));
+  for (let i = 0; i < path.segs.length; i++) {
+    const sg = path.segs[i];
+    const last = i === path.segs.length - 1;
+    if (dist <= sg.start + sg.len || last) {
+      const k = sg.len === 0 ? 0 : Math.min(1, Math.max(0, (dist - sg.start) / sg.len));
+      const x = sg.a.x + (sg.b.x - sg.a.x) * k;
+      const z = sg.a.z + (sg.b.z - sg.a.z) * k;
+      return { x, z, heading: Math.atan2(sg.b.x - sg.a.x, sg.b.z - sg.a.z) };
+    }
+  }
+  const last = path.pts[path.pts.length - 1];
+  return { x: last.x, z: last.z, heading: 0 };
+}
+function setCatGhost(cat, on) {
+  for (const b of Object.values(cat.bodies)) {
+    // Ghost = no collisions while walking in; restore from the body group
+    // (each cat's mask is -1 & ~group, and the group never changes).
+    b.collisionFilterMask = on ? 0 : (-1 & ~b.collisionFilterGroup);
+  }
+}
+function beginEntrances() {
+  let inRing = Match.fighters;
+  if (Match.type === 'kotR') inRing = Match.fighters.slice(0, 2);
+  const ordered = [...inRing].sort((a, b) => (a.isPlayer ? 1 : 0) - (b.isPlayer ? 1 : 0));
+  Entrance.queue = ordered.slice();
+  Entrance.active = true;
+  Entrance.current = null;
+  Match.state = 'entrances';
+  document.getElementById('setupPanel').hidden = true;
+  document.getElementById('winnerPanel').hidden = true;
+  document.getElementById('endMatchBtn').style.display = 'none';
+  document.getElementById('skipEntranceBtn').hidden = false;
+  entranceGroup.visible = true;
+  // Park the entering cats on the stage, collision off, held by poseCat
+  // until their turn. KOTR queued challengers keep their ringside spots.
+  for (const c of ordered) {
+    setCatGhost(c, true);
+    c.entering = false; c.waitingEntrance = true;
+    c.state = 'waiting';
+  }
+  startNextEntrance();
+}
+function startNextEntrance() {
+  const cat = Entrance.queue.shift();
+  if (!cat) { finishEntrances(); return; }
+  Entrance.current = cat;
+  Entrance.cfg = entranceConfig(cat);
+  Entrance.t = 0;
+  Entrance.fogTimer = 0;
+  Entrance.pyroTimer = 0.4;
+  Entrance.path = buildEntrancePath(cat);
+  Entrance.speed = Entrance.path.len / Entrance.dur;
+  cat.waitingEntrance = false;
+  cat.entering = true;
+  cat.state = 'entering';
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  poseCat(cat, STAGE_X, 1.2 + Entrance.torsoOff, 0, new CANNON.Quaternion(q.x, q.y, q.z, q.w));
+  Match.message = `${cat.name} is entering the ring…`;
+  applyEntranceColors();
+  spawnFog(STAGE_X + 1, 1.2, 0, Entrance.cfg.fog);
+  spawnFog(STAGE_X + 2, 1.2, 0, Entrance.cfg.fog);
+  firePyro(new THREE.Vector3(STAGE_X - 2, 3.4, -2.5), Entrance.cfg.pyro, Entrance.cfg.pyro2);
+  firePyro(new THREE.Vector3(STAGE_X - 2, 3.4, 2.5), Entrance.cfg.pyro, Entrance.cfg.pyro2);
+  playTheme(cat);
+  updateHUD();
+}
+function arriveCat(cat) {
+  stopTheme();
+  setCatGhost(cat, false);
+  cat.entering = false;
+  cat.state = 'in';
+  resetCatToSpawn(cat, cat.spawnIndex);
+  Entrance.current = null;
+  startNextEntrance();
+}
+function finishEntrances() {
+  stopTheme();
+  Entrance.active = false; Entrance.current = null; Entrance.queue = [];
+  entranceGroup.visible = false;
+  clearFog();
+  pyroLife = 0; pyroPoints.visible = false; pyroFlash.intensity = 0;
+  document.getElementById('skipEntranceBtn').hidden = true;
+  document.getElementById('endMatchBtn').style.display = 'block';
+  Match.state = 'fighting';
+  Match.message = 'Fight!';
+  updateHUD();
+}
+function skipEntrances() {
+  if (!Entrance.active) return;
+  for (const c of Match.fighters) {
+    if (c.entering || c.waitingEntrance) {
+      setCatGhost(c, false);
+      c.entering = false; c.waitingEntrance = false;
+      resetCatToSpawn(c, c.spawnIndex);
+    }
+  }
+  finishEntrances();
+}
+function stopEntrances() {
+  if (!Entrance.active) return;
+  stopTheme();
+  Entrance.active = false; Entrance.current = null; Entrance.queue = [];
+  entranceGroup.visible = false;
+  clearFog();
+  pyroLife = 0; pyroPoints.visible = false; pyroFlash.intensity = 0;
+  document.getElementById('skipEntranceBtn').hidden = true;
+  for (const c of cats) {
+    if (c.entering || c.waitingEntrance) {
+      setCatGhost(c, false);
+      c.entering = false; c.waitingEntrance = false;
+    }
+  }
+}
+function entranceUpdate(dt) {
+  const E = Entrance;
+  if (!E.active || !E.current) return;
+  E.t += dt;
+  const cat = E.current;
+  // Walk the path: stage top -> ramp -> floor -> ring -> spawn.
+  const dist = Math.min(E.t * E.speed, E.path.len);
+  const p = pointOnPath(E.path, dist);
+  const surfY = entranceSurfaceY(p.x);
+  const bob = Math.abs(Math.sin(E.t * 9)) * 0.02;
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.heading);
+  poseCat(cat, p.x, surfY + E.torsoOff + bob, p.z, new CANNON.Quaternion(q.x, q.y, q.z, q.w));
+  // Hold the waiting cats on the stage.
+  for (const c of Match.fighters) {
+    if (c.waitingEntrance) {
+      const wq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+      poseCat(c, STAGE_X - 1.5, 1.2 + E.torsoOff, (c.spawnIndex - 1.5) * 1.1, new CANNON.Quaternion(wq.x, wq.y, wq.z, wq.w));
+    }
+  }
+  // Fog puffs along the ramp.
+  E.fogTimer -= dt;
+  if (E.fogTimer <= 0) {
+    E.fogTimer = 0.3;
+    spawnFog(p.x + (Math.random() - 0.5), surfY, p.z + (Math.random() - 0.5) * 1.4, E.cfg.fog);
+  }
+  updateFog(dt);
+  // Lasers sweep from the stage rig.
+  for (let i = 0; i < laserCones.length; i++) {
+    const target = new THREE.Vector3(Math.sin(E.t * 0.9 + i * 2.1) * 2.2, MAT_TOP, Math.cos(E.t * 0.7 + i * 1.7) * 2.2);
+    aimCone(laserCones[i], LASER_ORIGIN, target);
+    laserSpots[i].target.position.copy(target);
+  }
+  updatePyro(dt);
+  // Pyro bursts at intervals, alternating stage corners and ring posts.
+  E.pyroTimer -= dt;
+  if (E.pyroTimer <= 0) {
+    E.pyroTimer = 1.4;
+    const spots = [
+      new THREE.Vector3(STAGE_X - 2, 3.4, -2.5), new THREE.Vector3(STAGE_X - 2, 3.4, 2.5),
+      new THREE.Vector3(-RING_HALF - 0.1, MAT_TOP + 1.5, -RING_HALF - 0.1), new THREE.Vector3(RING_HALF + 0.1, MAT_TOP + 1.5, RING_HALF + 0.1),
+    ];
+    const s = spots[Math.floor(Math.random() * spots.length)];
+    firePyro(s, E.cfg.pyro, E.cfg.pyro2);
+  }
+  if (E.t >= E.dur) arriveCat(cat);
+}
+
 // --- Player input: WASD move, G grab (hold), T throw, Space pounce, Shift block ---
 const keys = {};
 const playerCat = () => cats.find((c) => c.isPlayer) || null;
@@ -1360,6 +1792,11 @@ function updatePlayer(dt) {
 
 // --- GLB loader: file picker + drag-and-drop, no engine changes needed ---
 const gltfLoader = new GLTFLoader();
+// The Double Agent cat GLBs use KHR_draco_mesh_compression (required) —
+// without a DRACOLoader, GLTFLoader throws and the model silently fails.
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+gltfLoader.setDRACOLoader(dracoLoader);
 const MAX_CATS = 4;
 
 function showSetupError(msg) {
@@ -1372,18 +1809,8 @@ async function loadCatGLB(file) {
   const url = URL.createObjectURL(file);
   try {
     const gltf = await gltfLoader.loadAsync(url);
-    const baseName = file.name.replace(/\.glb$/i, '').slice(0, 24) || `Cat ${cats.length + 1}`;
-    let name = baseName, n = 2;
-    while (cats.some((c) => c.name === name)) name = `${baseName} ${n++}`;
-    const cat = createRagdollCat({ name, isPlayer: cats.length === 0, spawnIndex: cats.length, visualMode: 'glb' });
-    attachGLB(cat, gltf.scene);
-    if (Match.state === 'fighting') {
-      // A cat loaded mid-match waits at ringside and joins the next match.
-      parkCat(cat);
-      Match.message = `${name} loaded — joins the next match.`;
-    }
+    const cat = addCatFromGLTF(gltf, file.name.replace(/\.glb$/i, '').slice(0, 24) || `Cat ${cats.length + 1}`);
     showSetupError('');
-    refreshSetupPanel();
     return cat;
   } catch (err) {
     showSetupError(`Could not load ${file.name}: ${err && err.message ? err.message : err}`);
@@ -1391,6 +1818,37 @@ async function loadCatGLB(file) {
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+// URL-based load path (stand-in roster + any future hosted cat): same
+// createRagdollCat + attachGLB flow as the file loader.
+async function loadCatGLBFromURL(url, displayName) {
+  if (cats.length >= MAX_CATS) { showSetupError('The ring is full — 4 cats max. Remove one first.'); return null; }
+  try {
+    const gltf = await gltfLoader.loadAsync(url);
+    const cat = addCatFromGLTF(gltf, displayName);
+    showSetupError('');
+    return cat;
+  } catch (err) {
+    showSetupError(`Could not load ${displayName}: ${err && err.message ? err.message : err}`);
+    return null;
+  }
+}
+
+// Shared core: dedupe the name, build the ragdoll, attach the GLB, park
+// mid-match cats at ringside, refresh the setup panel.
+function addCatFromGLTF(gltf, baseName) {
+  let name = baseName, n = 2;
+  while (cats.some((c) => c.name === name)) name = `${baseName} ${n++}`;
+  const cat = createRagdollCat({ name, isPlayer: cats.length === 0, spawnIndex: cats.length, visualMode: 'glb' });
+  attachGLB(cat, gltf.scene);
+  if (Match.state === 'fighting') {
+    // A cat loaded mid-match waits at ringside and joins the next match.
+    parkCat(cat);
+    Match.message = `${name} loaded — joins the next match.`;
+  }
+  refreshSetupPanel();
+  return cat;
 }
 
 // Attach a loaded GLB to a rig: scale it to the standing cat height and
@@ -1459,6 +1917,7 @@ document.getElementById('glbFile').addEventListener('change', (e) => {
 });
 document.getElementById('removeAllBtn').addEventListener('click', () => { [...cats].forEach(removeCat); });
 document.getElementById('startBtn').addEventListener('click', () => { if (startMatch(selectedMatchType)) refreshSetupPanel(); });
+document.getElementById('skipEntranceBtn').addEventListener('click', () => skipEntrances());
 document.getElementById('endMatchBtn').addEventListener('click', () => endMatchToSetup());
 document.getElementById('rematchBtn').addEventListener('click', () => { startMatch(Match.type); });
 document.getElementById('setupBtn').addEventListener('click', () => endMatchToSetup());
@@ -1516,6 +1975,31 @@ function spawnTestDummies(n) {
   const n = parseInt(testParams.get('testdummy') || '0', 10);
   if (n >= 2) spawnTestDummies(n);
 }
+
+// --- Stand-in roster: Double Agent cats (Moxie, Mabel, Margo) ---
+// Auto-loaded from the repo so the ring is not empty until Kyle's own cat
+// GLBs arrive. Moxie loads first and is the player (first loaded = player).
+// One slot stays open (MAX_CATS = 4) for Kyle's own GLB via the loader.
+// A failed load shows in the setup panel and the other cats still load.
+// Skipped when ?testdummy=N is used, so the dummy probe stays clean.
+{
+  const autoParams = new URLSearchParams(location.search);
+  const dummyCount = parseInt(autoParams.get('testdummy') || '0', 10);
+  if (dummyCount < 2) {
+    const STANDIN_CATS = [
+      { url: 'assets/cats/Moxie.glb', name: 'Moxie' },
+      { url: 'assets/cats/Mabel.glb', name: 'Mabel' },
+      { url: 'assets/cats/Margo.glb', name: 'Margo' },
+    ];
+    (async () => {
+      for (const s of STANDIN_CATS) {
+        if (cats.length >= MAX_CATS) break;
+        await loadCatGLBFromURL(s.url, s.name);
+      }
+      refreshSetupPanel();
+    })();
+  }
+}
 refreshSetupPanel();
 const clock = new THREE.Clock();
 const INTRO_LEN = 3.2;
@@ -1530,14 +2014,23 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   elapsed += dt;
 
-  // Physics + gameplay.
-  for (const cat of cats) { applyBalance(cat); applyStand(cat); }
-  world.step(1 / 60, dt, 3);
-  for (const cat of cats) syncCatVisual(cat);
-  updatePlayer(dt);
-  for (const cat of cats) if (!cat.isPlayer) updateAI(cat, dt);
-  updateMatch(dt);
-  updateHUD();
+  // Physics + gameplay. During entrances the walking cat is held by
+  // poseCat and the AI/player stay out of it; entered cats keep balance.
+  if (Entrance.active) {
+    entranceUpdate(dt);
+    for (const cat of cats) { if (!cat.entering && !cat.waitingEntrance) { applyBalance(cat); applyStand(cat); } }
+    world.step(1 / 60, dt, 3);
+    for (const cat of cats) syncCatVisual(cat);
+    updateHUD();
+  } else {
+    for (const cat of cats) { applyBalance(cat); applyStand(cat); }
+    world.step(1 / 60, dt, 3);
+    for (const cat of cats) syncCatVisual(cat);
+    updatePlayer(dt);
+    for (const cat of cats) if (!cat.isPlayer) updateAI(cat, dt);
+    updateMatch(dt);
+    updateHUD();
+  }
 
   // Intro sweep: ease from the wide start to the home view, then hand over.
   if (!introDone) {
@@ -1639,6 +2132,14 @@ window.__fwfArena = {
       const steps = Math.max(1, Math.round(seconds * 60));
       for (let i = 0; i < steps; i++) {
         const dt = 1 / 60;
+        if (Entrance.active) {
+          entranceUpdate(dt);
+          for (const cat of cats) { if (!cat.entering && !cat.waitingEntrance) { applyBalance(cat); applyStand(cat); } }
+          world.step(1 / 60, dt, 3);
+          for (const cat of cats) syncCatVisual(cat);
+          updateHUD();
+          continue;
+        }
         for (const cat of cats) { applyBalance(cat); applyStand(cat); }
         world.step(1 / 60, dt, 3);
         for (const cat of cats) syncCatVisual(cat);
@@ -1647,8 +2148,10 @@ window.__fwfArena = {
         updateMatch(dt);
         updateHUD();
       }
-      return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null };
+      return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null, entrance: Entrance.active ? { current: Entrance.current ? Entrance.current.name : null, t: Entrance.t } : null };
     },
+    entrance: () => ({ active: Entrance.active, current: Entrance.current ? Entrance.current.name : null, t: Entrance.t, queue: Entrance.queue.map((c) => c.name), fogPuffs: fogPuffs.length, pyroVisible: pyroPoints.visible, lasersVisible: entranceGroup.visible }),
+    skipEntrances: () => skipEntrances(),
     startMatch: (type) => startMatch(type),
     endMatchToSetup,
     grab: (name) => tryGrab(findCat(name)),
@@ -1662,6 +2165,7 @@ window.__fwfArena = {
     freezeAI: (name) => { const c = findCat(name); if (c) c.ai.nextThink = Infinity; },
     unfreezeAI: (name) => { const c = findCat(name); if (c) c.ai.nextThink = 0; },
     loadGLB: (file) => loadCatGLB(file),
+    loadGLBFromURL: (url, name) => loadCatGLBFromURL(url, name),
     removeCat: (name) => { const c = findCat(name); if (c) removeCat(c); },
   },
 };
