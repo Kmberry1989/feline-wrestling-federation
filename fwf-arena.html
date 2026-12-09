@@ -1,0 +1,1670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
+<title>Feline Wrestling Federation — Arena</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #050510; height: 100%; }
+  canvas { display: block; }
+  #label {
+    position: absolute; left: 16px; bottom: 14px; z-index: 10;
+    color: rgba(255,255,255,0.55); font: 12px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
+    letter-spacing: 0.12em; text-transform: uppercase; pointer-events: none;
+    text-shadow: 0 1px 4px #000;
+  }
+  /* Match HUD — top centre, minimal. */
+  #matchHud {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 10;
+    text-align: center; color: #fff; pointer-events: none;
+    font: 13px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+    text-shadow: 0 1px 4px #000; display: none;
+  }
+  #matchHud .hud-line { font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+  #matchHud .hud-msg { color: #f5b301; font-weight: 700; }
+  #matchHud .hud-pin { color: #ff5a5a; font-weight: 800; font-size: 18px; letter-spacing: 0.2em; }
+  /* Setup + winner panels. */
+  .panel {
+    position: absolute; z-index: 20; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(420px, 92vw); background: rgba(8, 8, 16, 0.92); border: 1px solid #3a3f4a;
+    border-radius: 14px; padding: 20px 22px; color: #fff;
+    font: 14px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+  }
+  .panel h2 { margin: 0 0 4px; font-size: 20px; letter-spacing: 0.04em; }
+  .panel h2 .fwf { color: #e11d2e; }
+  .panel .sub { color: rgba(255,255,255,0.65); margin: 0 0 14px; font-size: 13px; }
+  .type-row { display: flex; gap: 8px; margin-bottom: 6px; }
+  .type-btn {
+    flex: 1; padding: 9px 4px; border-radius: 9px; border: 1px solid #3a3f4a;
+    background: #14141c; color: #fff; font: 700 12px/1.3 -apple-system, "Segoe UI", Roboto, sans-serif;
+    cursor: pointer;
+  }
+  .type-btn.selected { background: #b91c1c; border-color: #e11d2e; }
+  #matchTypeDesc { color: rgba(255,255,255,0.65); font-size: 13px; margin: 0 0 14px; min-height: 19px; }
+  #catList { margin: 0 0 12px; }
+  .cat-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; margin-bottom: 6px; border-radius: 8px; background: #14141c;
+    border: 1px solid #26262e;
+  }
+  .cat-row .you { color: #f5b301; font-weight: 700; }
+  .cat-row button, .panel button {
+    border: 1px solid #3a3f4a; background: #1e1e28; color: #fff; border-radius: 8px;
+    padding: 7px 12px; font: 700 13px -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer;
+  }
+  .cat-row button:hover, .panel button:hover { border-color: #e11d2e; }
+  .panel button.primary { background: #b91c1c; border-color: #e11d2e; width: 100%; padding: 11px; font-size: 15px; margin-top: 6px; }
+  .panel button.primary:disabled { background: #3a3a44; border-color: #3a3a44; color: rgba(255,255,255,0.45); cursor: default; }
+  .panel .row { display: flex; gap: 8px; margin-bottom: 10px; }
+  .panel .row button { flex: 1; }
+  .panel .note { color: rgba(255,255,255,0.55); font-size: 12px; margin: 0 0 12px; }
+  .panel .err { color: #ff8a8a; font-size: 13px; margin: 0 0 10px; min-height: 0; }
+  #winnerPanel { text-align: center; }
+  #winnerPanel h2 { font-size: 26px; }
+  #endMatchBtn {
+    position: absolute; top: 14px; right: 16px; z-index: 15; display: none;
+    border: 1px solid #3a3f4a; background: rgba(8,8,16,0.8); color: #fff; border-radius: 8px;
+    padding: 7px 12px; font: 700 13px -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer;
+  }
+  #dropOverlay {
+    position: absolute; inset: 0; z-index: 30; display: none;
+    align-items: center; justify-content: center; pointer-events: none;
+    background: rgba(185, 28, 28, 0.12); border: 3px dashed #e11d2e; box-sizing: border-box;
+    color: #fff; font: 700 22px -apple-system, "Segoe UI", Roboto, sans-serif; text-shadow: 0 2px 8px #000;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+    "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="label">Feline Wrestling Federation &middot; Arena &middot; WASD move &middot; G grab &middot; T throw &middot; Space pounce &middot; Shift block &middot; drag to orbit &middot; scroll to zoom</div>
+<div id="matchHud"><div class="hud-line" id="hudLine"></div><div class="hud-msg" id="hudMsg"></div><div class="hud-pin" id="hudPin"></div></div>
+<button id="endMatchBtn">End match</button>
+<div id="setupPanel" class="panel">
+  <h2><span class="fwf">FWF</span> — Match Setup</h2>
+  <p class="sub">Physics Ragdoll Rumble &middot; grab, throw, pounce, block</p>
+  <div class="type-row" id="matchTypeRow">
+    <button class="type-btn selected" data-type="ffa">Free-for-all</button>
+    <button class="type-btn" data-type="kotR">King of the Ring</button>
+    <button class="type-btn" data-type="lcs">Last Cat Standing</button>
+  </div>
+  <p id="matchTypeDesc">First pin or ring-out wins. 2–4 cats.</p>
+  <div id="catList"></div>
+  <div class="row">
+    <button id="loadGlbBtn">Load cat GLB…</button>
+    <button id="removeAllBtn">Remove all cats</button>
+  </div>
+  <input type="file" id="glbFile" accept=".glb" multiple hidden>
+  <p class="note">Or drag a .glb file onto the page. The first cat loaded is yours.</p>
+  <p class="err" id="setupError"></p>
+  <button id="startBtn" class="primary" disabled>Start match</button>
+</div>
+<div id="winnerPanel" class="panel" hidden>
+  <h2 id="winnerTitle"></h2>
+  <p class="sub" id="winnerSub"></p>
+  <div class="row">
+    <button id="rematchBtn" class="primary">Rematch</button>
+    <button id="setupBtn">Back to setup</button>
+  </div>
+</div>
+<div id="dropOverlay">Drop a cat GLB to load it</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as CANNON from 'cannon-es';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+/* ============================================================================
+   FELINE WRESTLING FEDERATION — ARENA (procedural environment)
+   Blueprint C — Physics Ragdoll Rumble
+   ----------------------------------------------------------------------------
+   PHYSICS PASS: cannon-es world, ragdoll rigs, moves (grab / throw / pounce /
+   block), match rules (pin / ring-out / last cat standing) and a GLB loader.
+   The arena is EMPTY until a real cat GLB is loaded — no cats, no invented
+   art. Ragdoll rigs are shape-agnostic physics bodies; a loaded GLB attaches
+   to a rig's torso. All textures are canvas-generated. No image assets.
+   ========================================================================== */
+
+// ---------------------------------------------------------------------------
+// TUNABLE SCALE — one constant to retune when the real cat GLBs arrive.
+// A real wrestling ring mat is ~6 m square (the anchor). Cats stand ~0.5 m
+// tall on their hind legs, so the ring is scaled down for cat wrestlers.
+// CAT_RING_SCALE = 1.0 is a full human-size ring; 0.5 is the cat-size ring.
+// Everything in the arena derives from RING, so change this one number and
+// the whole arena rescales.
+// ---------------------------------------------------------------------------
+const RING_MAT_M     = 6;      // real ring mat side, metres (anchor)
+const CAT_RING_SCALE = 0.5;    // cat-scale factor
+const RING           = RING_MAT_M * CAT_RING_SCALE;   // 3.0 m — mat side
+const RING_HALF      = RING / 2;                       // 1.5 m
+const APRON_H        = 1.0 * CAT_RING_SCALE;           // 0.5 m — floor to mat base
+const MAT_THICK      = 0.3 * CAT_RING_SCALE;           // 0.15 m — mat thickness
+const MAT_TOP        = APRON_H + MAT_THICK;            // 0.65 m — fighting surface
+// Real ring ropes sit ~0.45 / 0.85 / 1.25 m above the mat; scaled for cats.
+const ROPE_ABOVE_MAT = [0.45, 0.85, 1.25].map(h => h * CAT_RING_SCALE);
+const ROPE_Y         = ROPE_ABOVE_MAT.map(h => MAT_TOP + h); // absolute rope heights
+const POST_TOP       = MAT_TOP + 0.80;                 // 1.45 m — post tops
+const POST_OFFSET    = RING_HALF + 0.12;               // posts just outside the mat
+const POST_R         = 0.05;                           // post radius
+const BARRICADE_DIST = RING_HALF + 1.30;               // 2.8 m — barricade ring
+const TABLE_Z        = 5.5;                            // commentator table, far side
+const STAGE_X        = -11;                            // stage centre
+const RAMP_LEN       = 6.5;                            // stage -> ring ramp
+
+// ---------------------------------------------------------------------------
+// Renderer / scene / camera
+// ---------------------------------------------------------------------------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050510);
+scene.fog = new THREE.Fog(0x050510, 28, 95);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+const CAM_HOME = new THREE.Vector3(7.5, 4.6, 9.2);   // default wide view
+const CAM_START = new THREE.Vector3(-15, 8.5, 17);   // intro sweep start
+const TARGET_HOME = new THREE.Vector3(0, 0.8, -0.4);
+camera.position.copy(CAM_START);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.target.copy(TARGET_HOME);
+controls.minDistance = 3;
+controls.maxDistance = 45;
+controls.maxPolarAngle = Math.PI / 2 - 0.04;
+controls.enabled = false; // enabled after the intro sweep
+
+// ---------------------------------------------------------------------------
+// Canvas texture helpers (all procedural — no image assets)
+// ---------------------------------------------------------------------------
+function canvasTexture(w, h, draw, opts = {}) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(opts.repeat[0], opts.repeat[1]); }
+  return t;
+}
+
+// Simple paw print: one pad + four toes.
+function drawPaw(ctx, cx, cy, s, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.ellipse(cx, cy + s * 0.28, s * 0.42, s * 0.34, 0, 0, Math.PI * 2); ctx.fill();
+  const toes = [[-0.42, -0.28, 0.16], [-0.14, -0.42, 0.17], [0.14, -0.42, 0.17], [0.42, -0.28, 0.16]];
+  for (const [dx, dy, r] of toes) {
+    ctx.beginPath(); ctx.ellipse(cx + dx * s, cy + dy * s, r * s, r * s * 1.25, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// Ring mat top: light canvas, red border, big FWF + paw, full name top/bottom.
+const matTexture = canvasTexture(1024, 1024, (ctx, w, h) => {
+  ctx.fillStyle = '#e9e6dc'; ctx.fillRect(0, 0, w, h);
+  // subtle checker
+  ctx.fillStyle = 'rgba(0,0,0,0.045)';
+  const sq = 64;
+  for (let y = 0; y < h; y += sq) for (let x = 0; x < w; x += sq)
+    if (((x + y) / sq) % 2 === 0) ctx.fillRect(x, y, sq, sq);
+  // border
+  ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 26; ctx.strokeRect(24, 24, w - 48, h - 48);
+  ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 6; ctx.strokeRect(64, 64, w - 128, h - 128);
+  // top + bottom text
+  ctx.fillStyle = '#1f2937'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 54px Arial';
+  ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, 130);
+  ctx.font = 'bold 44px Arial';
+  ctx.fillText('CATS  •  CLAWS  •  CHAOS', w / 2, h - 130);
+  // centre mark
+  drawPaw(ctx, w / 2, h / 2 - 150, 150, '#b91c1c');
+  ctx.fillStyle = '#b91c1c'; ctx.font = 'bold 300px Arial';
+  ctx.fillText('FWF', w / 2, h / 2 + 130);
+});
+
+// Apron: black with scrolling red FWF text.
+const apronTexture = canvasTexture(1024, 128, (ctx, w, h) => {
+  ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#e11d2e'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 64px Arial';
+  ctx.fillText('FWF  •  FELINE WRESTLING FEDERATION  •  FWF  •  FELINE WRESTLING FEDERATION', 10, h / 2 + 2);
+  drawPaw(ctx, 990, h / 2, 26, '#e11d2e');
+}, { repeat: [2, 1] });
+
+// Titantron: dark arena screen, gold FWF + paw.
+const titantronTexture = canvasTexture(1024, 512, (ctx, w, h) => {
+  const g = ctx.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, 620);
+  g.addColorStop(0, '#1c2450'); g.addColorStop(1, '#050510');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  drawPaw(ctx, w / 2, 150, 90, '#f5b301');
+  ctx.fillStyle = '#f5b301'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 240px Arial';
+  ctx.fillText('FWF', w / 2, h / 2 + 40);
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 52px Arial';
+  ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, h - 80);
+}, { repeat: [1, 1] });
+
+// Commentator monitor: "LIVE" bug.
+const monitorTexture = canvasTexture(256, 128, (ctx, w, h) => {
+  ctx.fillStyle = '#001a66'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 56px Arial'; ctx.fillText('LIVE', w / 2, h / 2);
+  ctx.fillStyle = '#ff0000'; ctx.beginPath(); ctx.arc(w - 30, 26, 10, 0, Math.PI * 2); ctx.fill();
+});
+
+// ---------------------------------------------------------------------------
+// Materials
+// ---------------------------------------------------------------------------
+const M = {
+  floor:   new THREE.MeshStandardMaterial({ color: 0x16161c, roughness: 0.95 }),
+  matSide: new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.9 }),
+  matTop:  new THREE.MeshStandardMaterial({ map: matTexture, roughness: 0.55 }),
+  apron:   new THREE.MeshStandardMaterial({ map: apronTexture, emissive: 0xffffff, emissiveMap: apronTexture, emissiveIntensity: 0.55, roughness: 0.8 }),
+  dark:    new THREE.MeshBasicMaterial({ color: 0x0b0b0e }),
+  steel:   new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 0.9, roughness: 0.25 }),
+  postPad: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.85 }),
+  rope:    new THREE.MeshStandardMaterial({ color: 0xd90429, roughness: 0.45 }),
+  turnbuckle: new THREE.MeshStandardMaterial({ color: 0xe8e8e8, metalness: 1.0, roughness: 0.2 }),
+  barricade: new THREE.MeshStandardMaterial({ color: 0x2c2f38, metalness: 0.6, roughness: 0.5 }),
+  stage:   new THREE.MeshStandardMaterial({ color: 0x14141a, roughness: 0.85 }),
+  ramp:    new THREE.MeshStandardMaterial({ color: 0x23232c, roughness: 0.6 }),
+  screen:  new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: titantronTexture, emissiveIntensity: 0.9 }),
+  truss:   new THREE.MeshStandardMaterial({ color: 0x3a3f4a, metalness: 0.7, roughness: 0.4 }),
+  table:   new THREE.MeshStandardMaterial({ color: 0x101014, roughness: 0.35 }),
+  cloth:   new THREE.MeshStandardMaterial({ color: 0x1e1e26, roughness: 0.95 }),
+  monitor: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.4 }),
+  monitorScreen: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: monitorTexture, emissiveIntensity: 1.0 }),
+  chair:   new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 }),
+  tier:    new THREE.MeshStandardMaterial({ color: 0x0d0d14, roughness: 1.0, side: THREE.BackSide }),
+};
+
+// ---------------------------------------------------------------------------
+// Arena floor
+// PHYSICS: static box body, halfExtents (35, 0.1, 35) at y = -0.1.
+// ---------------------------------------------------------------------------
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), M.floor);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+floor.name = 'arenaFloor';
+scene.add(floor);
+
+// ---------------------------------------------------------------------------
+// Ring — mat, apron, posts, pads, ropes, turnbuckles, steel steps
+// PHYSICS: mat + apron = one static box body, halfExtents
+//   (RING/2, MAT_TOP/2, RING/2) centred at y = MAT_TOP/2. Posts = 4 static
+//   cylinder bodies. Ropes are VISUAL ONLY in this pass — the physics pass
+//   will add either a low invisible wall at the rope line or a chain of
+//   small sphere bodies with distance constraints.
+// ---------------------------------------------------------------------------
+const ringGroup = new THREE.Group();
+ringGroup.name = 'ring';
+scene.add(ringGroup);
+
+// Mat: textured top, plain sides/bottom. Box material order: +x, -x, +y, -y, +z, -z.
+const mat = new THREE.Mesh(
+  new THREE.BoxGeometry(RING, MAT_THICK, RING),
+  [M.matSide, M.matSide, M.matTop, M.matSide, M.matSide, M.matSide]
+);
+mat.position.y = APRON_H + MAT_THICK / 2;
+mat.receiveShadow = true;
+mat.castShadow = true;
+mat.name = 'ringMat';
+ringGroup.add(mat);
+
+// Apron: scrolling FWF text on the four sides, dark top/bottom.
+const apron = new THREE.Mesh(
+  new THREE.BoxGeometry(RING + 0.15, APRON_H, RING + 0.15),
+  [M.apron, M.apron, M.dark, M.dark, M.apron, M.apron]
+);
+apron.position.y = APRON_H / 2;
+apron.name = 'ringApron';
+ringGroup.add(apron);
+
+// Corner posts (metallic) + pads + turnbuckles.
+const postsGroup = new THREE.Group();
+postsGroup.name = 'ringPosts';
+ringGroup.add(postsGroup);
+const postGeo = new THREE.CylinderGeometry(POST_R, POST_R, POST_TOP, 16);
+const padGeo = new THREE.BoxGeometry(0.22, 0.3, 0.1);
+const tbGeo = new THREE.BoxGeometry(0.07, 0.07, 0.2);
+const cornerSigns = [
+  { x:  POST_OFFSET, z:  POST_OFFSET },
+  { x: -POST_OFFSET, z:  POST_OFFSET },
+  { x:  POST_OFFSET, z: -POST_OFFSET },
+  { x: -POST_OFFSET, z: -POST_OFFSET },
+];
+for (const c of cornerSigns) {
+  const post = new THREE.Mesh(postGeo, M.steel);
+  post.position.set(c.x, POST_TOP / 2, c.z);
+  post.castShadow = true;
+  post.name = 'cornerPost';
+  postsGroup.add(post);
+  // Pads face the ring centre at each rope height.
+  for (const y of ROPE_Y) {
+    const pad = new THREE.Mesh(padGeo, M.postPad);
+    pad.position.set(c.x * 0.93, y, c.z * 0.93);
+    pad.lookAt(0, y, 0);
+    postsGroup.add(pad);
+  }
+}
+
+// Ropes: 3 heights x 4 sides, red, with turnbuckles at the ends.
+const ropesGroup = new THREE.Group();
+ropesGroup.name = 'ringRopes';
+ringGroup.add(ropesGroup);
+const ropeLen = POST_OFFSET * 2;
+for (const y of ROPE_Y) {
+  for (const side of [0, 1, 2, 3]) {
+    const ropeGeo = new THREE.CylinderGeometry(0.025, 0.025, ropeLen, 8);
+    const rope = new THREE.Mesh(ropeGeo, M.rope);
+    rope.castShadow = true;
+    if (side === 0)      { rope.position.set(0, y,  POST_OFFSET); rope.rotation.z = Math.PI / 2; }
+    else if (side === 1) { rope.position.set(0, y, -POST_OFFSET); rope.rotation.z = Math.PI / 2; }
+    else if (side === 2) { rope.position.set( POST_OFFSET, y, 0); rope.rotation.x = Math.PI / 2; }
+    else                 { rope.position.set(-POST_OFFSET, y, 0); rope.rotation.x = Math.PI / 2; }
+    ropesGroup.add(rope);
+  }
+  // Turnbuckles: small blocks where each rope meets each post.
+  for (const c of cornerSigns) {
+    for (const along of [-1, 1]) {
+      const tb = new THREE.Mesh(tbGeo, M.turnbuckle);
+      // one pair runs along X (on the +/-Z sides), one along Z (on the +/-X sides)
+      tb.position.set(c.x, y, c.z * 0.92);
+      ropesGroup.add(tb);
+      const tb2 = new THREE.Mesh(tbGeo, M.turnbuckle);
+      tb2.rotation.y = Math.PI / 2;
+      tb2.position.set(c.x * 0.92, y, c.z);
+      ropesGroup.add(tb2);
+    }
+  }
+}
+
+// Steel steps at the -X / +Z corner (ramp side).
+const stepsGroup = new THREE.Group();
+stepsGroup.name = 'steelSteps';
+{
+  const tiers = [
+    { y: 0.09, h: 0.18, s: 0.9 },
+    { y: 0.24, h: 0.12, s: 0.6 },
+    { y: 0.33, h: 0.06, s: 0.32 },
+  ];
+  for (const t of tiers) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(t.s, t.h, t.s), M.steel);
+    step.position.set(0, t.y, 0);
+    step.castShadow = true;
+    stepsGroup.add(step);
+  }
+  stepsGroup.position.set(-(POST_OFFSET + 0.75), 0, POST_OFFSET + 0.75);
+  stepsGroup.rotation.y = Math.PI / 4;
+}
+ringGroup.add(stepsGroup);
+
+// ---------------------------------------------------------------------------
+// Barricades — metal railings around the ring, gap on the ramp (-X) side.
+// PHYSICS: one static box body per side.
+// ---------------------------------------------------------------------------
+const barricadesGroup = new THREE.Group();
+barricadesGroup.name = 'barricades';
+scene.add(barricadesGroup);
+
+function makeBarricade(length) {
+  const g = new THREE.Group();
+  const h = 0.95, thick = 0.06;
+  const railGeoH = new THREE.BoxGeometry(length, 0.07, thick);
+  const top = new THREE.Mesh(railGeoH, M.barricade);
+  top.position.y = h; top.castShadow = true;
+  const mid = new THREE.Mesh(railGeoH, M.barricade);
+  mid.position.y = h * 0.55;
+  g.add(top, mid);
+  const nBars = Math.max(2, Math.round(length / 0.9));
+  for (let i = 0; i <= nBars; i++) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, h, 0.05), M.barricade);
+    bar.position.set(-length / 2 + (i * length) / nBars, h / 2, 0);
+    g.add(bar);
+  }
+  return g;
+}
+{
+  const sideLen = BARRICADE_DIST * 2 + 0.6;
+  const gapHalf = 1.5; // ramp gap on the -X side
+  const place = (g, x, z, rotY) => { g.position.set(x, 0, z); g.rotation.y = rotY; barricadesGroup.add(g); };
+  place(makeBarricade(sideLen),  BARRICADE_DIST, 0, Math.PI / 2);            // +X
+  place(makeBarricade(sideLen), 0,  BARRICADE_DIST, 0);                       // +Z
+  place(makeBarricade(sideLen), 0, -BARRICADE_DIST, 0);                       // -Z
+  // -X side, split in two around the ramp gap.
+  const segLen = (sideLen - gapHalf * 2) / 2;
+  place(makeBarricade(segLen), -BARRICADE_DIST,  (gapHalf + segLen / 2), Math.PI / 2);
+  place(makeBarricade(segLen), -BARRICADE_DIST, -(gapHalf + segLen / 2), Math.PI / 2);
+}
+
+// ---------------------------------------------------------------------------
+// Stage + ramp + titantron (entrance side, -X)
+// PHYSICS: stage + ramp = static box bodies (ramp as a rotated box).
+// ---------------------------------------------------------------------------
+const stageGroup = new THREE.Group();
+stageGroup.name = 'stage';
+scene.add(stageGroup);
+{
+  const stageH = 1.2, stageW = 5, stageD = 4;
+  const stage = new THREE.Mesh(new THREE.BoxGeometry(stageD, stageH, stageW), M.stage);
+  stage.position.set(STAGE_X, stageH / 2, 0);
+  stage.castShadow = true; stage.receiveShadow = true;
+  stage.name = 'stagePlatform';
+  stageGroup.add(stage);
+
+  // Ramp: stage edge down to the floor at the barricade gap.
+  const rampAngle = Math.atan2(stageH, RAMP_LEN);
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(RAMP_LEN, 0.18, 2.2), M.ramp);
+  ramp.position.set(STAGE_X + stageD / 2 + RAMP_LEN / 2 - 0.3, stageH / 2 - 0.05, 0);
+  ramp.rotation.z = -rampAngle;
+  ramp.receiveShadow = true;
+  ramp.name = 'entranceRamp';
+  stageGroup.add(ramp);
+
+  // Titantron screen + truss behind the stage.
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4, 7), M.screen);
+  screen.position.set(STAGE_X - 2.6, 3.4, 0);
+  screen.name = 'titantron';
+  stageGroup.add(screen);
+  const truss = new THREE.Mesh(new THREE.BoxGeometry(0.8, 6.5, 7.6), M.truss);
+  truss.position.set(STAGE_X - 3.1, 3.25, 0);
+  truss.name = 'titantronTruss';
+  stageGroup.add(truss);
+
+  // Ramp edge lights (small emissive posts along the ramp).
+  const edgeMat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xf5b301, emissiveIntensity: 1.2 });
+  for (const [rx, rz] of [[-8.2, 1.15], [-6.0, 1.15], [-8.2, -1.15], [-6.0, -1.15]]) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), edgeMat);
+    p.position.set(rx, 0.55, rz);
+    stageGroup.add(p);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Commentator table (far side, +Z) with monitors and chairs.
+// PHYSICS: static box body for the desk.
+// ---------------------------------------------------------------------------
+const tableGroup = new THREE.Group();
+tableGroup.name = 'commentatorTable';
+tableGroup.position.set(0, 0, TABLE_Z);
+scene.add(tableGroup);
+{
+  const desk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.0, 0.9), M.table);
+  desk.position.y = 0.5; desk.castShadow = true; desk.receiveShadow = true;
+  desk.name = 'commentatorDesk';
+  tableGroup.add(desk);
+  const cloth = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.8, 0.06), M.cloth);
+  cloth.position.set(0, 0.5, -0.47);
+  tableGroup.add(cloth);
+  for (const mx of [-0.55, 0.55]) {
+    const mon = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.36, 0.06),
+      [M.monitor, M.monitor, M.monitor, M.monitor, M.monitorScreen, M.monitor]
+    );
+    mon.position.set(mx, 1.22, 0);
+    mon.rotation.x = -0.25;
+    tableGroup.add(mon);
+  }
+  for (const cx of [-0.55, 0.55]) {
+    const chair = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.55, 0.5), M.chair);
+    chair.position.set(cx, 0.28, 0.75);
+    tableGroup.add(chair);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Crowd — seating tiers + points + camera flashes.
+// ---------------------------------------------------------------------------
+const crowdGroup = new THREE.Group();
+crowdGroup.name = 'crowd';
+scene.add(crowdGroup);
+{
+  // Tiered bowl suggestion: two dark open cylinders the crowd sits in.
+  for (const [r, y, h] of [[9.5, 1.2, 2.2], [13.5, 3.0, 2.6]]) {
+    const tier = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 48, 1, true), M.tier);
+    tier.position.y = y;
+    crowdGroup.add(tier);
+  }
+  // Crowd points — round soft dots, muted colours (reads as a crowd, not confetti).
+  const crowdSprite = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.6, 'rgba(255,255,255,0.85)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  const N = 2600;
+  const pos = new Float32Array(N * 3);
+  const col = new Float32Array(N * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 10 + Math.random() * 9;
+    const y = 0.8 + Math.random() * 6.5;
+    pos[i * 3] = Math.cos(a) * r;
+    pos[i * 3 + 1] = y;
+    pos[i * 3 + 2] = Math.sin(a) * r;
+    c.setHSL(Math.random(), 0.2 + Math.random() * 0.35, 0.22 + Math.random() * 0.28);
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const crowd = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.09, vertexColors: true, map: crowdSprite, alphaTest: 0.25 }));
+  crowd.name = 'crowdPoints';
+  crowdGroup.add(crowd);
+}
+
+// Camera flashes in the crowd.
+const crowdFlashes = [];
+for (let i = 0; i < 14; i++) {
+  const light = new THREE.PointLight(0xffffff, 0, 18, 2);
+  const a = Math.random() * Math.PI * 2;
+  const r = 9 + Math.random() * 8;
+  light.position.set(Math.cos(a) * r, 1.5 + Math.random() * 5, Math.sin(a) * r);
+  scene.add(light);
+  crowdFlashes.push({ light, timer: 0 });
+}
+
+// ---------------------------------------------------------------------------
+// Lighting — dark arena, bright ring. The ring is the star.
+// (r160 physical lights: spot/point intensities are candela-ish; values are
+// tuned for a spotlight ~12 m above the ring.)
+// ---------------------------------------------------------------------------
+scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+
+const mainSpot = new THREE.SpotLight(0xfff2d8, 700, 60, 0.5, 0.5, 2);
+mainSpot.position.set(0, 13, 0);
+mainSpot.target.position.set(0, MAT_TOP, 0);
+mainSpot.castShadow = true;
+mainSpot.shadow.mapSize.set(2048, 2048);
+mainSpot.shadow.bias = -0.0002;
+scene.add(mainSpot, mainSpot.target);
+
+// House lights: dim cool fill from the four high corners.
+for (const [x, z] of [[-11, -11], [11, -11], [-11, 11], [11, 11]]) {
+  const hl = new THREE.SpotLight(0x8899ff, 220, 60, 0.65, 1, 2);
+  hl.position.set(x, 13, z);
+  hl.target.position.set(0, 0, 0);
+  scene.add(hl, hl.target);
+}
+
+// Moving spotlights on the stage, sweeping the ring.
+const movingSpots = [];
+for (const z of [-2.2, 2.2]) {
+  const fixture = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.28, 0.35, 12),
+    new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xffffff, emissiveIntensity: 0.6 })
+  );
+  fixture.position.set(STAGE_X + 1.5, 2.1, z);
+  fixture.rotation.x = Math.PI / 2;
+  scene.add(fixture);
+  const spot = new THREE.SpotLight(0xffffff, 260, 50, 0.28, 0.4, 2);
+  spot.position.copy(fixture.position);
+  spot.target.position.set(0, MAT_TOP, 0);
+  scene.add(spot, spot.target);
+  movingSpots.push({ spot, phase: z > 0 ? Math.PI : 0 });
+}
+
+// Stage wash: a warm light over the stage + ramp so the entrance reads
+// from the home view instead of falling to black.
+const stageWash = new THREE.SpotLight(0xffe0b3, 180, 30, 0.7, 0.8, 2);
+stageWash.position.set(STAGE_X + 2, 7, 0);
+stageWash.target.position.set(STAGE_X + 4, 0.4, 0);
+scene.add(stageWash, stageWash.target);
+
+// ============================================================================
+// PHYSICS + GAMEPLAY — Blueprint C: ragdoll physics, moves, match rules.
+// cannon-es world. Ragdoll rigs are shape-agnostic physics bodies only — a
+// real cat GLB attaches to a rig's torso at load time. No cats exist until
+// a GLB is loaded, except the ?testdummy=N test hook (off by default).
+// ============================================================================
+
+// --- Physics world ---
+const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
+world.broadphase = new CANNON.SAPBroadphase(world);
+world.allowSleep = true;
+world.defaultContactMaterial.friction = 0.5;
+world.defaultContactMaterial.restitution = 0.05;
+
+function staticBox(hx, hy, hz, x, y, z, quat) {
+  const b = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(hx, hy, hz)) });
+  b.position.set(x, y, z);
+  if (quat) b.quaternion.copy(quat);
+  world.addBody(b);
+  return b;
+}
+
+// Arena bodies (follow the PHYSICS comments above).
+staticBox(35, 0.1, 35, 0, -0.1, 0);                                  // arena floor
+staticBox(RING / 2, MAT_TOP / 2, RING / 2, 0, MAT_TOP / 2, 0);       // mat + apron
+for (const c of cornerSigns) {                                        // posts
+  const b = new CANNON.Body({ mass: 0, shape: new CANNON.Cylinder(POST_R, POST_R, POST_TOP, 10) });
+  b.position.set(c.x, POST_TOP / 2, c.z);
+  world.addBody(b);
+}
+{ // barricades: one box per side (-X side split around the ramp gap)
+  const BAR_H = 0.95;
+  const sideLen = BARRICADE_DIST * 2 + 0.6;
+  staticBox(0.05, BAR_H / 2, sideLen / 2,  BARRICADE_DIST, BAR_H / 2, 0);
+  staticBox(sideLen / 2, BAR_H / 2, 0.05, 0, BAR_H / 2,  BARRICADE_DIST);
+  staticBox(sideLen / 2, BAR_H / 2, 0.05, 0, BAR_H / 2, -BARRICADE_DIST);
+  const gapHalf = 1.5, segLen = (sideLen - gapHalf * 2) / 2;
+  staticBox(0.05, BAR_H / 2, segLen / 2, -BARRICADE_DIST, BAR_H / 2,  (gapHalf + segLen / 2));
+  staticBox(0.05, BAR_H / 2, segLen / 2, -BARRICADE_DIST, BAR_H / 2, -(gapHalf + segLen / 2));
+}
+staticBox(2, 0.6, 2.5, STAGE_X, 0.6, 0);                             // stage platform
+{ // entrance ramp: rotated box, same pose as the visual ramp
+  const rampAngle = Math.atan2(1.2, RAMP_LEN);
+  const q = new CANNON.Quaternion();
+  q.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), -rampAngle);
+  staticBox(RAMP_LEN / 2, 0.09, 1.1, STAGE_X + 2 + RAMP_LEN / 2 - 0.3, 0.55, 0, q);
+}
+staticBox(1.2, 0.5, 0.45, 0, 0.5, TABLE_Z);                          // commentator desk
+staticBox(0.45, 0.18, 0.45, -(POST_OFFSET + 0.75), 0.09, POST_OFFSET + 0.75); // steel steps
+// Rope wall: LOW — up to the first rope only. Ropes are visual; this wall
+// keeps cats from walking out, but a thrown or pounced cat can clear it —
+// that is how ring-outs happen. (Alternative, not built: a chain of small
+// sphere bodies with distance constraints along each rope line.)
+{
+  const WALL_TOP = ROPE_Y[0];
+  const WALL_H = WALL_TOP - MAT_TOP;
+  const WALL_X = RING_HALF + 0.10; // just inside the rope line
+  staticBox(0.04, WALL_H / 2, WALL_X,  WALL_X, MAT_TOP + WALL_H / 2, 0);
+  staticBox(0.04, WALL_H / 2, WALL_X, -WALL_X, MAT_TOP + WALL_H / 2, 0);
+  staticBox(WALL_X, WALL_H / 2, 0.04, 0, MAT_TOP + WALL_H / 2,  WALL_X);
+  staticBox(WALL_X, WALL_H / 2, 0.04, 0, MAT_TOP + WALL_H / 2, -WALL_X);
+}
+
+// --- Ragdoll rig (shape-agnostic: physics bodies only) ---
+// Standing cat height derives from CAT_RING_SCALE; part sizes are fractions
+// of it so the whole rig rescales with the ring.
+const CAT_H = 0.9 * CAT_RING_SCALE; // 0.45 m standing height
+const RAG = {
+  torso: { hx: 0.16 * CAT_H, hy: 0.21 * CAT_H, hz: 0.12 * CAT_H, mass: 2.2 },
+  head:  { r: 0.14 * CAT_H, mass: 0.9 },
+  hind:  { hx: 0.06 * CAT_H, hy: 0.15 * CAT_H, hz: 0.06 * CAT_H, mass: 0.5 },
+  fore:  { hx: 0.05 * CAT_H, hy: 0.13 * CAT_H, hz: 0.05 * CAT_H, mass: 0.4 },
+};
+const SPAWNS = [
+  { x: -0.7, z: -0.7 }, { x: 0.7, z: 0.7 },
+  { x: 0.7, z: -0.7 }, { x: -0.7, z: 0.7 },
+];
+const DUMMY_COLORS = [0xd94f3d, 0x3d7dd9, 0x3da35a, 0xe0a83c];
+
+const cats = [];               // all loaded ragdoll cats
+const bodyToCat = new Map();   // physics body id -> { cat, part }
+let catCount = 0;
+
+function placeBody(body, x, y, z) {
+  body.position.set(x, y, z);
+  body.velocity.setZero();
+  body.angularVelocity.setZero();
+  body.quaternion.set(0, 0, 0, 1);
+  body.wakeUp();
+}
+
+// Move a whole ragdoll at once: every part keeps its layout around the torso,
+// rotated by the torso quaternion. Teleporting only the torso whips the limbs
+// across the ring and destabilises the rig — never do that.
+function poseCat(cat, x, y, z, q) {
+  if (!cat) return;
+  const T = RAG.torso, H = RAG.head, HI = RAG.hind, FO = RAG.fore;
+  // Default to upright: reusing the torso's current quaternion would bake in
+  // whatever tumble it just landed in, splaying the legs and sinking the pose.
+  const qq = q || new CANNON.Quaternion(0, 0, 0, 1);
+  const offs = {
+    torso: [0, 0, 0],
+    head: [0, T.hy + H.r, 0],
+    foreL: [-0.8 * T.hx, 0.5 * T.hy - FO.hy, 0],
+    foreR: [0.8 * T.hx, 0.5 * T.hy - FO.hy, 0],
+    hindL: [-0.6 * T.hx, -T.hy - HI.hy, 0],
+    hindR: [0.6 * T.hx, -T.hy - HI.hy, 0],
+  };
+  const v = new CANNON.Vec3();
+  for (const [part, o] of Object.entries(offs)) {
+    const b = cat.bodies[part];
+    v.set(o[0], o[1], o[2]);
+    qq.vmult(v, v);
+    b.position.set(x + v.x, y + v.y, z + v.z);
+    b.quaternion.set(qq.x, qq.y, qq.z, qq.w);
+    b.velocity.setZero();
+    b.angularVelocity.setZero();
+    b.wakeUp();
+  }
+}
+
+function makePart(shape, mass, x, y, z, group, mask) {
+  const b = new CANNON.Body({ mass, shape, position: new CANNON.Vec3(x, y, z) });
+  b.allowSleep = false;
+  b.linearDamping = 0.08;
+  b.angularDamping = 0.15;
+  b.collisionFilterGroup = group;
+  b.collisionFilterMask = mask;
+  world.addBody(b);
+  return b;
+}
+
+function createRagdollCat({ name, isPlayer = false, spawnIndex = 0, visualMode = 'none', color = 0xd94f3d }) {
+  const index = catCount++;
+  const group = 1 << (index + 1);   // 2, 4, 8, 16 — own parts never collide
+  const mask = -1 & ~group;         // ...but collide with the arena and other cats
+  const s = SPAWNS[spawnIndex % SPAWNS.length];
+  const torsoY = MAT_TOP + 0.51 * CAT_H;
+  const T = RAG.torso, H = RAG.head, HI = RAG.hind, FO = RAG.fore;
+
+  const torso = makePart(new CANNON.Box(new CANNON.Vec3(T.hx, T.hy, T.hz)), T.mass, s.x, torsoY, s.z, group, mask);
+  const head = makePart(new CANNON.Sphere(H.r), H.mass, s.x, torsoY + T.hy + H.r, s.z, group, mask);
+  const foreL = makePart(new CANNON.Box(new CANNON.Vec3(FO.hx, FO.hy, FO.hz)), FO.mass, s.x - 0.8 * T.hx, torsoY + 0.5 * T.hy - FO.hy, s.z, group, mask);
+  const foreR = makePart(new CANNON.Box(new CANNON.Vec3(FO.hx, FO.hy, FO.hz)), FO.mass, s.x + 0.8 * T.hx, torsoY + 0.5 * T.hy - FO.hy, s.z, group, mask);
+  const hindL = makePart(new CANNON.Box(new CANNON.Vec3(HI.hx, HI.hy, HI.hz)), HI.mass, s.x - 0.6 * T.hx, torsoY - T.hy - HI.hy, s.z, group, mask);
+  const hindR = makePart(new CANNON.Box(new CANNON.Vec3(HI.hx, HI.hy, HI.hz)), HI.mass, s.x + 0.6 * T.hx, torsoY - T.hy - HI.hy, s.z, group, mask);
+
+  const constraints = [
+    new CANNON.PointToPointConstraint(torso, new CANNON.Vec3(0, T.hy, 0), head, new CANNON.Vec3(0, -H.r, 0)),
+    new CANNON.PointToPointConstraint(torso, new CANNON.Vec3(-0.8 * T.hx, 0.5 * T.hy, 0), foreL, new CANNON.Vec3(0, FO.hy, 0)),
+    new CANNON.PointToPointConstraint(torso, new CANNON.Vec3(0.8 * T.hx, 0.5 * T.hy, 0), foreR, new CANNON.Vec3(0, FO.hy, 0)),
+    new CANNON.PointToPointConstraint(torso, new CANNON.Vec3(-0.6 * T.hx, -T.hy, 0), hindL, new CANNON.Vec3(0, HI.hy, 0)),
+    new CANNON.PointToPointConstraint(torso, new CANNON.Vec3(0.6 * T.hx, -T.hy, 0), hindR, new CANNON.Vec3(0, HI.hy, 0)),
+  ];
+  for (const c of constraints) world.addConstraint(c);
+
+  const cat = {
+    name, index, isPlayer, spawnIndex,
+    bodies: { torso, head, foreL, foreR, hindL, hindR },
+    constraints,
+    visual: null, visualParts: null, visualMode, glb: null,
+    state: 'in', // 'in' | 'out' (ring-out) | 'ko' | 'waiting' (KOTR queue)
+    blocking: false, blockUntil: 0,
+    grabbing: null, grabbedBy: null, grabConstraint: null,
+    pounceAt: -1, pounceCooldownUntil: 0, grabCooldownUntil: 0, lastGrabAttempt: 0,
+    downTimer: 0, lastHitBy: null, thrownAt: -1,
+    lastMoveDir: new CANNON.Vec3(1, 0, 0),
+    ai: { nextThink: 0, moveDir: new CANNON.Vec3(), moveUntil: 0, speedMul: 1 },
+  };
+  for (const [part, body] of Object.entries(cat.bodies)) bodyToCat.set(body.id, { cat, part });
+  torso.addEventListener('collide', (e) => onTorsoCollide(cat, e));
+  cats.push(cat);
+
+  if (visualMode === 'dummy') buildDummyVisual(cat, color);
+  return cat;
+}
+
+function buildDummyVisual(cat, color) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
+  const T = RAG.torso, H = RAG.head, HI = RAG.hind, FO = RAG.fore;
+  const parts = {
+    torso: new THREE.Mesh(new THREE.BoxGeometry(T.hx * 2, T.hy * 2, T.hz * 2), mat),
+    head: new THREE.Mesh(new THREE.SphereGeometry(H.r, 16, 12), mat),
+    foreL: new THREE.Mesh(new THREE.BoxGeometry(FO.hx * 2, FO.hy * 2, FO.hz * 2), mat),
+    foreR: new THREE.Mesh(new THREE.BoxGeometry(FO.hx * 2, FO.hy * 2, FO.hz * 2), mat),
+    hindL: new THREE.Mesh(new THREE.BoxGeometry(HI.hx * 2, HI.hy * 2, HI.hz * 2), mat),
+    hindR: new THREE.Mesh(new THREE.BoxGeometry(HI.hx * 2, HI.hy * 2, HI.hz * 2), mat),
+  };
+  for (const m of Object.values(parts)) { m.castShadow = true; g.add(m); }
+  cat.visual = g;
+  cat.visualParts = parts;
+  scene.add(g);
+}
+
+function syncCatVisual(cat) {
+  if (!cat.visual) return;
+  if (cat.visualMode === 'glb') {
+    cat.visual.position.copy(cat.bodies.torso.position);
+    cat.visual.quaternion.copy(cat.bodies.torso.quaternion);
+  } else if (cat.visualMode === 'dummy') {
+    for (const [part, mesh] of Object.entries(cat.visualParts)) {
+      const b = cat.bodies[part];
+      mesh.position.copy(b.position);
+      mesh.quaternion.copy(b.quaternion);
+    }
+  }
+}
+
+function disposeObject(root) {
+  const disposed = new Set();
+  root.traverse((o) => {
+    if (o.geometry && !disposed.has(o.geometry)) { disposed.add(o.geometry); o.geometry.dispose(); }
+    const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+    for (const m of mats) {
+      if (disposed.has(m)) continue;
+      disposed.add(m);
+      if (m.map) m.map.dispose();
+      m.dispose();
+    }
+  });
+}
+
+function removeCat(cat) {
+  if (Match.state === 'fighting') endMatchToSetup();
+  releaseGrab(cat);
+  if (cat.grabbedBy) releaseGrab(cat.grabbedBy);
+  for (const c of cat.constraints) world.removeConstraint(c);
+  for (const b of Object.values(cat.bodies)) { world.removeBody(b); bodyToCat.delete(b.id); }
+  if (cat.visual) { scene.remove(cat.visual); disposeObject(cat.visual); cat.visual = null; }
+  const i = cats.indexOf(cat);
+  if (i >= 0) cats.splice(i, 1);
+  if (cat.isPlayer && cats.length) cats[0].isPlayer = true;
+  refreshSetupPanel();
+}
+
+function resetCatToSpawn(cat, i) {
+  const s = SPAWNS[(i ?? cat.spawnIndex) % SPAWNS.length];
+  releaseGrab(cat);
+  if (cat.grabbedBy) releaseGrab(cat.grabbedBy);
+  cat.state = 'in';
+  cat.downTimer = 0; cat.lastHitBy = null; cat.thrownAt = -1;
+  cat.blocking = false; cat.blockUntil = 0;
+  if (cat.visual) cat.visual.visible = true;
+  const torsoY = MAT_TOP + 0.51 * CAT_H;
+  const T = RAG.torso, H = RAG.head, HI = RAG.hind, FO = RAG.fore;
+  placeBody(cat.bodies.torso, s.x, torsoY, s.z);
+  placeBody(cat.bodies.head, s.x, torsoY + T.hy + H.r, s.z);
+  placeBody(cat.bodies.foreL, s.x - 0.8 * T.hx, torsoY + 0.5 * T.hy - FO.hy, s.z);
+  placeBody(cat.bodies.foreR, s.x + 0.8 * T.hx, torsoY + 0.5 * T.hy - FO.hy, s.z);
+  placeBody(cat.bodies.hindL, s.x - 0.6 * T.hx, torsoY - T.hy - HI.hy, s.z);
+  placeBody(cat.bodies.hindR, s.x + 0.6 * T.hx, torsoY - T.hy - HI.hy, s.z);
+}
+
+// Park a King of the Ring challenger at ringside: hidden, asleep, harmless.
+function parkCat(cat) {
+  releaseGrab(cat);
+  if (cat.grabbedBy) releaseGrab(cat.grabbedBy);
+  cat.state = 'waiting';
+  if (cat.visual) cat.visual.visible = false;
+  for (const b of Object.values(cat.bodies)) {
+    b.position.set(STAGE_X + 3, 0.6, cat.index % 2 === 0 ? 2.5 : -2.5);
+    b.velocity.setZero();
+    b.angularVelocity.setZero();
+    b.sleep();
+  }
+}
+
+// --- Cat state helpers ---
+function torsoUp(cat) {
+  return cat.bodies.torso.quaternion.vmult(new CANNON.Vec3(0, 1, 0));
+}
+function isDown(cat) {
+  const up = torsoUp(cat);
+  const b = cat.bodies.torso;
+  const speed = Math.hypot(b.velocity.x, b.velocity.y, b.velocity.z);
+  // "Down" = lying on its back OR its side (up vector past ~75° from vertical),
+  // low on the mat, and still. A ragdoll torso rests stably on its side as
+  // often as its back, so both count — same 0.25 threshold as the balance
+  // cutoff, so a down cat is never also being righted.
+  return up.y < 0.25 && b.position.y < MAT_TOP + 0.3 && speed < 1.5;
+}
+function isUpright(cat) { return torsoUp(cat).y > 0.4; }
+function isBlocking(cat) {
+  return cat.blocking || performance.now() / 1000 < cat.blockUntil;
+}
+function nearestOpponent(cat) {
+  let best = null, bestD = Infinity;
+  for (const o of cats) {
+    if (o === cat || o.state !== 'in') continue;
+    const d = cat.bodies.torso.position.distanceTo(o.bodies.torso.position);
+    if (d < bestD) { best = o; bestD = d; }
+  }
+  return best;
+}
+function findCat(name) { return cats.find((c) => c.name === name) || null; }
+
+// Stand-height assist: a soft vertical spring that keeps an upright cat's
+// torso at standing height. The ragdoll's ball-joint legs buckle otherwise
+// and the torso sinks, dragging its legs on the mat — which brakes walks
+// and pounces. Only acts when the cat is mostly upright and in the ring.
+function applyStand(cat) {
+  if (cat.state !== 'in' || cat.grabbedBy) return;
+  const b = cat.bodies.torso;
+  if (torsoUp(cat).y < 0.5) return;
+  const targetY = MAT_TOP + 0.51 * CAT_H;
+  const dy = targetY - b.position.y;
+  if (dy <= 0.01) return;
+  const F = Math.min(dy * 150, 50) - Math.max(0, b.velocity.y) * 6;
+  if (F > 0) b.applyForce(new CANNON.Vec3(0, F, 0));
+}
+
+// Balance: a gentle upright torque on the torso so ragdoll cats can stand
+// and walk instead of collapsing instantly. It vanishes when the cat is on
+// its back (anti-parallel up vector) so a downed cat stays down until it
+// kicks out, and a hard throw or pounce overpowers it.
+function applyBalance(cat) {
+  if (cat.state !== 'in' || cat.grabbedBy) return;
+  const b = cat.bodies.torso;
+  const up = torsoUp(cat);
+  // Tipped past ~75° (up.y < 0.25) the cat is going down — do NOT right it.
+  // Without this cutoff the torque (proportional to tilt angle, ~π when fully
+  // inverted) flips a downed cat back upright, so pins and KOs never hold.
+  if (up.y < 0.25) return;
+  const angle = Math.acos(Math.max(-1, Math.min(1, up.y)));
+  if (angle < 0.03) return;
+  // Axis that rotates `up` toward world up: up x (0,1,0) = (-up.z, 0, up.x).
+  const ax = -up.z, az = up.x;
+  const len = Math.hypot(ax, az);
+  if (len < 0.01) return; // anti-parallel: no axis, stays down
+  const K = 6, D = 1.0;
+  b.applyTorque(new CANNON.Vec3(
+    (ax / len) * angle * K - b.angularVelocity.x * D,
+    0,
+    (az / len) * angle * K - b.angularVelocity.z * D
+  ));
+}
+
+// --- Moves: grab / throw / pounce / block ---
+const MOVE_SPEED = 2.4; // m/s across the mat
+function catMove(cat, dirX, dirZ, speedMul = 1) {
+  if (cat.grabbedBy || cat.state !== 'in') return;
+  const b = cat.bodies.torso;
+  b.wakeUp();
+  const sp = MOVE_SPEED * speedMul * (cat.grabbing ? 0.55 : 1) * (isDown(cat) ? 0.5 : 1);
+  b.velocity.x = dirX * sp;
+  b.velocity.z = dirZ * sp;
+}
+function catStop(cat) {
+  const b = cat.bodies.torso;
+  b.velocity.x *= 0.6;
+  b.velocity.z *= 0.6;
+}
+
+function tryGrab(cat) {
+  const now = performance.now() / 1000;
+  if (!cat || cat.grabbing || cat.grabbedBy || cat.state !== 'in') return false;
+  if (Match.state !== 'fighting' || now < cat.grabCooldownUntil) return false;
+  let best = null, bestD = 0.6;
+  for (const o of cats) {
+    if (o === cat || o.state !== 'in' || o.grabbedBy) continue;
+    if (isBlocking(o)) continue; // a blocking cat cannot be grabbed
+    const d = cat.bodies.torso.position.distanceTo(o.bodies.torso.position);
+    if (d < bestD) { best = o; bestD = d; }
+  }
+  if (!best) return false;
+  const c = new CANNON.PointToPointConstraint(
+    cat.bodies.torso, new CANNON.Vec3(0, 0.05, 0),
+    best.bodies.torso, new CANNON.Vec3(0, 0, 0), 1e6);
+  world.addConstraint(c);
+  cat.grabConstraint = c;
+  cat.grabbing = best;
+  best.grabbedBy = cat;
+  cat.grabCooldownUntil = now + 0.5;
+  return true;
+}
+function releaseGrab(cat) {
+  if (!cat || !cat.grabbing) return;
+  world.removeConstraint(cat.grabConstraint);
+  cat.grabbing.grabbedBy = null;
+  cat.grabbing = null;
+  cat.grabConstraint = null;
+}
+
+function doThrow(cat) {
+  if (!cat || !cat.grabbing) return false;
+  const target = cat.grabbing;
+  releaseGrab(cat);
+  const p = cat.bodies.torso.position;
+  const dir = new CANNON.Vec3(p.x, 0, p.z);
+  if (dir.lengthSquared() < 0.01) dir.set(1, 0, 0);
+  dir.normalize();
+  const scale = isBlocking(target) ? 0.5 : 1;
+  const b = target.bodies.torso;
+  b.wakeUp();
+  b.velocity.set(dir.x * 5.2 * scale, 3.4 * scale, dir.z * 5.2 * scale);
+  b.angularVelocity.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
+  target.lastHitBy = cat;
+  target.thrownAt = performance.now() / 1000;
+  return true;
+}
+
+function doPounce(cat) {
+  if (!cat || cat.state !== 'in') return false;
+  const now = performance.now() / 1000;
+  if (now < cat.pounceCooldownUntil || cat.grabbedBy) return false;
+  cat.pounceCooldownUntil = now + 1.1;
+  cat.pounceAt = now;
+  const target = nearestOpponent(cat);
+  const p = cat.bodies.torso.position;
+  const tp = target ? target.bodies.torso.position : new CANNON.Vec3(-p.x, p.y, -p.z);
+  const dx = tp.x - p.x, dz = tp.z - p.z;
+  const d = Math.hypot(dx, dz);
+  const dirX = d > 0.01 ? dx / d : 1, dirZ = d > 0.01 ? dz / d : 0;
+  // Arc the leap so it lands ON the target instead of sailing over it:
+  // time of flight grows with distance, horizontal speed capped.
+  const T = Math.max(0.32, d / 5.0);
+  const vh = Math.min(d / T, 5.5);
+  const vy = ((tp.y - p.y) + 0.5 * 9.82 * T * T) / T;
+  // Launch the WHOLE ragdoll together: setting only the torso's velocity
+  // lets the dangling limbs drag it back, so the leap falls short and never
+  // connects. All parts share the velocity, so the rig flies as one unit.
+  const vel = new CANNON.Vec3(dirX * vh, vy, dirZ * vh);
+  for (const part of Object.values(cat.bodies)) {
+    part.wakeUp();
+    part.velocity.copy(vel);
+  }
+  if (Match.pin.target === cat) kickOut(cat); // pounce while pinned = kick-out
+  return true;
+}
+
+function kickOut(cat) {
+  const b = cat.bodies.torso;
+  b.wakeUp();
+  b.velocity.y = Math.max(b.velocity.y, 3.0);
+  b.angularVelocity.set((Math.random() - 0.5) * 8, 0, (Math.random() - 0.5) * 8);
+  if (Match.pin.target === cat) Match.pin = { target: null, by: null, t: 0 };
+}
+
+function setBlock(cat, on) {
+  if (!cat) return;
+  const now = performance.now() / 1000;
+  const b = cat.bodies.torso;
+  if (on) {
+    cat.blocking = true;
+    // Braced stance: heavier and heavily damped, so a pounce or throw
+    // shoves the cat far less. Restored when the block drops.
+    b.mass = RAG.torso.mass * 4;
+    b.updateMassProperties();
+    b.linearDamping = 0.7;
+  } else if (cat.blocking) {
+    cat.blocking = false;
+    cat.blockUntil = now + 0.5;
+    b.mass = RAG.torso.mass;
+    b.updateMassProperties();
+    b.linearDamping = 0.08;
+  }
+}
+
+// Pounce impact: a fresh pounce landing on an opponent shoves them.
+// A blocking opponent takes 35% of the force.
+function onTorsoCollide(cat, e) {
+  const now = performance.now() / 1000;
+  if (now - cat.pounceAt > 0.9 || now - cat.pounceAt < 0) return;
+  const other = bodyToCat.get(e.body.id);
+  if (!other || other.cat === cat || other.cat.state !== 'in') return;
+  const target = other.cat;
+  const scale = isBlocking(target) ? 0.35 : 1;
+  const p = cat.bodies.torso.position, tp = target.bodies.torso.position;
+  const dir = new CANNON.Vec3(tp.x - p.x, 0, tp.z - p.z);
+  if (dir.lengthSquared() < 0.01) dir.set(1, 0, 0);
+  dir.normalize();
+  target.bodies.torso.wakeUp();
+  target.bodies.torso.applyImpulse(new CANNON.Vec3(dir.x * 3.6 * scale, 1.6 * scale, dir.z * 3.6 * scale));
+  target.lastHitBy = cat;
+  cat.pounceAt = -1; // one hit per pounce
+}
+
+// --- Simple AI: approach, grab, throw, pounce, block ---
+function updateAI(cat, dt) {
+  if (!cat || cat.isPlayer || cat.state !== 'in' || Match.state !== 'fighting') return;
+  if (cat.grabbedBy) return;
+  const now = performance.now() / 1000;
+  if (now < cat.ai.nextThink) {
+    if (cat.ai.moveUntil > now) catMove(cat, cat.ai.moveDir.x, cat.ai.moveDir.z, cat.ai.speedMul || 1);
+    return;
+  }
+  cat.ai.nextThink = now + 0.25 + Math.random() * 0.2;
+  const target = nearestOpponent(cat);
+  if (!target) { catStop(cat); return; }
+  const p = cat.bodies.torso.position, tp = target.bodies.torso.position;
+  const dx = tp.x - p.x, dz = tp.z - p.z;
+  const d = Math.hypot(dx, dz);
+  const r = Math.hypot(p.x, p.z);
+  const roll = Math.random();
+  if (cat.grabbing) {
+    if (r > RING_HALF - 0.3 || roll < 0.5) { doThrow(cat); return; }
+    const ex = p.x / (r || 1), ez = p.z / (r || 1);
+    cat.ai.moveDir.set(ex, 0, ez); cat.ai.moveUntil = now + 0.3; cat.ai.speedMul = 0.55;
+    return;
+  }
+  if (isDown(cat)) { if (roll < 0.5) doPounce(cat); return; }
+  if (d < 0.6) {
+    if (roll < 0.45) tryGrab(cat);
+    else if (roll < 0.7) doPounce(cat);
+    else if (roll < 0.78) { cat.ai.moveDir.set(-dx / d, 0, -dz / d); cat.ai.moveUntil = now + 0.25; }
+    else { cat.ai.moveDir.set(dx / d, 0, dz / d); cat.ai.moveUntil = now + 0.3; }
+    return;
+  }
+  // Approach — but steer back to the centre near the ropes.
+  if (r > RING_HALF - 0.25) { cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); }
+  else { cat.ai.moveDir.set(dx / d, 0, dz / d); }
+  cat.ai.moveUntil = now + 0.3;
+  if (d < 1.2 && roll > 0.92) {
+    setBlock(cat, true);
+    setTimeout(() => setBlock(cat, false), 600);
+  }
+}
+
+// --- Match engine: pin / ring-out / last cat standing / King of the Ring ---
+const Match = {
+  type: 'ffa',          // 'ffa' | 'kotR' | 'lcs'
+  state: 'setup',       // 'setup' | 'fighting' | 'over'
+  fighters: [],
+  champion: null,
+  queue: [],
+  pin: { target: null, by: null, t: 0 },
+  winner: null,
+  message: '',
+  falls: 0,
+};
+
+function startMatch(type) {
+  if (cats.length < 2) return false;
+  Match.type = type;
+  Match.fighters = cats.slice(0, 4);
+  Match.winner = null;
+  Match.falls = 0;
+  Match.pin = { target: null, by: null, t: 0 };
+  Match.champion = null;
+  Match.queue = [];
+  Match.message = '';
+  for (let i = 0; i < Match.fighters.length; i++) resetCatToSpawn(Match.fighters[i], i);
+  if (type === 'kotR') {
+    Match.champion = Match.fighters[0];
+    // Queue = challengers still waiting to enter. fighters[1] is already in
+    // the ring as the first challenger; only fighters[2..] wait in the queue.
+    Match.queue = Match.fighters.slice(2);
+    for (let i = 2; i < Match.fighters.length; i++) parkCat(Match.fighters[i]);
+    Match.message = `${Match.champion.name} defends the crown vs ${Match.fighters[1].name}`;
+  }
+  Match.state = 'fighting';
+  document.getElementById('setupPanel').hidden = true;
+  document.getElementById('winnerPanel').hidden = true;
+  document.getElementById('endMatchBtn').style.display = 'block';
+  return true;
+}
+
+function endMatch(winner) {
+  Match.state = 'over';
+  Match.winner = winner;
+  Match.message = winner ? `${winner.name} wins!` : 'Draw — no cat left standing!';
+  document.getElementById('winnerTitle').textContent = Match.message;
+  document.getElementById('winnerSub').textContent =
+    Match.type === 'kotR' ? `King of the Ring — ${Match.falls} fall${Match.falls === 1 ? '' : 's'}` :
+    Match.type === 'lcs' ? `Last Cat Standing — ${Match.falls} elimination${Match.falls === 1 ? '' : 's'}` :
+    `Free-for-all — ${Match.falls} fall${Match.falls === 1 ? '' : 's'}`;
+  document.getElementById('winnerPanel').hidden = false;
+  document.getElementById('endMatchBtn').style.display = 'none';
+}
+
+function endMatchToSetup() {
+  Match.state = 'setup';
+  Match.winner = null;
+  Match.pin = { target: null, by: null, t: 0 };
+  Match.message = '';
+  for (const c of cats) if (c.state !== 'waiting') resetCatToSpawn(c, c.spawnIndex);
+  document.getElementById('setupPanel').hidden = false;
+  document.getElementById('winnerPanel').hidden = true;
+  document.getElementById('endMatchBtn').style.display = 'none';
+  refreshSetupPanel();
+}
+
+function enterNextChallenger() {
+  if (Match.queue.length === 0) {
+    endMatch(Match.champion && Match.champion.state === 'in' ? Match.champion : firstAlive());
+    return;
+  }
+  const next = Match.queue.shift();
+  resetCatToSpawn(next, 1);
+  next.state = 'in';
+  Match.message = `${next.name} enters the ring!`;
+}
+
+function firstAlive() {
+  return Match.fighters.find((c) => c.state === 'in') || null;
+}
+
+function onFall(winner, loser, how) {
+  if (loser.state !== 'in') return;
+  Match.falls++;
+  loser.state = how === 'ring-out' ? 'out' : 'ko';
+  if (loser.grabbing) releaseGrab(loser);
+  if (loser.grabbedBy) releaseGrab(loser.grabbedBy);
+  if (how === 'pin') Match.message = `PIN! ${winner ? winner.name : 'Nobody'} beats ${loser.name}`;
+  else if (how === 'ring-out') Match.message = `RING OUT — ${loser.name}!`;
+  else Match.message = `${loser.name} is down for the count!`;
+  if (Match.type === 'ffa') { endMatch(winner || firstAlive()); return; }
+  if (Match.type === 'lcs') { checkWin(); return; }
+  // King of the Ring
+  if (loser === Match.champion) {
+    if (winner) { Match.champion = winner; Match.message = `${winner.name} takes the crown!`; }
+    enterNextChallenger();
+  } else {
+    enterNextChallenger();
+  }
+  checkWin();
+}
+
+function checkWin() {
+  if (Match.state !== 'fighting') return;
+  const inRing = Match.fighters.filter((c) => c.state === 'in');
+  if (Match.type === 'kotR') {
+    if (Match.queue.length === 0 && inRing.length <= 1) {
+      endMatch(Match.champion && Match.champion.state === 'in' ? Match.champion : (inRing[0] || null));
+    }
+    return;
+  }
+  if (inRing.length === 1) endMatch(inRing[0]);
+  else if (inRing.length === 0) endMatch(null);
+}
+
+function updatePin(dt) {
+  let target = null, by = null;
+  for (const cat of Match.fighters) {
+    if (cat.state !== 'in' || !isDown(cat)) continue;
+    for (const o of Match.fighters) {
+      if (o === cat || o.state !== 'in' || !isUpright(o)) continue;
+      const d = Math.hypot(
+        cat.bodies.torso.position.x - o.bodies.torso.position.x,
+        cat.bodies.torso.position.z - o.bodies.torso.position.z);
+      if (d < 0.7) { target = cat; by = o; break; }
+    }
+    if (target) break;
+  }
+  if (target) {
+    if (Match.pin.target !== target || Match.pin.by !== by) Match.pin = { target, by, t: 0 };
+    Match.pin.t += dt;
+    if (Match.pin.t >= 3) {
+      const winner = by;
+      Match.pin = { target: null, by: null, t: 0 };
+      onFall(winner, target, 'pin');
+    }
+  } else {
+    Match.pin = { target: null, by: null, t: 0 };
+  }
+}
+
+function updateMatch(dt) {
+  if (Match.state !== 'fighting') return;
+  for (const cat of Match.fighters) {
+    if (Match.state !== 'fighting') break;
+    if (cat.state !== 'in') continue;
+    const p = cat.bodies.torso.position;
+    const r = Math.hypot(p.x, p.z);
+    // Ring-out: past the ropes and down at floor level, or well clear of the ring.
+    if ((r > RING_HALF + 0.35 && p.y < MAT_TOP + 0.15) || r > RING_HALF + 0.6) {
+      onFall(cat.lastHitBy, cat, 'ring-out');
+      continue;
+    }
+    // KO: on its back and still for 5 s with nobody pinning it.
+    if (isDown(cat)) {
+      cat.downTimer += dt;
+      if (cat.downTimer > 5) { onFall(cat.lastHitBy, cat, 'ko'); continue; }
+    } else cat.downTimer = 0;
+  }
+  if (Match.state !== 'fighting') return;
+  updatePin(dt);
+}
+
+// --- Player input: WASD move, G grab (hold), T throw, Space pounce, Shift block ---
+const keys = {};
+const playerCat = () => cats.find((c) => c.isPlayer) || null;
+window.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON')) return;
+  keys[e.code] = true;
+  if (e.code === 'Space') { e.preventDefault(); const p = playerCat(); if (p) doPounce(p); }
+  if (e.code === 'KeyG') { const p = playerCat(); if (p) tryGrab(p); }
+  if (e.code === 'KeyT') { const p = playerCat(); if (p) doThrow(p); }
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { const p = playerCat(); if (p) setBlock(p, true); }
+});
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+  if (e.code === 'KeyG') { const p = playerCat(); if (p) releaseGrab(p); }
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { const p = playerCat(); if (p) setBlock(p, false); }
+});
+
+function updatePlayer(dt) {
+  const player = playerCat();
+  if (!player || Match.state !== 'fighting' || player.state !== 'in') return;
+  const now = performance.now() / 1000;
+  // A fresh pounce owns the player's velocity for its flight — moving or
+  // braking here would kill the leap on the very next frame.
+  if (now - player.pounceAt < 0.6) return;
+  const fwd = new THREE.Vector3();
+  camera.getWorldDirection(fwd);
+  fwd.y = 0; fwd.normalize();
+  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+  let fx = 0, fz = 0;
+  if (keys['KeyW']) { fx += fwd.x; fz += fwd.z; }
+  if (keys['KeyS']) { fx -= fwd.x; fz -= fwd.z; }
+  if (keys['KeyD']) { fx += right.x; fz += right.z; }
+  if (keys['KeyA']) { fx -= right.x; fz -= right.z; }
+  const len = Math.hypot(fx, fz);
+  if (len > 0.01) {
+    catMove(player, fx / len, fz / len, isBlocking(player) ? 0.35 : 1);
+    player.lastMoveDir.set(fx / len, 0, fz / len);
+  } else {
+    catStop(player);
+  }
+  // Hold-to-grab: retry while G is held.
+  if (keys['KeyG'] && !player.grabbing) {
+    if (now - player.lastGrabAttempt > 0.3) { player.lastGrabAttempt = now; tryGrab(player); }
+  }
+}
+
+// --- GLB loader: file picker + drag-and-drop, no engine changes needed ---
+const gltfLoader = new GLTFLoader();
+const MAX_CATS = 4;
+
+function showSetupError(msg) {
+  document.getElementById('setupError').textContent = msg;
+}
+
+async function loadCatGLB(file) {
+  if (cats.length >= MAX_CATS) { showSetupError('The ring is full — 4 cats max. Remove one first.'); return null; }
+  if (!/\.glb$/i.test(file.name)) { showSetupError(`${file.name} is not a .glb file.`); return null; }
+  const url = URL.createObjectURL(file);
+  try {
+    const gltf = await gltfLoader.loadAsync(url);
+    const baseName = file.name.replace(/\.glb$/i, '').slice(0, 24) || `Cat ${cats.length + 1}`;
+    let name = baseName, n = 2;
+    while (cats.some((c) => c.name === name)) name = `${baseName} ${n++}`;
+    const cat = createRagdollCat({ name, isPlayer: cats.length === 0, spawnIndex: cats.length, visualMode: 'glb' });
+    attachGLB(cat, gltf.scene);
+    if (Match.state === 'fighting') {
+      // A cat loaded mid-match waits at ringside and joins the next match.
+      parkCat(cat);
+      Match.message = `${name} loaded — joins the next match.`;
+    }
+    showSetupError('');
+    refreshSetupPanel();
+    return cat;
+  } catch (err) {
+    showSetupError(`Could not load ${file.name}: ${err && err.message ? err.message : err}`);
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Attach a loaded GLB to a rig: scale it to the standing cat height and
+// centre it on the torso body. The whole model rides the torso; the ragdoll
+// limbs stay physics-only until a per-limb retarget pass lands.
+function attachGLB(cat, gltfScene) {
+  const box = new THREE.Box3().setFromObject(gltfScene);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  const s = (CAT_H * 1.15) / (size.y || 1);
+  gltfScene.scale.setScalar(s);
+  gltfScene.position.set(-center.x * s, -center.y * s - 0.02, -center.z * s);
+  gltfScene.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  const g = new THREE.Group();
+  g.add(gltfScene);
+  cat.visual = g;
+  cat.glb = gltfScene;
+  scene.add(g);
+  syncCatVisual(cat);
+}
+
+// --- Setup panel + HUD ---
+const MATCH_DESCS = {
+  ffa: 'First pin or ring-out wins. 2–4 cats.',
+  kotR: 'One champion defends the crown. Challengers enter one at a time — pin or ring out the champion to take it.',
+  lcs: 'Pin, ring out, or knock out your rivals. Last cat in the ring wins.',
+};
+let selectedMatchType = 'ffa';
+
+function refreshSetupPanel() {
+  const list = document.getElementById('catList');
+  list.innerHTML = '';
+  if (cats.length === 0) {
+    list.innerHTML = '<p class="note">No cats loaded yet. Load a cat GLB to get in the ring.</p>';
+  }
+  for (const cat of cats) {
+    const row = document.createElement('div');
+    row.className = 'cat-row';
+    const label = document.createElement('span');
+    label.innerHTML = `${cat.name} ${cat.isPlayer ? '<span class="you">· you</span>' : '· AI'}${cat.state === 'waiting' ? ' · waiting' : ''}`;
+    row.appendChild(label);
+    const btn = document.createElement('button');
+    btn.textContent = 'Remove';
+    btn.addEventListener('click', () => removeCat(cat));
+    row.appendChild(btn);
+    list.appendChild(row);
+  }
+  document.getElementById('startBtn').disabled = cats.length < 2;
+  document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[selectedMatchType];
+}
+
+document.getElementById('matchTypeRow').addEventListener('click', (e) => {
+  const btn = e.target.closest('.type-btn');
+  if (!btn) return;
+  document.querySelectorAll('.type-btn').forEach((b) => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  selectedMatchType = btn.dataset.type;
+  document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[selectedMatchType];
+});
+document.getElementById('loadGlbBtn').addEventListener('click', () => document.getElementById('glbFile').click());
+document.getElementById('glbFile').addEventListener('change', (e) => {
+  for (const f of e.target.files) loadCatGLB(f);
+  e.target.value = '';
+});
+document.getElementById('removeAllBtn').addEventListener('click', () => { [...cats].forEach(removeCat); });
+document.getElementById('startBtn').addEventListener('click', () => { if (startMatch(selectedMatchType)) refreshSetupPanel(); });
+document.getElementById('endMatchBtn').addEventListener('click', () => endMatchToSetup());
+document.getElementById('rematchBtn').addEventListener('click', () => { startMatch(Match.type); });
+document.getElementById('setupBtn').addEventListener('click', () => endMatchToSetup());
+
+// Drag-and-drop a .glb anywhere on the page.
+const dropOverlay = document.getElementById('dropOverlay');
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; dropOverlay.style.display = 'flex'; });
+window.addEventListener('dragover', (e) => { e.preventDefault(); });
+window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) dropOverlay.style.display = 'none'; });
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  dropOverlay.style.display = 'none';
+  for (const f of e.dataTransfer.files) loadCatGLB(f);
+});
+
+function updateHUD() {
+  const hud = document.getElementById('matchHud');
+  if (Match.state === 'setup') { hud.style.display = 'none'; return; }
+  hud.style.display = 'block';
+  const inRing = Match.fighters.filter((c) => c.state === 'in').length;
+  const typeName = Match.type === 'ffa' ? 'Free-for-all' : Match.type === 'kotR' ? 'King of the Ring' : 'Last Cat Standing';
+  const champ = Match.type === 'kotR' && Match.champion ? ` · Champion: ${Match.champion.name}` : '';
+  document.getElementById('hudLine').textContent = `${typeName} · Cats in: ${inRing}${champ}`;
+  document.getElementById('hudMsg').textContent = Match.message || '';
+  const pinEl = document.getElementById('hudPin');
+  if (Match.pin.target && Match.state === 'fighting') {
+    pinEl.textContent = `PIN ${Math.min(3, Math.floor(Match.pin.t) + 1)} — ${Match.pin.by.name} on ${Match.pin.target.name}`;
+  } else {
+    pinEl.textContent = '';
+  }
+}
+
+// --- TEST HOOK (?testdummy=N) ---
+// Spawns N practice ragdolls made of plain coloured boxes/spheres so the
+// moves and match rules can be exercised before any real cat GLB arrives.
+// OFF by default. These are NOT cats — clearly primitive stand-ins.
+function spawnTestDummies(n) {
+  const count = Math.max(2, Math.min(4, n));
+  for (let i = 0; i < count; i++) {
+    if (cats.length >= MAX_CATS) break;
+    createRagdollCat({
+      name: `Dummy ${i + 1}`,
+      isPlayer: i === 0,
+      spawnIndex: i,
+      visualMode: 'dummy',
+      color: DUMMY_COLORS[i % DUMMY_COLORS.length],
+    });
+  }
+  refreshSetupPanel();
+}
+{
+  const testParams = new URLSearchParams(location.search);
+  const n = parseInt(testParams.get('testdummy') || '0', 10);
+  if (n >= 2) spawnTestDummies(n);
+}
+refreshSetupPanel();
+const clock = new THREE.Clock();
+const INTRO_LEN = 3.2;
+let introDone = false;
+let elapsed = 0;
+// Wall-clock intro start — the sweep finishes in INTRO_LEN real seconds
+// even at very low FPS (headless SwiftShader), where per-frame dt is tiny.
+const introStartMs = performance.now();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  elapsed += dt;
+
+  // Physics + gameplay.
+  for (const cat of cats) { applyBalance(cat); applyStand(cat); }
+  world.step(1 / 60, dt, 3);
+  for (const cat of cats) syncCatVisual(cat);
+  updatePlayer(dt);
+  for (const cat of cats) if (!cat.isPlayer) updateAI(cat, dt);
+  updateMatch(dt);
+  updateHUD();
+
+  // Intro sweep: ease from the wide start to the home view, then hand over.
+  if (!introDone) {
+    const k = Math.min((performance.now() - introStartMs) / (INTRO_LEN * 1000), 1);
+    const e = 1 - Math.pow(1 - k, 3); // easeOutCubic
+    camera.position.lerpVectors(CAM_START, CAM_HOME, e);
+    camera.lookAt(TARGET_HOME);
+    if (k >= 1) { introDone = true; controls.enabled = true; controls.update(); }
+  } else {
+    controls.update();
+  }
+
+  // Scrolling apron text.
+  apronTexture.offset.x -= dt * 0.06;
+  // Titantron shimmer.
+  titantronTexture.offset.x = Math.sin(elapsed * 0.4) * 0.02;
+
+  // Moving spotlights sweep the ring.
+  for (const m of movingSpots) {
+    const t = elapsed * 0.7 + m.phase;
+    m.spot.target.position.set(Math.sin(t) * 2.4, MAT_TOP, Math.cos(t * 0.8) * 2.4);
+  }
+
+  // Random crowd camera flashes.
+  for (const f of crowdFlashes) {
+    if (f.timer > 0) {
+      f.timer--;
+      if (f.timer === 0) f.light.intensity = 0;
+    } else if (Math.random() < (elapsed < 6 ? 0.02 : 0.004)) {
+      f.light.intensity = 26;
+      f.timer = 2 + Math.floor(Math.random() * 3);
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Debug / verification handle (used by the headless probe).
+window.__fwfArena = {
+  ready: true,
+  physicsReady: true,
+  scene, camera, renderer, controls,
+  groups: { ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, crowdGroup },
+  scale: { RING_MAT_M, CAT_RING_SCALE, RING, MAT_TOP, ROPE_Y, POST_TOP },
+  physics: { world, cats, Match, CAT_H, RAG },
+  counts: {
+    ringChildren: ringGroup.children.length,
+    ropeMeshes: ropesGroup.children.length,
+    postMeshes: postsGroup.children.length,
+    barricadeSides: barricadesGroup.children.length,
+    stageChildren: stageGroup.children.length,
+    tableChildren: tableGroup.children.length,
+    crowdChildren: crowdGroup.children.length,
+    sceneMeshes: (() => { let n = 0; scene.traverse(o => { if (o.isMesh || o.isPoints) n++; }); return n; })(),
+    physicsBodies: world.bodies.length,
+  },
+  // Test API — drives moves/rules headlessly (used by the ?testdummy probe).
+  test: {
+    spawnDummy: (n) => spawnTestDummies(n),
+    removeAllCats: () => [...cats].forEach(removeCat),
+    catNames: () => cats.map((c) => c.name),
+    catState: (name) => {
+      const c = findCat(name);
+      if (!c) return null;
+      return {
+        state: c.state, isPlayer: c.isPlayer,
+        pos: c.bodies.torso.position.toArray(),
+        vel: c.bodies.torso.velocity.toArray(),
+        up: torsoUp(c).toArray(),
+        grabbing: c.grabbing ? c.grabbing.name : null,
+        grabbedBy: c.grabbedBy ? c.grabbedBy.name : null,
+        blocking: isBlocking(c),
+        downTimer: c.downTimer,
+        pin: Match.pin.target ? { target: Match.pin.target.name, by: Match.pin.by.name, t: Match.pin.t } : null,
+      };
+    },
+    matchState: () => ({
+      type: Match.type, state: Match.state,
+      winner: Match.winner ? Match.winner.name : null,
+      message: Match.message, falls: Match.falls,
+      champion: Match.champion ? Match.champion.name : null,
+      queue: Match.queue.map((c) => c.name),
+      inRing: Match.fighters.filter((c) => c.state === 'in').map((c) => c.name),
+      all: Match.fighters.map((c) => ({ name: c.name, state: c.state })),
+    }),
+    // Headless-verification helper: advance the simulation by `seconds` of
+    // game time WITHOUT rendering. SwiftShader renders at <1 FPS, so a 3 s
+    // pin count would take ~80 s of wall time through rAF; this steps the
+    // same update path (balance, physics, player/AI, match, HUD) directly.
+    // Only reachable via the test API — it never runs on its own.
+    stepGame: (seconds) => {
+      const steps = Math.max(1, Math.round(seconds * 60));
+      for (let i = 0; i < steps; i++) {
+        const dt = 1 / 60;
+        for (const cat of cats) { applyBalance(cat); applyStand(cat); }
+        world.step(1 / 60, dt, 3);
+        for (const cat of cats) syncCatVisual(cat);
+        updatePlayer(dt);
+        for (const cat of cats) if (!cat.isPlayer) updateAI(cat, dt);
+        updateMatch(dt);
+        updateHUD();
+      }
+      return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null };
+    },
+    startMatch: (type) => startMatch(type),
+    endMatchToSetup,
+    grab: (name) => tryGrab(findCat(name)),
+    release: (name) => releaseGrab(findCat(name)),
+    throw: (name) => doThrow(findCat(name)),
+    pounce: (name) => doPounce(findCat(name)),
+    setBlock: (name, on) => setBlock(findCat(name), on),
+    teleport: (name, x, y, z) => { const c = findCat(name); if (c) poseCat(c, x, y, z); },
+    setTorsoQuat: (name, x, y, z, w) => { const c = findCat(name); if (c) poseCat(c, c.bodies.torso.position.x, c.bodies.torso.position.y, c.bodies.torso.position.z, new CANNON.Quaternion(x, y, z, w)); },
+    setTorsoVel: (name, x, y, z) => { const c = findCat(name); if (c) c.bodies.torso.velocity.set(x, y, z); },
+    freezeAI: (name) => { const c = findCat(name); if (c) c.ai.nextThink = Infinity; },
+    unfreezeAI: (name) => { const c = findCat(name); if (c) c.ai.nextThink = 0; },
+    loadGLB: (file) => loadCatGLB(file),
+    removeCat: (name) => { const c = findCat(name); if (c) removeCat(c); },
+  },
+};
+</script>
+</body>
+</html>

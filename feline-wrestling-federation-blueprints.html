@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Feline Wrestling Federation — Blueprints</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #14101c; color: #f2eef7; line-height: 1.6; padding: 24px 16px 64px; }
+  .wrap { max-width: 780px; margin: 0 auto; }
+  h1 { font-size: 30px; line-height: 1.15; margin-bottom: 6px; }
+  .sub { color: #b9a8d6; font-size: 15px; margin-bottom: 28px; }
+  h2 { font-size: 22px; margin: 36px 0 10px; color: #ffd166; }
+  h3 { font-size: 17px; margin: 20px 0 6px; color: #ffb3c7; }
+  p { margin-bottom: 12px; font-size: 15px; }
+  ul { margin: 0 0 12px 20px; font-size: 15px; }
+  li { margin-bottom: 5px; }
+  .card { background: #1e1830; border: 1px solid #3a2d5c; border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+  .card h2 { margin-top: 0; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; background: #ffd166; color: #14101c; border-radius: 999px; padding: 3px 10px; margin-bottom: 10px; }
+  .tag.b { background: #ffb3c7; }
+  .tag.c { background: #8ecae6; }
+  .callout { background: #241a3a; border-left: 4px solid #ffd166; border-radius: 8px; padding: 14px 16px; margin: 20px 0; font-size: 15px; }
+  .compare { width: 100%; border-collapse: collapse; margin: 12px 0 20px; font-size: 14px; }
+  .compare th, .compare td { border: 1px solid #3a2d5c; padding: 9px 10px; text-align: left; vertical-align: top; }
+  .compare th { background: #241a3a; color: #ffd166; }
+  .pick { background: #1e1830; border: 1px solid #ffd166; border-radius: 14px; padding: 20px; margin-top: 28px; }
+  .pick h2 { margin-top: 0; }
+  .muted { color: #b9a8d6; font-size: 14px; }
+  .foot { margin-top: 36px; font-size: 13px; color: #8d7fb0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Feline Wrestling Federation</h1>
+<p class="sub">Full 3D cat wrestling. Three blueprints for how it could play. Pick one, or mix them.</p>
+
+<p>Every blueprint shares the same foundation. The cats are the stars: real GLB models, real FBX animations, real sound effects, real textures — all provided by you. Wrestling gear and alternate attires are basically Halloween costumes, and the game plays like a cat fight actually goes: they roll around, rumble, scratch at each other, bite at each other, and throw each other around. A couple of environments, and at least one is a real wrestling arena with a ring and ropes.</p>
+
+<div class="callout">
+<strong>What makes it a cat fight, not a wrestling game with cats pasted on:</strong> the sideways hop, the bunny-kick while rolling, the bite-and-hold, the chase, the puffed tail, the sudden freeze before the pounce. Every blueprint below is built around those moves first, and the wrestling structure (ring, pins, finishers) second.
+</div>
+
+<h2>Shared foundation (all three blueprints)</h2>
+<ul>
+  <li><strong>Cats:</strong> your GLB files, Mixamo-rigged, full animation sets in every environment. Same rule as Double Agent — no character loses their rig or half their moves in a different level.</li>
+  <li><strong>Gear &amp; attires:</strong> wrestling gear plus alternate attires that are Halloween costumes (vampire, witch, pumpkin, ghost, skeleton, and whatever else you make). Attires are visual first; a blueprint can also give each one a small flavor (see B).</li>
+  <li><strong>Environments:</strong> at least two. One is a real wrestling arena — ring, ropes, turnbuckles, crowd. The other is a cat-fight home turf (backyard, living room, or kitchen — somewhere things can get knocked over).</li>
+  <li><strong>Sound:</strong> your SFX — scratches, bites, thuds, crowd noise in the arena, the bell.</li>
+  <li><strong>Tech:</strong> Three.js web game, same stack as Double Agent. Plays on phone and desktop. No new engine to learn.</li>
+</ul>
+
+<div class="card">
+  <span class="tag">Blueprint A</span>
+  <h2>Arcade Rumble — the party brawler</h2>
+  <p>Fast, pick-up-and-play. You tap and the cats go. The fun is immediate and the matches are short.</p>
+  <h3>How a match plays</h3>
+  <p>Two cats circle, then it erupts: pounce, scratch flurry, bite-and-hold, roll, throw. A momentum meter fills as you land hits. Fill it and you get your <strong>Cat-astrophe finisher</strong> — a big signature move. Win by pin or by knocking the other cat out. Rounds are quick, rematches are one tap.</p>
+  <h3>Controls</h3>
+  <ul>
+    <li>Attack — scratch (tap repeatedly for a flurry)</li>
+    <li>Pounce — leap at the other cat</li>
+    <li>Grab / Throw — pick them up and hurl them</li>
+    <li>Dodge / Roll — get out of the way, roll through</li>
+    <li>Finisher — when the momentum meter is full</li>
+  </ul>
+  <h3>Match types</h3>
+  <ul>
+    <li>1v1 — the classic</li>
+    <li>Tag team — 2v2, tag in and out</li>
+    <li>4-cat Royal Rumble — last cat standing</li>
+  </ul>
+  <h3>Environments</h3>
+  <p>Arena is the home base. Backyard and living room are the same rules with different scenery — and in the living room, things on shelves can get knocked over.</p>
+  <h3>Build effort</h3>
+  <p>Fastest of the three. Fewest animation states, simplest rules, works on phone right away.</p>
+  <p><strong>Best if:</strong> you want it fun in the first week and easy to share. <strong>Trade-off:</strong> least depth for long sessions.</p>
+</div>
+
+<div class="card">
+  <span class="tag b">Blueprint B</span>
+  <h2>Grapple &amp; Momentum — the wrestling sim</h2>
+  <p>Closest to a real wrestling game. There is a system underneath the chaos: grapples, stamina, momentum swings, pins, and submissions.</p>
+  <h3>How a match plays</h3>
+  <p>Lock up in a grapple, then work the clinch — scratch and bite while holding on. Irish whip the other cat into the ropes, catch the rebound, big throw, then go for the pin. Momentum swings back and forth; the cat with momentum hits harder and resists pins. Stamina matters — a tired cat gets thrown around. Win by pin (3-count) or submission (bite-hold until they tap).</p>
+  <h3>Controls</h3>
+  <ul>
+    <li>Grapple — lock up with the other cat</li>
+    <li>Strike — scratch / bite in the clinch</li>
+    <li>Run / Irish whip — send them into the ropes</li>
+    <li>Pin — cover them for the 3-count</li>
+    <li>Finisher — when your momentum is full</li>
+  </ul>
+  <h3>Match types</h3>
+  <ul>
+    <li>1v1 — the classic</li>
+    <li>Tag team — 2v2, hot tags when your partner is in trouble</li>
+    <li>Last cat standing — no pins, just wear them down</li>
+  </ul>
+  <h3>Environments</h3>
+  <p>The arena is the star here — the ropes and the ring are part of the moves, not just scenery. Backyard brawl is the no-ring variant: same rules, no ropes, no pins, just a fight.</p>
+  <h3>Attires with flavor</h3>
+  <p>Costumes can carry a small signature: the vampire's cape dive, the witch's broom sweep, the pumpkin's rolling squash. Visual first, flavor second — nothing that makes one costume strictly better.</p>
+  <h3>Build effort</h3>
+  <p>Most animation states to wire (grapple, whip, pin, submission, finisher), plus rope physics and a pin meter. Longest build of the three.</p>
+  <p><strong>Best if:</strong> you want the deepest game, the one that feels most like wrestling. <strong>Trade-off:</strong> longest to build, most tuning.</p>
+</div>
+
+<div class="card">
+  <span class="tag c">Blueprint C</span>
+  <h2>Physics Ragdoll Rumble — the sandbox</h2>
+  <p>Physics does the work. Cats roll, tumble, and fling each other. The environment is a weapon. Chaos first, fairness second.</p>
+  <h3>How a match plays</h3>
+  <p>Grab the other cat and fling them. They tumble, bounce off the ropes or the furniture, and roll back in for more. Scratch and bite land on contact. Knock the other cat out of the ring, into the crowd, or into a shelf of breakables. Win by pin, by ring-out, or by last cat standing. No two matches play the same.</p>
+  <h3>Controls</h3>
+  <ul>
+    <li>Grab — latch onto the other cat</li>
+    <li>Throw — fling them (direction matters)</li>
+    <li>Pounce — leap and land on them</li>
+    <li>Block — brace so you don't get thrown</li>
+  </ul>
+  <h3>Match types</h3>
+  <ul>
+    <li>Free-for-all — 2 to 4 cats, everyone for themselves</li>
+    <li>King of the ring — stay in the ring, toss the rest out</li>
+    <li>Last cat standing</li>
+  </ul>
+  <h3>Environments</h3>
+  <p>Arena (ring-outs matter), kitchen (knock things off counters), garden (bushes, fences, and a bird bath). The messier the room, the better the match.</p>
+  <h3>Build effort</h3>
+  <p>Needs a physics engine and ragdoll tuning. Fewest scripted animation states, but the most tuning to make it feel fair instead of random.</p>
+  <p><strong>Best if:</strong> you want the funniest, most shareable game — the clips will be great. <strong>Trade-off:</strong> hardest to make feel skill-based; physics tuning is a rabbit hole.</p>
+</div>
+
+<h2>Side by side</h2>
+<table class="compare">
+  <tr><th></th><th>A — Arcade Rumble</th><th>B — Grapple &amp; Momentum</th><th>C — Physics Ragdoll</th></tr>
+  <tr><td><strong>Feel</strong></td><td>Fast party game</td><td>Real wrestling match</td><td>Chaotic sandbox</td></tr>
+  <tr><td><strong>Controls</strong></td><td>4 buttons, simple</td><td>5 moves, timing matters</td><td>4 buttons, physics does the rest</td></tr>
+  <tr><td><strong>Win by</strong></td><td>Pin or KO</td><td>Pin or submission</td><td>Pin, ring-out, or last standing</td></tr>
+  <tr><td><strong>Depth</strong></td><td>Low — pick up and play</td><td>High — systems to learn</td><td>Medium — emergent, not scripted</td></tr>
+  <tr><td><strong>Build time</strong></td><td>Fastest</td><td>Longest</td><td>Medium, plus physics tuning</td></tr>
+  <tr><td><strong>Best clip</strong></td><td>Finisher</td><td>Comeback pin</td><td>A cat flying into the crowd</td></tr>
+</table>
+
+<div class="pick">
+  <h2>What I need from you to start</h2>
+  <p>Whichever blueprint you pick, the build starts the same way. Send what you have when you have it — nothing is blocked until the first cat and the arena are in.</p>
+  <ul>
+    <li><strong>Cats:</strong> GLB files (Mixamo-rigged, like Double Agent) — even one cat is enough to start</li>
+    <li><strong>Animations:</strong> FBX clips — walk, run, pounce, scratch, bite, roll, throw, pin, and a finisher if you have one</li>
+    <li><strong>Attires:</strong> the Halloween costume gear / alternate outfits, as GLBs or textures</li>
+    <li><strong>Arena:</strong> the wrestling ring and ropes, plus any crowd or arena dressing</li>
+    <li><strong>Second environment:</strong> backyard, living room, kitchen, or garden — your pick</li>
+    <li><strong>Sound:</strong> SFX for scratch, bite, thud, crowd, and the bell</li>
+    <li><strong>Textures:</strong> anything that needs a texture — ring mat, costumes, environment surfaces</li>
+  </ul>
+  <p class="muted">A mix is fine too — for example, Arcade Rumble controls with Grapple &amp; Momentum's pin and submission rules, or Physics Ragdoll's ring-outs in the arena. Say the word and I'll build the blend.</p>
+</div>
+
+<p class="foot">Feline Wrestling Federation — blueprints, Dec 6, 2026. Built for Kyle. Full 3D, Three.js, real assets only.</p>
+
+</div>
+</body>
+</html>
