@@ -81,6 +81,71 @@
   .panel .row button { flex: 1; }
   .panel .note { color: rgba(255,255,255,0.55); font-size: 12px; margin: 0 0 12px; }
   .panel .err { color: #ff8a8a; font-size: 13px; margin: 0 0 10px; min-height: 0; }
+  /* Character select screen — full-screen over the arena, poster behind.
+     The panel keeps its #setupPanel id; only its layout changes. */
+  #setupPanel {
+    left: 0; top: 0; transform: none; width: 100%; height: 100%; max-height: 100dvh;
+    overflow-y: auto; border: none; border-radius: 0; box-sizing: border-box;
+    padding: 10px 16px 16px;
+    background:
+      linear-gradient(rgba(5,5,16,0.86), rgba(5,5,16,0.93)),
+      url('assets/textures/fwf-poster.png') center/cover no-repeat;
+  }
+  .select-head { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
+  .select-logo { height: 46px; width: 46px; object-fit: cover; border-radius: 10px; flex: none; }
+  .select-head h2 { font-size: 24px; margin: 0; }
+  #setupPanel .sub { margin-bottom: 12px; }
+  #catList {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 12px;
+  }
+  .select-card {
+    position: relative; border-radius: 12px; background: rgba(20,20,28,0.88);
+    border: 2px solid #26262e; padding: 8px; cursor: pointer; text-align: center;
+    min-width: 0;
+  }
+  .select-card:hover { border-color: #e11d2e; }
+  .select-card.selected { border-color: #f5b301; box-shadow: 0 0 0 1px #f5b301, 0 0 18px rgba(245,179,1,0.35); }
+  .select-card canvas.preview { display: block; width: 100%; height: clamp(96px, 24vw, 180px); border-radius: 8px; background: radial-gradient(ellipse at 50% 65%, #23233a 0%, #10101a 75%); }
+  .preview-fallback {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    width: 100%; height: clamp(96px, 24vw, 180px); border-radius: 8px;
+    background: radial-gradient(ellipse at 50% 65%, #23233a 0%, #10101a 75%);
+    color: rgba(255,255,255,0.6); font-size: 12px;
+  }
+  .preview-fallback svg { width: 44px; height: 44px; opacity: 0.75; }
+  .card-name { font: 800 17px/1.25 -apple-system, "Segoe UI", Roboto, sans-serif; margin-top: 7px; text-transform: uppercase; letter-spacing: 0.05em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .you-badge {
+    display: inline-block; vertical-align: 2px; margin-left: 5px; padding: 1px 6px;
+    border-radius: 6px; background: #f5b301; color: #111; font-size: 10px; font-weight: 900; letter-spacing: 0.08em;
+  }
+  .champ-badge {
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    margin-top: 5px; color: #f5b301; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .champ-badge img { height: 18px; width: auto; max-width: 64px; object-fit: cover; object-position: center; border-radius: 3px; }
+  .card-info { margin-top: 4px; color: rgba(255,255,255,0.75); font-size: 11px; line-height: 1.45; }
+  .card-info .hp { color: #fff; font-weight: 800; }
+  .card-remove {
+    margin-top: 7px; padding: 4px 10px; font-size: 11px;
+  }
+  .select-card.add-slot {
+    border-style: dashed; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; min-height: 190px; color: rgba(255,255,255,0.65); font-size: 13px;
+  }
+  .select-card.add-slot svg { width: 40px; height: 40px; opacity: 0.6; }
+  .select-card.add-slot .add-plus { font-size: 30px; line-height: 1; color: #f5b301; font-weight: 900; }
+  .select-card.add-slot .add-note { font-size: 11px; color: rgba(255,255,255,0.45); }
+  @media (min-width: 700px) {
+    #setupPanel { padding: 22px 28px 26px; max-width: 860px; margin: 0 auto; left: 50%; transform: translateX(-50%); }
+    #catList { grid-template-columns: repeat(4, 1fr); }
+    .select-logo { height: 64px; width: 64px; }
+    .select-head h2 { font-size: 30px; }
+  }
+  @media (max-width: 480px) {
+    .card-name { font-size: 15px; }
+    .you-badge { display: block; width: max-content; margin: 3px auto 0; vertical-align: baseline; }
+  }
+  #winnerPanel .winner-logo { height: 54px; width: auto; max-width: 220px; object-fit: contain; margin-bottom: 8px; }
   #winnerPanel { text-align: center; }
   #winnerPanel h2 { font-size: 26px; }
   #endMatchBtn {
@@ -168,8 +233,11 @@
 <button id="skipEntranceBtn" hidden>Skip entrances</button>
 <button id="endMatchBtn">End match</button>
 <div id="setupPanel" class="panel">
-  <h2><span class="fwf">FWF</span> — Match Setup</h2>
-  <p class="sub">Physics Ragdoll Rumble &middot; grab, throw, pounce, block</p>
+  <div class="select-head">
+    <img class="select-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
+    <h2>Choose your cat</h2>
+  </div>
+  <p class="sub">Feline Wrestling Federation &middot; Physics Ragdoll Rumble &middot; tap a card to pick your cat</p>
   <div class="type-row" id="matchTypeRow">
     <button class="type-btn selected" data-type="ffa">Free-for-all</button>
     <button class="type-btn" data-type="kotR">King of the Ring</button>
@@ -182,11 +250,12 @@
     <button id="removeAllBtn">Remove all cats</button>
   </div>
   <input type="file" id="glbFile" accept=".glb" multiple hidden>
-  <p class="note">Or drag a .glb file onto the page. The first cat loaded is yours.</p>
+  <p class="note">Or drag a .glb file onto the page. Tap a card to choose your cat.</p>
   <p class="err" id="setupError"></p>
   <button id="startBtn" class="primary" disabled>Start match</button>
 </div>
 <div id="winnerPanel" class="panel" hidden>
+  <img class="winner-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
   <h2 id="winnerTitle"></h2>
   <p class="sub" id="winnerSub"></p>
   <div class="row">
@@ -201,6 +270,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as CANNON from 'cannon-es';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 /* ============================================================================
    FELINE WRESTLING FEDERATION — ARENA (procedural environment)
@@ -399,6 +469,19 @@ const bannerTexture = canvasTexture(1024, 320, (ctx, w, h) => {
   ctx.fillText('FELINE WRESTLING FEDERATION', w / 2 + 60, h - 52);
 });
 
+// Crowd banner: dark red + gold FWF + paws, hung on the front barricade.
+// The matching file asset is assets/textures/fwf-crowd-banner.png.
+const crowdBannerTexture = canvasTexture(1024, 342, (ctx, w, h) => {
+  ctx.fillStyle = '#4a0608'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#f5b301'; ctx.fillRect(0, 0, w, 14); ctx.fillRect(0, h - 14, w, 14);
+  for (const [px, label] of [[170, true], [512, true], [854, true]]) {
+    drawPaw(ctx, px - 90, h / 2, 62, '#f5b301');
+    ctx.fillStyle = '#f5b301'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 110px Arial';
+    ctx.fillText('FWF', px + 40, h / 2 + 4);
+  }
+});
+
 // Commentator monitor: "LIVE" bug.
 const monitorTexture = canvasTexture(256, 128, (ctx, w, h) => {
   ctx.fillStyle = '#001a66'; ctx.fillRect(0, 0, w, h);
@@ -428,6 +511,7 @@ const M = {
   table:   new THREE.MeshStandardMaterial({ color: 0x101014, roughness: 0.35 }),
   cloth:   new THREE.MeshStandardMaterial({ color: 0x1e1e26, roughness: 0.95 }),
   banner:  new THREE.MeshStandardMaterial({ map: bannerTexture, roughness: 0.85 }),
+  crowdBanner: new THREE.MeshStandardMaterial({ map: crowdBannerTexture, roughness: 0.85 }),
   monitor: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.4 }),
   monitorScreen: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: monitorTexture, emissiveIntensity: 1.0 }),
   chair:   new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 }),
@@ -678,6 +762,11 @@ function makeBarricade(length) {
   const segLen = (lenX - gapHalf * 2) / 2;
   place(makeBarricade(segLen), -D,  (gapHalf + segLen / 2), Math.PI / 2);
   place(makeBarricade(segLen), -D, -(gapHalf + segLen / 2), Math.PI / 2);
+  // Crowd banner on the front (+Z) barricade, facing the home camera.
+  const crowdBannerMesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * S, 0.67 * S), M.crowdBanner);
+  crowdBannerMesh.position.set(0, 0.5 * S, D + 0.06 * S);
+  crowdBannerMesh.name = 'crowdBanner';
+  barricadesGroup.add(crowdBannerMesh);
 }
 
 // ---------------------------------------------------------------------------
@@ -2226,6 +2315,9 @@ upgradeTexture('assets/textures/fwf-floor-paws.png', (tex) => {
 upgradeTexture('assets/textures/fwf-banner.png', (tex) => {
   M.banner.map = tex; M.banner.needsUpdate = true;
 });
+upgradeTexture('assets/textures/fwf-crowd-banner.png', (tex) => {
+  M.crowdBanner.map = tex; M.crowdBanner.needsUpdate = true;
+});
 
 function aimCone(cone, origin, target) {
   const dir = new THREE.Vector3().subVectors(target, origin);
@@ -2305,6 +2397,7 @@ function celebrateWin(winner) {
   cheerBurst();
   playSfx('pyro');
   playBell('end');
+  playSfx('fanfare'); // victory fanfare (file, synth fallback)
   if (winner) playBank('meow', winner);
 }
 
@@ -2504,6 +2597,15 @@ function synthBellTick(ctx) {
   g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
   o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.15);
 }
+// Victory fanfare synth fallback (C-E-G-C arpeggio, trumpet-ish triangle
+// notes). The file version is assets/sfx/fanfare.mp3.
+function synthFanfare(ctx) {
+  const t = ctx.currentTime;
+  const notes = [72, 76, 79, 84, 84];
+  notes.forEach((m, i) => {
+    try { playNote(m, t + i * 0.22, i === notes.length - 1 ? 0.55 : 0.3, 'triangle', 0.22); } catch (e) {}
+  });
+}
 // Deeper bell for the end-of-match ring (bell-end file fallback).
 function synthBellLow(ctx) {
   const t = ctx.currentTime;
@@ -2523,6 +2625,8 @@ const SFX_DEFS = {
   'bell-end':   { file: 'assets/sfx/bell/bell-end.mp3', synth: synthBellLow },
   cheer:  { file: 'assets/sfx/crowd-cheer.mp3', synth: synthCheer },
   pyro:   { file: 'assets/sfx/pyro.mp3', synth: synthPyroBoom },
+  'count-beep': { file: 'assets/sfx/count-beep.mp3', synth: synthBellTick },
+  fanfare: { file: 'assets/sfx/fanfare.mp3', synth: synthFanfare },
 };
 const sfxCache = {}; // name -> AudioBuffer | 'synth'
 async function playSfx(name) {
@@ -2599,19 +2703,20 @@ function playBell(kind = 'start') {
   if (kind === 'tick') { playBellTick(); return; }
 }
 async function playBellTick() {
+  // Pin-count tick: the short referee beep file, not the full bell.
   const ctx = ensureAudio(); if (!ctx) return;
   try {
-    let buf = sfxCache['bell-start'];
+    let buf = sfxCache['count-beep'];
     if (!buf || buf === 'synth') {
-      const res = await fetch('assets/sfx/bell/bell-start.mp3');
+      const res = await fetch('assets/sfx/count-beep.mp3');
       if (!res.ok) throw new Error('missing');
       buf = await ctx.decodeAudioData(await res.arrayBuffer());
-      sfxCache['bell-start'] = buf;
+      sfxCache['count-beep'] = buf;
     }
     const src = ctx.createBufferSource(); src.buffer = buf;
-    const g = ctx.createGain(); g.gain.value = 0.18;
+    const g = ctx.createGain(); g.gain.value = 0.5;
     src.connect(g); g.connect(ctx.destination);
-    src.start(); src.stop(ctx.currentTime + 0.18);
+    src.start(); src.stop(ctx.currentTime + 0.2);
   } catch (e) { try { synthBellTick(ctx); } catch (e2) {} }
 }
 // Crowd-cheer burst: sound + a few seconds of crowd wave + extra flashes.
@@ -3721,6 +3826,75 @@ function updateCatClips() {
   }
 }
 
+// --- Character select previews: live 3D viewports of each cat's real GLB ---
+// Each card gets its own tiny renderer + a SkeletonUtils clone of the cat's
+// loaded GLB (never a generated picture — the cats are Kyle's real cats).
+// The clone turns slowly on a turntable and plays the cat's idle clip.
+// Previews only render while the select screen is visible.
+const PAW_SVG = '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="#f5b301"><ellipse cx="50" cy="68" rx="22" ry="16"/><circle cx="24" cy="42" r="9"/><circle cx="41" cy="32" r="10"/><circle cx="59" cy="32" r="10"/><circle cx="76" cy="42" r="9"/></g></svg>';
+const selectPreviews = new Map(); // cat -> { renderer, scene, camera, mixer, group, canvas, _w, _h, _clip }
+function disposeSelectPreview(cat) {
+  const pv = selectPreviews.get(cat); if (!pv) return;
+  selectPreviews.delete(cat);
+  try { if (pv.mixer) pv.mixer.stopAllAction(); } catch (e) {}
+  try { pv.renderer.dispose(); pv.renderer.forceContextLoss(); } catch (e) {}
+}
+function createSelectPreview(cat, canvas) {
+  disposeSelectPreview(cat);
+  if (!cat.glb) return null;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x333344, 1.4));
+  const key = new THREE.DirectionalLight(0xfff2d8, 1.6);
+  key.position.set(1.5, 2.5, 2); scene.add(key);
+  const rim = new THREE.DirectionalLight(0x88aaff, 0.7);
+  rim.position.set(-2, 1, -1.5); scene.add(rim);
+  // Clone the loaded GLB (own skeleton via SkeletonUtils) and stand it on
+  // y=0: the model spans ±0.575 × CAT_H around its torso centre, same fit
+  // as the in-game visual.
+  const model = cloneSkinned(cat.glb);
+  const group = new THREE.Group();
+  group.add(model);
+  group.position.y = 0.575 * CAT_H;
+  scene.add(group);
+  const camera = new THREE.PerspectiveCamera(38, 1.33, 0.1, 50);
+  camera.position.set(0, 0.85 * CAT_H, 2.1 * CAT_H);
+  camera.lookAt(0, 0.55 * CAT_H, 0);
+  const pv = { renderer, scene, camera, mixer: null, group, canvas, _w: 0, _h: 0, _clip: null };
+  const clipName = cat.clips && (cat.clips['idle'] ? 'idle' : cat.clips['stand'] ? 'stand' : cat.clips['sit'] ? 'sit' : null);
+  if (clipName && cat.clips[clipName]) {
+    pv.mixer = new THREE.AnimationMixer(model);
+    pv.mixer.clipAction(cat.clips[clipName]).play();
+    pv._clip = clipName;
+  }
+  selectPreviews.set(cat, pv);
+  return pv;
+}
+function updateSelectPreviews(dt) {
+  const panel = document.getElementById('setupPanel');
+  if (panel.hidden || Match.state !== 'setup') return;
+  for (const [cat, pv] of [...selectPreviews.entries()]) {
+    if (!cats.includes(cat)) { disposeSelectPreview(cat); continue; }
+    if (pv.mixer) pv.mixer.update(dt);
+    pv.group.rotation.y += dt * 0.5; // slow turntable
+    const cw = pv.canvas.clientWidth, ch = pv.canvas.clientHeight;
+    if (cw > 0 && ch > 0 && (cw !== pv._w || ch !== pv._h)) {
+      pv._w = cw; pv._h = ch;
+      pv.renderer.setSize(cw, ch, false);
+      pv.camera.aspect = cw / ch;
+      pv.camera.updateProjectionMatrix();
+    }
+    if (pv._w > 0) pv.renderer.render(pv.scene, pv.camera);
+  }
+}
+function selectPlayer(cat) {
+  if (!cat || !cats.includes(cat)) return false;
+  for (const c of cats) c.isPlayer = (c === cat);
+  refreshSetupPanel();
+  return true;
+}
+
 // --- Setup panel + HUD ---
 const MATCH_DESCS = {
   ffa: 'First pin, KO, or count-out wins. 2–4 cats.',
@@ -3731,21 +3905,66 @@ let selectedMatchType = 'ffa';
 
 function refreshSetupPanel() {
   const list = document.getElementById('catList');
+  // Drop previews for cats that are gone.
+  for (const cat of [...selectPreviews.keys()]) if (!cats.includes(cat)) disposeSelectPreview(cat);
   list.innerHTML = '';
   if (cats.length === 0) {
     list.innerHTML = '<p class="note">No cats loaded yet. Load a cat GLB to get in the ring.</p>';
   }
+  const isKotR = selectedMatchType === 'kotR';
   for (const cat of cats) {
-    const row = document.createElement('div');
-    row.className = 'cat-row';
-    const label = document.createElement('span');
-    label.innerHTML = `${cat.name} ${cat.isPlayer ? '<span class="you">· you</span>' : '· AI'}${cat.state === 'waiting' ? ' · waiting' : ''}`;
-    row.appendChild(label);
-    const btn = document.createElement('button');
-    btn.textContent = 'Remove';
-    btn.addEventListener('click', () => removeCat(cat));
-    row.appendChild(btn);
-    list.appendChild(row);
+    const card = document.createElement('div');
+    card.className = 'select-card' + (cat.isPlayer ? ' selected' : '');
+    card.dataset.cat = cat.name;
+    // Live 3D preview of the cat's real GLB; paw fallback while it loads.
+    if (cat.glb) {
+      const canvas = document.createElement('canvas');
+      canvas.className = 'preview';
+      card.appendChild(canvas);
+      createSelectPreview(cat, canvas);
+    } else {
+      const fb = document.createElement('div');
+      fb.className = 'preview-fallback';
+      fb.innerHTML = PAW_SVG + '<span>Loading…</span>';
+      card.appendChild(fb);
+    }
+    const name = document.createElement('div');
+    name.className = 'card-name';
+    name.textContent = cat.name;
+    if (cat.isPlayer) {
+      const b = document.createElement('span');
+      b.className = 'you-badge'; b.textContent = 'YOU';
+      name.appendChild(b);
+    }
+    card.appendChild(name);
+    // King of the Ring: the champion is fighters[0] (see startMatch).
+    if (isKotR && cat === cats[0]) {
+      const champ = document.createElement('div');
+      champ.className = 'champ-badge';
+      champ.innerHTML = '<img src="assets/textures/fwf-belt.png" alt=""> Champion';
+      card.appendChild(champ);
+    }
+    // Real info only: same HP for every cat, the shared move set, and the
+    // cat's real GLB bind height (no invented per-cat stats).
+    const info = document.createElement('div');
+    info.className = 'card-info';
+    const hIn = cat.bindHeight ? Math.round(cat.bindHeight * 39.37) : null;
+    info.innerHTML = `<span class="hp">HP 250</span> &middot; Pounce / Throw / Grab / Block${hIn ? ` &middot; ${hIn} in tall` : ''}${cat.state === 'waiting' ? ' &middot; waiting' : ''}`;
+    card.appendChild(info);
+    const rm = document.createElement('button');
+    rm.className = 'card-remove'; rm.textContent = 'Remove';
+    rm.addEventListener('click', (e) => { e.stopPropagation(); removeCat(cat); });
+    card.appendChild(rm);
+    card.addEventListener('click', () => selectPlayer(cat));
+    list.appendChild(card);
+  }
+  // Empty 4th slot: invite another cat (max 4).
+  if (cats.length < MAX_CATS) {
+    const slot = document.createElement('div');
+    slot.className = 'select-card add-slot';
+    slot.innerHTML = PAW_SVG + '<div class="add-plus">+</div><div>Add a cat</div><div class="add-note">Drop a .glb here or tap to load</div>';
+    slot.addEventListener('click', () => document.getElementById('glbFile').click());
+    list.appendChild(slot);
   }
   document.getElementById('startBtn').disabled = cats.length < 2;
   document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[selectedMatchType];
@@ -3758,6 +3977,7 @@ document.getElementById('matchTypeRow').addEventListener('click', (e) => {
   btn.classList.add('selected');
   selectedMatchType = btn.dataset.type;
   document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[selectedMatchType];
+  refreshSetupPanel(); // champion belt marker follows the match type
 });
 document.getElementById('loadGlbBtn').addEventListener('click', () => document.getElementById('glbFile').click());
 document.getElementById('glbFile').addEventListener('change', (e) => {
@@ -3950,6 +4170,7 @@ function animate() {
   updateRumble(dt);
   updateRopes(dt);
   updateCrowdWave();
+  updateSelectPreviews(dt); // character select live previews (setup only)
 
   // Scrolling apron text.
   apronTexture.offset.x -= dt * 0.06;
@@ -4158,6 +4379,27 @@ window.__fwfArena = {
     loadGLB: (file) => loadCatGLB(file),
     loadGLBFromURL: (url, name) => loadCatGLBFromURL(url, name),
     removeCat: (name) => { const c = findCat(name); if (c) removeCat(c); },
+    // Character select screen state (headless probe).
+    selectState: () => ({
+      player: (cats.find((c) => c.isPlayer) || null)?.name || null,
+      matchType: selectedMatchType,
+      startDisabled: document.getElementById('startBtn').disabled,
+      setupVisible: !document.getElementById('setupPanel').hidden,
+      winnerVisible: !document.getElementById('winnerPanel').hidden,
+      logoLoaded: (() => { const i = document.querySelector('.select-logo'); return i ? (i.complete && i.naturalWidth > 0) : null; })(),
+      posterBg: getComputedStyle(document.getElementById('setupPanel')).backgroundImage.includes('fwf-poster'),
+      cards: [...document.querySelectorAll('#catList .select-card')].map((d) => ({
+        name: d.dataset.cat || null, addSlot: d.classList.contains('add-slot'),
+        selected: d.classList.contains('selected'), champion: !!d.querySelector('.champ-badge'),
+        hasCanvas: !!d.querySelector('canvas.preview'), hasFallback: !!d.querySelector('.preview-fallback'),
+        rect: (() => { const r = d.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
+      })),
+      previews: [...selectPreviews.keys()].map((c) => c.name),
+      panelRect: (() => { const r = document.getElementById('setupPanel').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), scrollH: document.getElementById('setupPanel').scrollHeight }; })(),
+    }),
+    selectPlayer: (name) => selectPlayer(findCat(name)),
+    stepPreviews: (seconds) => { const n = Math.max(1, Math.round(seconds * 60)); for (let i = 0; i < n; i++) updateSelectPreviews(1 / 60); return [...selectPreviews.entries()].map(([c, pv]) => ({ name: c.name, rotation: Math.round(pv.group.rotation.y * 100) / 100 })); },
+    previews: () => [...selectPreviews.entries()].map(([c, pv]) => ({ name: c.name, clip: pv._clip, rotation: Math.round(pv.group.rotation.y * 100) / 100, sized: pv._w > 0 && pv._h > 0 })),
     catClip: (name) => { const c = findCat(name); return c ? (c._curAction || null) : null; },
     mixerClips: (name) => { const c = findCat(name); return c && c.clips ? Object.keys(c.clips) : []; },
     catFit: (name) => { const c = findCat(name); return c ? { scale: c.fitScale || null, bindHeight: c.bindHeight || null } : null; },

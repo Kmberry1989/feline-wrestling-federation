@@ -35,8 +35,8 @@ hissing / meowing / yowling / growling / bell) at the same path and name.
 | Throw / grab-and-toss | random yowl (the thrown cat) |
 | Hard landing / slam | impact or slam + random yowl (the landing cat, hard impacts only) |
 | Block (bracing up) | random hiss |
-| Pin count tick | soft bell tick (not the full bell) |
-| Victory | random meow (the winner) + crowd cheer |
+| Pin count tick | referee beep (`count-beep.mp3`, synth fallback) |
+| Victory | random meow (the winner) + crowd cheer + victory fanfare (`fanfare.mp3`) |
 | Being pinned / low HP | random growl (pinned cat; crossing the 30% HP line) |
 
 ## One-shot files
@@ -52,6 +52,8 @@ hissing / meowing / yowling / growling / bell) at the same path and name.
 | `bell.mp3` | Ring bell (legacy single file, kept for compatibility) | 2.0 s |
 | `pyro.mp3` | Pyro boom | 1.5 s |
 | `whoosh.mp3` | Pounce / throw whoosh (band-passed noise sweep) | 0.35 s |
+| `count-beep.mp3` | Referee beep on each pin-count tick (`playBell('tick')`) | 0.15 s |
+| `fanfare.mp3` | Victory fanfare on the win (`celebrateWin`) | 2.1 s |
 
 Notes:
 
