@@ -8,12 +8,6 @@
 <style>
   html, body { margin: 0; padding: 0; overflow: hidden; background: #050510; height: 100%; }
   canvas { display: block; touch-action: none; }
-  #label {
-    position: absolute; left: 16px; bottom: 14px; z-index: 10;
-    color: rgba(255,255,255,0.55); font: 12px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
-    letter-spacing: 0.12em; text-transform: uppercase; pointer-events: none;
-    text-shadow: 0 1px 4px #000;
-  }
   /* Match HUD — top centre, below the health bars. */
   #matchHud {
     position: absolute; top: 62px; left: 50%; transform: translateX(-50%); z-index: 10;
@@ -80,6 +74,8 @@
   .panel .row { display: flex; gap: 8px; margin-bottom: 10px; }
   .panel .row button { flex: 1; }
   .panel .note { color: rgba(255,255,255,0.55); font-size: 12px; margin: 0 0 12px; }
+  .panel .howto { color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.6; margin: 0 0 12px; }
+  .panel .howto b { color: rgba(255,255,255,0.85); }
   .panel .err { color: #ff8a8a; font-size: 13px; margin: 0 0 10px; min-height: 0; }
   /* Character select screen — full-screen over the arena, poster behind.
      The panel keeps its #setupPanel id; only its layout changes. */
@@ -173,9 +169,10 @@
     text-shadow: 0 0 18px var(--nc-glow, #fff), 0 4px 0 rgba(0,0,0,0.45), 0 8px 24px rgba(0,0,0,0.7);
   }
   #nameCard .nc-bar { height: 6px; margin: 10px auto 8px; width: 62%; background: var(--nc-accent, #fff); border-radius: 3px; box-shadow: 0 0 14px var(--nc-accent, #fff); }
-  /* Touch: charge power meter (only while charging). */
+  /* Touch: charge power meter (only while charging) — sits under the
+     health bars at the top so the bottom of the screen stays clean. */
   #powerMeter {
-    position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);
+    position: absolute; left: 50%; top: 40px; transform: translateX(-50%);
     width: min(320px, 72vw); height: 16px; z-index: 26; display: none;
     border: 2px solid rgba(255,255,255,0.75); border-radius: 9px; overflow: hidden;
     background: rgba(0,0,0,0.55); pointer-events: none;
@@ -190,17 +187,8 @@
     letter-spacing: 0.12em; color: #51ff7a; text-shadow: 0 0 22px #51ff7a, 0 3px 0 rgba(0,0,0,0.5);
   }
   #perfectFlash.on { opacity: 1; }
-  /* Touch: Block button (hold to brace) + joystick visuals. */
-  #blockBtn {
-    position: absolute; right: 18px; bottom: 92px; z-index: 26;
-    width: 84px; height: 84px; border-radius: 50%;
-    border: 3px solid rgba(255,255,255,0.8); background: rgba(20,20,28,0.65); color: #fff;
-    font: 800 15px -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: 0.08em;
-    display: none; align-items: center; justify-content: center; touch-action: none;
-    user-select: none; -webkit-user-select: none;
-  }
-  #blockBtn.on { display: flex; }
-  #blockBtn.held { background: rgba(185,28,28,0.85); border-color: #ff5a5a; }
+  /* Touch: joystick visuals. (No on-screen buttons — the bottom of the
+     screen stays clean; blocking is a two-finger hold, see Touch below.) */
   #joyBase {
     position: absolute; z-index: 24; width: 110px; height: 110px; border-radius: 50%;
     border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.06);
@@ -222,11 +210,9 @@
 </script>
 </head>
 <body>
-<div id="label">Feline Wrestling Federation &middot; Arena &middot; Drag to move &middot; Tap a cat to pounce &middot; Hold to charge a throw &middot; Flick to fling &middot; Hold your cat, pull back, release to slingshot &middot; Drag while grabbing to toss &middot; Swipe a foe to shove &middot; Block button to brace &middot; WASD G T Space Shift on desktop</div>
 <div id="nameCard"><div class="nc-name" id="ncName"></div><div class="nc-bar"></div></div>
 <div id="powerMeter"><div id="powerFill"></div><div id="powerSweet"></div></div>
 <div id="perfectFlash">PERFECT!</div>
-<button id="blockBtn">BLOCK</button>
 <div id="joyBase"></div><div id="joyNub"></div>
 <div id="healthBars"></div>
 <div id="matchHud"><div class="hud-line" id="hudLine"></div><div class="hud-msg" id="hudMsg"></div><div class="hud-pin" id="hudPin"></div><div class="hud-count" id="hudCount"></div></div>
@@ -251,6 +237,7 @@
   </div>
   <input type="file" id="glbFile" accept=".glb" multiple hidden>
   <p class="note">Or drag a .glb file onto the page. Tap a card to choose your cat.</p>
+  <p class="howto"><b>How to play</b> — drag to move · tap a cat to pounce · hold to charge a throw · flick to fling · hold your cat, pull back, release to slingshot · drag while grabbing to toss · swipe a foe to shove · two-finger hold to block · WASD G T Space Shift on desktop</p>
   <p class="err" id="setupError"></p>
   <button id="startBtn" class="primary" disabled>Start match</button>
 </div>
@@ -973,9 +960,17 @@ for (const [x, z] of [[-11 * S, -11 * S], [11 * S, -11 * S], [-11 * S, 11 * S], 
   scene.add(hl, hl.target);
 }
 
-// Moving spotlights on the stage, sweeping the ring.
+// Moving spotlights on the stage, each sweeping its own zone so they
+// rarely converge: one works the ring's north half, the other the floor
+// south of the ring. (The main spot above the ring stays centred — it is
+// the ring's key light, not a sweep.)
 const movingSpots = [];
-for (const z of [-2.2 * S, 2.2 * S]) {
+const MOVING_SPOT_ZONES = [
+  { cx: 0, cz: -2.0, rx: 3.5, rz: 1.8, y: MAT_TOP, speed: 0.7, phase: 0.0 },   // ring north half
+  { cx: 1.0, cz: 4.5, rx: 4.0, rz: 2.5, y: 0, speed: 0.55, phase: 2.4 },      // floor south + ring south edge
+];
+for (let k = 0; k < 2; k++) {
+  const z = [-2.2 * S, 2.2 * S][k];
   const fixture = new THREE.Mesh(
     new THREE.CylinderGeometry(0.22 * S, 0.28 * S, 0.35 * S, 12),
     new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xffffff, emissiveIntensity: 0.6 })
@@ -987,7 +982,7 @@ for (const z of [-2.2 * S, 2.2 * S]) {
   spot.position.copy(fixture.position);
   spot.target.position.set(0, MAT_TOP, 0);
   scene.add(spot, spot.target);
-  movingSpots.push({ spot, phase: z > 0 ? Math.PI : 0 });
+  movingSpots.push({ spot, ...MOVING_SPOT_ZONES[k] });
 }
 
 // Stage wash: a warm light over the stage + ramp so the entrance reads
@@ -2220,8 +2215,17 @@ function makeSparkTexture() {
 const sparkTexture = makeSparkTexture();
 
 const LASER_ORIGIN = new THREE.Vector3(STAGE_X - 2.2 * S, 3.4 * S, 0);
-const LASER_CONE_OPACITY = 0.28; // full-strength cone opacity (gated by Entrance.laserFade)
-const LASER_SPOT_INTENSITY = 60 * S * S; // full-strength laser spot (gated the same way)
+const LASER_CONE_OPACITY = 0.21; // full-strength cone opacity (gated by Entrance.laserFade) — 25% dimmer than 0.28 (Dec 9)
+const LASER_SPOT_INTENSITY = 45 * S * S; // full-strength laser spot (gated the same way) — 25% dimmer than 60*S*S
+// Each laser owns its own zone so the four beams rarely converge on one
+// point: two ring corners + two floor patches outside the ring, each
+// sweeping a slow small orbit inside its zone at its own speed/phase.
+const LASER_ZONES = [
+  { x: -3.0, y: MAT_TOP, z: -3.0, r: 1.2, speed: 0.9, phase: 0.0 },   // NW ring corner
+  { x: 3.0, y: MAT_TOP, z: 3.0, r: 1.2, speed: 0.7, phase: 2.1 },    // SE ring corner
+  { x: -7.5, y: 0, z: 1.5, r: 1.6, speed: 0.8, phase: 4.2 },         // floor west, outside the ring
+  { x: 6.5, y: 0, z: -1.5, r: 1.6, speed: 1.0, phase: 1.3 },         // floor east, outside the ring
+];
 const laserCones = [];
 const laserSpots = [];
 for (let i = 0; i < 4; i++) {
@@ -2958,13 +2962,17 @@ function entranceUpdate(dt) {
   // and sweep the ring (they are aimed at the sweep, never at the cat, so
   // the fade-in lands clean with no snap). The main spot, moving spots
   // and stage wash are NOT aimed at the ramp-top cat — main spot targets
-  // the ring centre, moving spots sweep the ring, stage wash lights the
-  // stage from above — so they stay as they are and the taunt is lit by
-  // ambient + rim + stage wash only.
+  // the ring centre, moving spots sweep their own zones across the ring
+  // and floor, stage wash lights the stage from above — so they stay as
+  // they are and the taunt is lit by ambient + rim + stage wash only.
   E.laserFade = inTaunt ? 0 : Math.min(1, E.laserFade + dt / 0.5);
   const catPos = cat.bodies.torso.position;
   for (let i = 0; i < laserCones.length; i++) {
-    const target = new THREE.Vector3(Math.sin(E.t * 0.9 + i * 2.1) * 2.2 * S, MAT_TOP, Math.cos(E.t * 0.7 + i * 1.7) * 2.2 * S);
+    // Each laser sweeps its own zone (see LASER_ZONES) — never the shared
+    // centre sweep, so the beams spread across the ring and floor.
+    const zone = LASER_ZONES[i];
+    const a = E.t * zone.speed + zone.phase;
+    const target = new THREE.Vector3(zone.x + Math.sin(a) * zone.r, zone.y, zone.z + Math.cos(a * 0.83) * zone.r);
     aimCone(laserCones[i], LASER_ORIGIN, target);
     laserSpots[i].target.position.copy(target);
     laserCones[i].visible = E.laserFade > 0.02;
@@ -3067,7 +3075,8 @@ function updatePlayer(dt) {
 //  - Beat: a pulsing ring under the player, timed to the player's theme
 //    tempo (metronome fallback, no music during a fight). Releasing a
 //    charged throw on the beat = +50% power + "Perfect!" flash.
-//  - Block button (bottom-right, hold): brace while held.
+//  - Two-finger hold: a second finger down braces (blocks) while held.
+//    The bottom of the screen stays clean — no on-screen buttons.
 const Touch = {
   pointerId: null,
   mode: 'none',        // 'none' | 'move' | 'charge' | 'sling'
@@ -3297,13 +3306,16 @@ function hideJoystick() {
 }
 function onCanvasPointerDown(e) {
   if (Touch.pointerId !== null) {
-    // Second finger: cancel the gesture so pinch-zoom can take over.
+    // Second finger: brace (block) while it is held, and cancel the
+    // first finger's gesture so it does not fire on release.
     if (Touch.mode === 'charge') endCharge(true);
     Touch.mode = 'none';
     Touch.moveMag = 0;
     hideJoystick();
     aimArrow.visible = false; slingBand.visible = false; updatePowerMeter();
     Touch.secondPointer = true;
+    const p = playerCat();
+    if (p && Match.state === 'fighting') setBlock(p, true);
     return;
   }
   if (Match.state !== 'fighting') return;
@@ -3336,9 +3348,10 @@ function onCanvasPointerMove(e) {
         Touch.mode = 'move';
         showJoystick(Touch.startX, Touch.startY);
       }
-    } else if (held > CHARGE_MS && Touch.startCat !== playerCat()) {
+    } else if (held > CHARGE_MS && !Touch.secondPointer && Touch.startCat !== playerCat()) {
       // Hold-still charge — but NOT when the press started on your own
       // cat: that hold is the slingshot arming, not a charge throw.
+      // And NOT while a second finger is down: that is a block, not a charge.
       beginCharge();
     }
   }
@@ -3369,12 +3382,23 @@ function onCanvasPointerMove(e) {
   }
 }
 function onCanvasPointerUp(e) {
+  // Second finger lifting ends the block (brace) — it never owned the
+  // primary gesture, so it is handled before the pointerId check.
+  if (Touch.secondPointer && e.pointerId !== Touch.pointerId) {
+    Touch.secondPointer = false;
+    const p = playerCat();
+    if (p) setBlock(p, false);
+    return;
+  }
   if (e.pointerId !== Touch.pointerId) return;
   const mode = Touch.mode;
   const held = performance.now() - Touch.startT;
   const dist = Math.hypot(e.clientX - Touch.startX, e.clientY - Touch.startY);
   Touch.pointerId = null;
-  if (Touch.secondPointer) { Touch.secondPointer = false; Touch.mode = 'none'; hideJoystick(); updatePowerMeter(); aimArrow.visible = false; slingBand.visible = false; return; }
+  // First finger lifted while the second is still down: the block stays
+  // on (secondPointer stays true) until the second finger lifts, which
+  // releases it in the early check above.
+  if (Touch.secondPointer) { Touch.mode = 'none'; hideJoystick(); updatePowerMeter(); aimArrow.visible = false; slingBand.visible = false; return; }
   if (Match.state !== 'fighting') { Touch.mode = 'none'; hideJoystick(); return; }
   if (mode === 'charge') { endCharge(false); return; }
   if (mode === 'sling') {
@@ -3420,6 +3444,13 @@ function onCanvasPointerUp(e) {
   hideJoystick();
 }
 function onCanvasPointerCancel(e) {
+  // Second finger cancelled: same as lifting it — end the block.
+  if (Touch.secondPointer && e.pointerId !== Touch.pointerId) {
+    Touch.secondPointer = false;
+    const p = playerCat();
+    if (p) setBlock(p, false);
+    return;
+  }
   if (e.pointerId !== Touch.pointerId) return;
   const wasCharge = Touch.mode === 'charge';
   Touch.pointerId = null;
@@ -3433,33 +3464,20 @@ renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown);
 renderer.domElement.addEventListener('pointermove', onCanvasPointerMove);
 renderer.domElement.addEventListener('pointerup', onCanvasPointerUp);
 renderer.domElement.addEventListener('pointercancel', onCanvasPointerCancel);
-// Block button: hold to brace. Stop the event so the canvas never sees it.
-const blockBtn = document.getElementById('blockBtn');
-blockBtn.addEventListener('pointerdown', (e) => {
-  e.stopPropagation(); e.preventDefault();
-  blockBtn.classList.add('held');
-  const p = playerCat();
-  if (p) setBlock(p, true);
-});
-const releaseBlockBtn = (e) => {
-  if (e) e.stopPropagation();
-  blockBtn.classList.remove('held');
-  const p = playerCat();
-  if (p) setBlock(p, false);
-};
-blockBtn.addEventListener('pointerup', releaseBlockBtn);
-blockBtn.addEventListener('pointercancel', releaseBlockBtn);
-blockBtn.addEventListener('pointerleave', releaseBlockBtn);
+// (No Block button — blocking is a two-finger hold on the canvas,
+// wired in onCanvasPointerDown / onCanvasPointerUp above. Shift on
+// keyboard still blocks too.)
 // Per-frame touch upkeep: hold-still -> charge (pointermove may never fire
 // while the finger is perfectly still), power fill, aim arrow, beat ring.
 function updateTouch(dt) {
   const p = playerCat();
   if (Match.state !== 'fighting' || !p) { beatRing.visible = false; aimArrow.visible = false; return; }
-  if (Touch.pointerId !== null && Touch.mode === 'none') {
+  if (Touch.pointerId !== null && Touch.mode === 'none' && !Touch.secondPointer) {
     const held = performance.now() - Touch.startT;
     const dist = Math.hypot(Touch.lastX - Touch.startX, Touch.lastY - Touch.startY);
     // Hold-still charge — not when the press started on your own cat
-    // (that hold arms the slingshot instead).
+    // (that hold arms the slingshot instead), and not while a second
+    // finger is down (that is a block, not a charge).
     if (held > CHARGE_MS && dist <= JOY_PX && Touch.startCat !== p) beginCharge();
   }
   if (Touch.mode === 'charge') {
@@ -4064,8 +4082,6 @@ function updateHUD() {
     ? `COUNT ${Math.min(10, Math.floor(counting.outTimer) + 1)} — ${counting.name} outside!`
     : '';
   updateHealthBars();
-  // Touch: the Block button lives only while fighting.
-  document.getElementById('blockBtn').classList.toggle('on', Match.state === 'fighting');
 }
 
 // --- TEST HOOK (?testdummy=N) ---
@@ -4178,10 +4194,10 @@ function animate() {
   titantronTexture.offset.x -= dt * 0.03;
   titantronTexture.offset.y = Math.sin(elapsed * 0.4) * 0.02;
 
-  // Moving spotlights sweep the ring.
+  // Moving spotlights sweep their own zones (see MOVING_SPOT_ZONES).
   for (const m of movingSpots) {
-    const t = elapsed * 0.7 + m.phase;
-    m.spot.target.position.set(Math.sin(t) * 2.4 * S, MAT_TOP, Math.cos(t * 0.8) * 2.4 * S);
+    const t = elapsed * m.speed + m.phase;
+    m.spot.target.position.set(m.cx + Math.sin(t) * m.rx, m.y, m.cz + Math.cos(t * 0.8) * m.rz);
   }
 
   // Random crowd camera flashes — far more of them during entrances and
@@ -4329,6 +4345,15 @@ window.__fwfArena = {
         laserSpotIntensity: Math.round(Math.max(...laserSpots.map((s) => s.intensity))),
       };
     },
+    // Spotlight spread (Dec 9): live laser/moving-spot targets + cone
+    // opacity, so the headless probe can verify the beams are dimmer and
+    // spread across separate zones instead of one shared centre.
+    spotTargets: () => ({
+      lasers: laserSpots.map((s) => s.target.position.toArray().map((n) => Math.round(n * 100) / 100)),
+      laserConeOpacity: Math.round(Math.max(...laserCones.map((c) => c.material.opacity)) * 1000) / 1000,
+      laserSpotIntensity: Math.round(Math.max(...laserSpots.map((s) => s.intensity))),
+      moving: movingSpots.map((m) => m.spot.target.position.toArray().map((n) => Math.round(n * 100) / 100)),
+    }),
     skipEntrances: () => skipEntrances(),
     startMatch: (type) => startMatch(type),
     endMatchToSetup,
