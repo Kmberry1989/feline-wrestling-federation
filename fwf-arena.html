@@ -108,11 +108,6 @@
     text-shadow: 0 0 18px var(--nc-glow, #fff), 0 4px 0 rgba(0,0,0,0.45), 0 8px 24px rgba(0,0,0,0.7);
   }
   #nameCard .nc-bar { height: 6px; margin: 10px auto 8px; width: 62%; background: var(--nc-accent, #fff); border-radius: 3px; box-shadow: 0 0 14px var(--nc-accent, #fff); }
-  #nameCard .nc-sub {
-    font-size: clamp(15px, 4vw, 24px); font-weight: 800; letter-spacing: 0.55em; text-indent: 0.55em;
-    text-transform: uppercase; color: var(--nc-sub, #fff);
-    text-shadow: 0 2px 8px #000;
-  }
   /* Touch: charge power meter (only while charging). */
   #powerMeter {
     position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);
@@ -162,8 +157,8 @@
 </script>
 </head>
 <body>
-<div id="label">Feline Wrestling Federation &middot; Arena &middot; Drag to move &middot; Tap a cat to pounce &middot; Hold to charge a throw &middot; Block button to brace &middot; WASD G T Space Shift on desktop</div>
-<div id="nameCard"><div class="nc-name" id="ncName"></div><div class="nc-bar"></div><div class="nc-sub" id="ncSub"></div></div>
+<div id="label">Feline Wrestling Federation &middot; Arena &middot; Drag to move &middot; Tap a cat to pounce &middot; Hold to charge a throw &middot; Flick to fling &middot; Hold your cat, pull back, release to slingshot &middot; Drag while grabbing to toss &middot; Swipe a foe to shove &middot; Block button to brace &middot; WASD G T Space Shift on desktop</div>
+<div id="nameCard"><div class="nc-name" id="ncName"></div><div class="nc-bar"></div></div>
 <div id="powerMeter"><div id="powerFill"></div><div id="powerSweet"></div></div>
 <div id="perfectFlash">PERFECT!</div>
 <button id="blockBtn">BLOCK</button>
@@ -213,11 +208,11 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
    ----------------------------------------------------------------------------
    PHYSICS PASS: cannon-es world, ragdoll rigs, moves (grab / throw / pounce /
    block), match rules (pin / KO / count-out / last cat standing) and a GLB loader.
-   The arena auto-loads the Double Agent stand-in cats (Moxie, Mabel,
-   Margo) until Kyle's own cat GLBs arrive — no invented art. Ragdoll rigs
+   The arena auto-loads the permanent roster cats (Moxie, Mabel,
+   Margo) — no invented art. Ragdoll rigs
    are shape-agnostic physics bodies; a loaded GLB attaches to a rig's
-   torso. Entrances: per-cat walk-ins at match start (lasers, fog, pyro,
-   theme), player last, with Skip. All textures are canvas-generated.
+   torso. Entrances: shared FWF walk-ins at match start (lasers, fog, pyro,
+   theme song), player last, with Skip. All textures are canvas-generated.
    No image assets.
    ========================================================================== */
 
@@ -246,7 +241,7 @@ const ROPE_Y         = ROPE_ABOVE_MAT.map(h => MAT_TOP + h); // absolute rope he
 const POST_TOP       = MAT_TOP + 0.80 * S;             // post tops
 const POST_OFFSET    = RING_HALF + 0.12 * S;           // posts just outside the mat
 const POST_R         = 0.05 * S;                       // post radius
-const BARRICADE_DIST = RING_HALF + 1.30 * S;           // barricade ring
+const BARRICADE_DIST = RING_HALF + 2.20 * S;           // barricade ring — opened up (playtest 3): brawl floor gap ~3.9 m -> ~6.6 m
 const TABLE_Z        = 5.5 * S;                        // commentator table, far side
 const STAGE_X        = -11 * S;                        // stage centre
 const RAMP_LEN       = 6.5 * S;                        // stage -> ring ramp
@@ -265,16 +260,16 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050510);
 scene.fog = new THREE.Fog(0x050510, 28 * S, 95 * S);
 
-// FOV 60 (was 45) so the 9 m ring fits a portrait phone screen. The home
-// view is an elevated broadcast three-quarter angle — hard-cam style, high
-// and pulled back, looking down ~32° from the east-southeast corner, so
-// the whole ring plus the floor around it reads and no ring post sits in
-// the centre (the camera is deliberately off the exact diagonal: a true
-// diagonal puts the near post dead-centre). The ring fills the width of
-// a portrait frame; the camera then follows the action centroid (see
-// updateCameraFollow) so the fight stays framed.
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 600);
-const CAM_HOME = new THREE.Vector3(18, 13.5, 6); // elevated broadcast 3/4 angle, ~32° down from the east-southeast
+// FOV 55 (was 60) + a closer home position, so the combatants fill the
+// frame instead of the whole arena. The home view is an elevated
+// broadcast three-quarter angle — hard-cam style, high and pulled back,
+// looking down ~35° from the east-southeast corner, so the fight reads
+// and no ring post sits in the centre (the camera is deliberately off
+// the exact diagonal: a true diagonal puts the near post dead-centre).
+// The camera then follows the action centroid (see updateCameraFollow)
+// so the fight stays framed.
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 600);
+const CAM_HOME = new THREE.Vector3(13, 9.5, 4.5); // elevated broadcast 3/4 angle, ~35° down from the east-southeast
 const CAM_START = new THREE.Vector3(-28, 17, 30);    // intro sweep start
 const TARGET_HOME = new THREE.Vector3(0, 1.2, 0);
 camera.position.copy(CAM_START);
@@ -292,8 +287,8 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.target.copy(TARGET_HOME);
-controls.minDistance = 8;
-controls.maxDistance = 60;
+controls.minDistance = 6;
+controls.maxDistance = 35;
 controls.maxPolarAngle = Math.PI / 2 - 0.04;
 controls.enabled = false; // enabled after the intro sweep
 // Touch-first: drag is the joystick, not an orbit. Zoom (wheel / pinch)
@@ -370,6 +365,40 @@ const titantronTexture = canvasTexture(1024, 512, (ctx, w, h) => {
   ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, h - 80);
 }, { repeat: [1, 1] });
 
+// Arena floor: dark concrete with faint paw prints + scuffs, so the big
+// open brawl floor reads as a lived-in arena floor, not a flat void.
+// The matching file asset is assets/textures/fwf-floor-paws.png.
+const floorTexture = canvasTexture(1024, 1024, (ctx, w, h) => {
+  ctx.fillStyle = '#16161c'; ctx.fillRect(0, 0, w, h);
+  // scuffs: soft dark/light arcs
+  for (let i = 0; i < 90; i++) {
+    ctx.strokeStyle = `rgba(${Math.random() > 0.5 ? '255,255,255' : '0,0,0'},${0.02 + Math.random() * 0.05})`;
+    ctx.lineWidth = 2 + Math.random() * 8;
+    ctx.beginPath();
+    const x = Math.random() * w, y = Math.random() * h, r = 30 + Math.random() * 120;
+    const a0 = Math.random() * Math.PI * 2;
+    ctx.arc(x, y, r, a0, a0 + 1 + Math.random() * 2);
+    ctx.stroke();
+  }
+  // faint paw prints wandering across the floor
+  for (let i = 0; i < 26; i++) {
+    drawPaw(ctx, Math.random() * w, Math.random() * h, 26 + Math.random() * 30, 'rgba(233,230,220,0.05)');
+  }
+}, { repeat: [12, 12] });
+
+// Commentator-table banner: gold FWF + paw on black, for the cloth face
+// toward the ring. The matching file asset is assets/textures/fwf-banner.png.
+const bannerTexture = canvasTexture(1024, 320, (ctx, w, h) => {
+  ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#f5b301'; ctx.lineWidth = 10; ctx.strokeRect(14, 14, w - 28, h - 28);
+  drawPaw(ctx, 130, h / 2, 90, '#f5b301');
+  ctx.fillStyle = '#f5b301'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 150px Arial';
+  ctx.fillText('FWF', w / 2 + 60, h / 2 + 6);
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 44px Arial';
+  ctx.fillText('FELINE WRESTLING FEDERATION', w / 2 + 60, h - 52);
+});
+
 // Commentator monitor: "LIVE" bug.
 const monitorTexture = canvasTexture(256, 128, (ctx, w, h) => {
   ctx.fillStyle = '#001a66'; ctx.fillRect(0, 0, w, h);
@@ -382,10 +411,10 @@ const monitorTexture = canvasTexture(256, 128, (ctx, w, h) => {
 // Materials
 // ---------------------------------------------------------------------------
 const M = {
-  floor:   new THREE.MeshStandardMaterial({ color: 0x16161c, roughness: 0.95 }),
+  floor:   new THREE.MeshStandardMaterial({ map: floorTexture, roughness: 0.95 }),
   matSide: new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.9 }),
   matTop:  new THREE.MeshStandardMaterial({ map: matTexture, roughness: 0.55 }),
-  apron:   new THREE.MeshStandardMaterial({ map: apronTexture, emissive: 0xffffff, emissiveMap: apronTexture, emissiveIntensity: 0.55, roughness: 0.8 }),
+  apron:   new THREE.MeshStandardMaterial({ map: apronTexture, emissive: 0xffffff, emissiveMap: apronTexture, emissiveIntensity: 0.7, roughness: 0.8 }),
   dark:    new THREE.MeshBasicMaterial({ color: 0x0b0b0e }),
   steel:   new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 0.9, roughness: 0.25 }),
   postPad: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.85 }),
@@ -394,10 +423,11 @@ const M = {
   barricade: new THREE.MeshStandardMaterial({ color: 0x2c2f38, metalness: 0.6, roughness: 0.5 }),
   stage:   new THREE.MeshStandardMaterial({ color: 0x14141a, roughness: 0.85 }),
   ramp:    new THREE.MeshStandardMaterial({ color: 0x23232c, roughness: 0.6 }),
-  screen:  new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: titantronTexture, emissiveIntensity: 0.9 }),
+  screen:  new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: titantronTexture, emissiveIntensity: 1.2 }),
   truss:   new THREE.MeshStandardMaterial({ color: 0x3a3f4a, metalness: 0.7, roughness: 0.4 }),
   table:   new THREE.MeshStandardMaterial({ color: 0x101014, roughness: 0.35 }),
   cloth:   new THREE.MeshStandardMaterial({ color: 0x1e1e26, roughness: 0.95 }),
+  banner:  new THREE.MeshStandardMaterial({ map: bannerTexture, roughness: 0.85 }),
   monitor: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.4 }),
   monitorScreen: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: monitorTexture, emissiveIntensity: 1.0 }),
   chair:   new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 }),
@@ -408,14 +438,14 @@ const M = {
 // Arena floor
 // PHYSICS: static box body, halfExtents (35, 0.1, 35) at y = -0.1.
 // ---------------------------------------------------------------------------
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(70 * S, 70 * S), M.floor);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(90 * S, 90 * S), M.floor);
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 floor.name = 'arenaFloor';
 scene.add(floor);
 
 // ---------------------------------------------------------------------------
-// Ring — mat, apron, posts, pads, ropes, turnbuckles, steel steps
+// Ring — mat, apron, posts, pads, ropes, turnbuckles
 // PHYSICS: mat + apron = one static box body, halfExtents
 //   (RING/2, MAT_TOP/2, RING/2) centred at y = MAT_TOP/2. Posts = 4 static
 //   cylinder bodies. Ropes are VISUAL ONLY (segmented, they wobble on
@@ -603,26 +633,6 @@ function updateRopes(dt) {
   }
 }
 
-// Steel steps at the -X / +Z corner (ramp side).
-const stepsGroup = new THREE.Group();
-stepsGroup.name = 'steelSteps';
-{
-  const tiers = [
-    { y: 0.09 * S, h: 0.18 * S, s: 0.9 * S },
-    { y: 0.24 * S, h: 0.12 * S, s: 0.6 * S },
-    { y: 0.33 * S, h: 0.06 * S, s: 0.32 * S },
-  ];
-  for (const t of tiers) {
-    const step = new THREE.Mesh(new THREE.BoxGeometry(t.s, t.h, t.s), M.steel);
-    step.position.set(0, t.y, 0);
-    step.castShadow = true;
-    stepsGroup.add(step);
-  }
-  stepsGroup.position.set(-(POST_OFFSET + 0.75 * S), 0, POST_OFFSET + 0.75 * S);
-  stepsGroup.rotation.y = Math.PI / 4;
-}
-ringGroup.add(stepsGroup);
-
 // ---------------------------------------------------------------------------
 // Barricades — metal railings around the ring, gap on the ramp (-X) side.
 // PHYSICS: one static box body per side.
@@ -730,7 +740,8 @@ scene.add(tableGroup);
   desk.position.y = 0.5 * S; desk.castShadow = true; desk.receiveShadow = true;
   desk.name = 'commentatorDesk';
   tableGroup.add(desk);
-  const cloth = new THREE.Mesh(new THREE.BoxGeometry(2.45 * S, 0.8 * S, 0.06 * S), M.cloth);
+  const cloth = new THREE.Mesh(new THREE.BoxGeometry(2.45 * S, 0.8 * S, 0.06 * S),
+    [M.cloth, M.cloth, M.cloth, M.cloth, M.cloth, M.banner]); // banner face (-z) toward the ring
   cloth.position.set(0, 0.5 * S, -0.47 * S);
   tableGroup.add(cloth);
   for (const mx of [-0.55 * S, 0.55 * S]) {
@@ -755,6 +766,7 @@ scene.add(tableGroup);
 const crowdGroup = new THREE.Group();
 crowdGroup.name = 'crowd';
 scene.add(crowdGroup);
+let crowdPoints = null, crowdBaseY = null, crowdWavePhase = null; // crowd wave state (see updateCrowdWave)
 {
   // Tiered bowl suggestion: two dark open cylinders the crowd sits in.
   for (const [r, y, h] of [[9.5 * S, 1.2 * S, 2.2 * S], [13.5 * S, 3.0 * S, 2.6 * S]]) {
@@ -763,6 +775,8 @@ scene.add(crowdGroup);
     crowdGroup.add(tier);
   }
   // Crowd points — round soft dots, muted colours (reads as a crowd, not confetti).
+  // Kept in outer scope (crowdPoints / crowdBaseY / crowdWavePhase) for the
+  // crowd wave in the main loop.
   const crowdSprite = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const ctx = c.getContext('2d');
@@ -776,6 +790,8 @@ scene.add(crowdGroup);
   const N = 2600;
   const pos = new Float32Array(N * 3);
   const col = new Float32Array(N * 3);
+  crowdBaseY = new Float32Array(N);
+  crowdWavePhase = new Float32Array(N);
   const c = new THREE.Color();
   for (let i = 0; i < N; i++) {
     const a = Math.random() * Math.PI * 2;
@@ -784,6 +800,8 @@ scene.add(crowdGroup);
     pos[i * 3] = Math.cos(a) * r;
     pos[i * 3 + 1] = y;
     pos[i * 3 + 2] = Math.sin(a) * r;
+    crowdBaseY[i] = y;
+    crowdWavePhase[i] = a * 3 + Math.random() * 0.6; // wave travels around the bowl
     c.setHSL(Math.random(), 0.2 + Math.random() * 0.35, 0.22 + Math.random() * 0.28);
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
   }
@@ -793,6 +811,7 @@ scene.add(crowdGroup);
   const crowd = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.09 * S, vertexColors: true, map: crowdSprite, alphaTest: 0.25 }));
   crowd.name = 'crowdPoints';
   crowdGroup.add(crowd);
+  crowdPoints = crowd;
 }
 
 // Camera flashes in the crowd.
@@ -804,6 +823,21 @@ for (let i = 0; i < 14; i++) {
   light.position.set(Math.cos(a) * r, 1.5 * S + Math.random() * 5 * S, Math.sin(a) * r);
   scene.add(light);
   crowdFlashes.push({ light, timer: 0 });
+}
+
+// Crowd wave: a travelling swell around the bowl — gentle sway normally,
+// big and fast during entrances and cheer bursts (see cheerBurst).
+function updateCrowdWave() {
+  if (!crowdPoints) return;
+  const now = performance.now() / 1000;
+  const cheering = Entrance.active || now < crowdCheerUntil;
+  const amp = (cheering ? 0.22 : 0.05) * S;
+  const speed = cheering ? 7 : 2;
+  const arr = crowdPoints.geometry.attributes.position.array;
+  for (let i = 0; i < crowdBaseY.length; i++) {
+    arr[i * 3 + 1] = crowdBaseY[i] + Math.sin(now * speed + crowdWavePhase[i]) * amp;
+  }
+  crowdPoints.geometry.attributes.position.needsUpdate = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -819,7 +853,28 @@ mainSpot.target.position.set(0, MAT_TOP, 0);
 mainSpot.castShadow = true;
 mainSpot.shadow.mapSize.set(2048, 2048);
 mainSpot.shadow.bias = -0.0002;
+// Gobo: a radial-spoke pattern projected by the main spot, so the ring
+// light reads as a real stage fixture instead of a plain cone.
+const goboTexture = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = 'rgba(0,0,0,0.55)';
+  for (let i = 0; i < 12; i++) {
+    g.save(); g.translate(128, 128); g.rotate((i / 12) * Math.PI * 2);
+    g.fillRect(-6, -128, 12, 128); g.restore();
+  }
+  g.beginPath(); g.arc(128, 128, 40, 0, Math.PI * 2); g.fill();
+  return new THREE.CanvasTexture(c);
+})();
+mainSpot.map = goboTexture;
 scene.add(mainSpot, mainSpot.target);
+
+// Rim light: cool fill from the west-northwest so the cats' edges read
+// against the dark arena and the bright mat.
+const rimLight = new THREE.DirectionalLight(0x88aaff, 0.7);
+rimLight.position.set(-8 * S, 6 * S, -6 * S);
+scene.add(rimLight);
 
 // House lights: dim cool fill from the four high corners.
 for (const [x, z] of [[-11 * S, -11 * S], [11 * S, -11 * S], [-11 * S, 11 * S], [11 * S, 11 * S]]) {
@@ -876,7 +931,7 @@ function staticBox(hx, hy, hz, x, y, z, quat) {
 }
 
 // Arena bodies (follow the PHYSICS comments above).
-staticBox(35 * S, 0.1, 35 * S, 0, -0.1, 0);                          // arena floor
+staticBox(45 * S, 0.1, 45 * S, 0, -0.1, 0);                          // arena floor
 staticBox(RING / 2, MAT_TOP / 2, RING / 2, 0, MAT_TOP / 2, 0);       // mat + apron
 for (const c of cornerSigns) {                                        // posts
   const b = new CANNON.Body({ mass: 0, shape: new CANNON.Cylinder(POST_R, POST_R, POST_TOP, 10) });
@@ -904,7 +959,6 @@ staticBox(2 * S, 0.6 * S, 2.5 * S, STAGE_X, 0.6 * S, 0);               // stage 
   staticBox(RAMP_LEN / 2, 0.09 * S, 1.1 * S, STAGE_X + 2 * S + RAMP_LEN / 2 - 0.3 * S, 0.55 * S, 0, q);
 }
 staticBox(1.2 * S, 0.5 * S, 0.45 * S, 0, 0.5 * S, TABLE_Z);           // commentator desk
-staticBox(0.45 * S, 0.18 * S, 0.45 * S, -(POST_OFFSET + 0.75 * S), 0.09 * S, POST_OFFSET + 0.75 * S); // steel steps
 // No rope wall: the low invisible wall from the physics pass was REMOVED
 // so fights spill outside the ring. Cats can be thrown or knocked out of
 // the ring and brawl on the arena floor; the ropes are visual only and the
@@ -1029,8 +1083,41 @@ function createRagdollCat({ name, isPlayer = false, spawnIndex = 0, visualMode =
   torso.addEventListener('collide', (e) => onTorsoImpact(cat, e));
   cats.push(cat);
 
+  // Ground shadow ring: soft dark disc under the cat so it reads against
+  // the mat/floor. Follows the torso in syncCatVisual, shrinks and fades
+  // as the cat goes airborne.
+  const shadowRing = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.1 * CAT_H, 1.1 * CAT_H),
+    new THREE.MeshBasicMaterial({ map: shadowRingTexture, transparent: true, opacity: 0.4, depthWrite: false })
+  );
+  shadowRing.rotation.x = -Math.PI / 2;
+  shadowRing.name = 'shadowRing';
+  scene.add(shadowRing);
+  cat.shadowRing = shadowRing;
+
   if (visualMode === 'dummy') buildDummyVisual(cat, color);
   return cat;
+}
+
+// Soft radial blob, black centre fading out — the shadow-ring texture.
+const shadowRingTexture = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0,0,0,0.85)');
+  grad.addColorStop(0.6, 'rgba(0,0,0,0.4)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+})();
+
+// Ground height under (x, z): mat top inside the ring, ramp/stage on the
+// entrance side, arena floor everywhere else. Used by the shadow rings
+// and the animation director's airborne check.
+function groundYAt(x, z) {
+  if (Math.abs(x) < RING_HALF && Math.abs(z) < RING_HALF) return MAT_TOP;
+  if (x < RAMP_FOOT_X) return entranceSurfaceY(x);
+  return 0;
 }
 
 function buildDummyVisual(cat, color) {
@@ -1052,6 +1139,15 @@ function buildDummyVisual(cat, color) {
 }
 
 function syncCatVisual(cat) {
+  // Shadow ring follows the torso even before the GLB visual arrives.
+  if (cat.shadowRing) {
+    const p = cat.bodies.torso.position;
+    const gy = groundYAt(p.x, p.z);
+    cat.shadowRing.position.set(p.x, gy + 0.03, p.z);
+    const h = Math.max(0, p.y - gy - 0.51 * CAT_H); // height above standing
+    cat.shadowRing.scale.setScalar(Math.max(0.6, 1 - h * 0.12));
+    cat.shadowRing.material.opacity = 0.4 * Math.max(0.3, 1 - h * 0.15);
+  }
   if (!cat.visual) return;
   if (cat.visualMode === 'glb') {
     cat.visual.position.copy(cat.bodies.torso.position);
@@ -1086,6 +1182,7 @@ function removeCat(cat) {
   for (const c of cat.constraints) world.removeConstraint(c);
   for (const b of Object.values(cat.bodies)) { world.removeBody(b); bodyToCat.delete(b.id); }
   if (cat.visual) { scene.remove(cat.visual); disposeObject(cat.visual); cat.visual = null; }
+  if (cat.shadowRing) { scene.remove(cat.shadowRing); cat.shadowRing.geometry.dispose(); cat.shadowRing.material.dispose(); cat.shadowRing = null; }
   const i = cats.indexOf(cat);
   if (i >= 0) cats.splice(i, 1);
   if (cat.isPlayer && cats.length) cats[0].isPlayer = true;
@@ -1211,7 +1308,7 @@ function applyBalance(cat) {
 }
 
 // --- Moves: grab / throw / pounce / block ---
-const MOVE_SPEED = 2.4 * S; // m/s across the mat — scales with the ring
+const MOVE_SPEED = 2.0 * S; // m/s across the mat — scales with the ring (playtest 3: slowed ~15% so the action reads)
 function catMove(cat, dirX, dirZ, speedMul = 1) {
   if (cat.grabbedBy || cat.state !== 'in') return;
   const now = performance.now() / 1000;
@@ -1264,6 +1361,7 @@ function tryGrab(cat) {
   best.grabbedBy = cat;
   cat.grabCooldownUntil = now + 0.5;
   playCatClip(cat, 'left paw attack', false);
+  playBank('hiss', best); // the grabbed cat hisses
   return true;
 }
 function releaseGrab(cat) {
@@ -1289,11 +1387,12 @@ function doThrow(cat, dirOverride = null, powerMul = 1) {
   const scale = (isBlocking(target) ? 0.5 : 1) * powerMul;
   const b = target.bodies.torso;
   b.wakeUp();
-  b.velocity.set(dir.x * 5.2 * S * scale, 3.4 * S * scale, dir.z * 5.2 * S * scale);
+  b.velocity.set(dir.x * 4.4 * S * scale, 2.9 * S * scale, dir.z * 4.4 * S * scale);
   b.angularVelocity.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
   target.lastHitBy = cat;
   target.thrownAt = performance.now() / 1000;
   playCatClip(cat, 'attack forward leap', false);
+  playBank('yowl', target); // the thrown cat yowls
   return true;
 }
 
@@ -1303,7 +1402,7 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1) {
   if (now < cat.pounceCooldownUntil || cat.grabbedBy) return false;
   // Pinned down at 30% HP or below: no escape — the count completes.
   if (Match.pin.target === cat && cat.hp <= 0.3 * cat.maxHp) return false;
-  cat.pounceCooldownUntil = now + 1.1;
+  cat.pounceCooldownUntil = now + 1.4;
   cat.pounceAt = now;
   // Tap-to-pounce names the target; a charged release names a direction
   // (power pounce); keyboard keeps the old nearest-opponent behaviour.
@@ -1331,7 +1430,7 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1) {
   // Arc the leap so it lands ON the target instead of sailing over it:
   // time of flight grows with distance, horizontal speed capped.
   const T = Math.max(0.32, d / (5.0 * S));
-  const vh = Math.min(d / T, 5.5 * S) * speedMul;
+  const vh = Math.min(d / T, 4.7 * S) * speedMul;
   const vy = ((tp.y - p.y) + 0.5 * 9.82 * T * T) / T;
   // Launch the WHOLE ragdoll together: setting only the torso's velocity
   // lets the dangling limbs drag it back, so the leap falls short and never
@@ -1342,6 +1441,77 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1) {
     part.velocity.copy(vel);
   }
   if (Match.pin.target === cat) kickOut(cat); // pounce while pinned = kick-out
+  playSfx('whoosh');
+  playBank('meow', cat); // pounce launch: whoosh + a meow
+  return true;
+}
+
+// --- Gesture moves: flick-fling, slingshot, grab-and-toss, swipe shove ---
+// Distinct triggers so they never fight the base controls (drag = joystick,
+// tap opponent = pounce, hold still = charge throw):
+//   flick: fast flick (<180 ms, >40 px) in open space
+//   slingshot: press-and-hold ON your own cat, drag back, release
+//   grab-and-toss: drag while holding a grabbed opponent, release
+//   swipe shove: swipe starting ON an opponent cat
+function doFlickFling(cat, dirX, dirZ) {
+  if (!cat || cat.state !== 'in' || cat.grabbedBy || cat.grabbing) return false;
+  // Nearest opponent inside a ~35-degree cone of the flick direction.
+  let best = null, bestScore = Infinity;
+  const p = cat.bodies.torso.position;
+  for (const o of cats) {
+    if (o === cat || o.state !== 'in' || o.grabbedBy) continue;
+    const op = o.bodies.torso.position;
+    const dx = op.x - p.x, dz = op.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 6 * S || d < 0.01) continue;
+    const dot = (dx * dirX + dz * dirZ) / d; // cos of the angle to the flick
+    if (dot < 0.82) continue; // outside the ~35-degree cone
+    const score = d - dot * 2; // prefer near + aligned
+    if (score < bestScore) { bestScore = score; best = o; }
+  }
+  if (best) return doPounce(cat, best);
+  return doPounce(cat, null, { x: dirX, z: dirZ }, 1.2);
+}
+function doSlingshot(cat, dirX, dirZ, power) {
+  if (!cat || cat.state !== 'in' || cat.grabbedBy) return false;
+  const ok = doPounce(cat, null, { x: dirX, z: dirZ }, 0.5 + Math.min(1, Math.max(0, power)));
+  if (ok) {
+    // Slingshot spin: the launch tumbles.
+    cat.bodies.torso.angularVelocity.set((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
+  }
+  return ok;
+}
+function doGrabToss(cat, dirX, dirZ, power) {
+  if (!cat || !cat.grabbing) return false;
+  const target = cat.grabbing;
+  releaseGrab(cat);
+  const scale = Math.min(1.4, 0.6 + Math.max(0, power));
+  const b = target.bodies.torso;
+  b.wakeUp();
+  const vel = new CANNON.Vec3(dirX * 5.2 * S * scale, 3.2 * S * scale, dirZ * 5.2 * S * scale);
+  // Launch the WHOLE ragdoll together + spin, so it flies as one tumbling cat.
+  for (const part of Object.values(target.bodies)) {
+    part.wakeUp();
+    part.velocity.copy(vel);
+  }
+  b.angularVelocity.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+  target.lastHitBy = cat;
+  target.thrownAt = performance.now() / 1000;
+  playCatClip(cat, 'attack forward leap', false);
+  playSfx('whoosh');
+  playBank('yowl', target); // the tossed cat yowls
+  return true;
+}
+function doSwipeShove(cat, target, dirX, dirZ) {
+  if (!cat || !target || target.state !== 'in' || target.grabbedBy) return false;
+  const now = performance.now() / 1000;
+  if (cat._shoveAt && now - cat._shoveAt < 1.2) return false; // anti-spam cooldown
+  cat._shoveAt = now;
+  const b = target.bodies.torso;
+  b.wakeUp();
+  b.applyImpulse(new CANNON.Vec3(dirX * 3.6 * S, 1.4 * S, dirZ * 3.6 * S));
+  target.lastHitBy = cat;
+  playSfx('whoosh');
   return true;
 }
 
@@ -1361,6 +1531,7 @@ function setBlock(cat, on) {
   const now = performance.now() / 1000;
   const b = cat.bodies.torso;
   if (on) {
+    if (!cat.blocking) playBank('hiss', cat); // bracing up: a hiss
     cat.blocking = true;
     // Braced stance: heavier and heavily damped, so a pounce or throw
     // shoves the cat far less. Restored when the block drops.
@@ -1387,11 +1558,15 @@ const DMG_POUNCE = 5, DMG_THROW_HARD = 10, DMG_THROW_SOFT = 6;
 function damageCat(cat, amount, source) {
   if (!cat || cat.state !== 'in' || Match.state !== 'fighting') return;
   if (amount <= 0) return;
+  const prevHp = cat.hp;
   cat.hp = Math.max(0, cat.hp - amount);
   if (source) cat.lastHitBy = source;
   flashHealthBar(cat);
   triggerRumble(Math.min(1, amount / 18));
   updateHUD();
+  // Low HP: crossing the 30% line growls once per life (hp only falls
+  // during a fight, so a respawn re-arms it naturally).
+  if (prevHp > 0.3 * cat.maxHp && cat.hp <= 0.3 * cat.maxHp) playBank('growl', cat);
   if (cat.hp <= 0) cat.koPending = true;
 }
 
@@ -1412,6 +1587,9 @@ function onTorsoCollide(cat, e) {
   target.bodies.torso.applyImpulse(new CANNON.Vec3(dir.x * 3.6 * S * scale, 1.6 * S * scale, dir.z * 3.6 * S * scale));
   target.lastHitBy = cat;
   damageCat(target, DMG_POUNCE * scale, cat);
+  playSfx('impact');
+  playBank('yowl', target); // the cat that got landed on yowls
+  playCatClip(cat, 'attack forward leap', false); // pounce landed: keep the leap attack
   wobbleRopesNear(tp.x, tp.z, tp.y, 0.6);
   cat.pounceAt = -1; // one hit per pounce
 }
@@ -1430,6 +1608,8 @@ function onTorsoImpact(cat, e) {
   const dmg = (impact > 6 ? DMG_THROW_HARD : DMG_THROW_SOFT) * (isBlocking(cat) ? 0.5 : 1);
   const p = cat.bodies.torso.position;
   damageCat(cat, dmg, cat.lastHitBy);
+  playSfx(impact > 6 ? 'slam' : 'impact');
+  if (impact > 6) playBank('yowl', cat); // hard landing: slam + a yowl
   wobbleRopesNear(p.x, p.z, p.y, 1.0);
 }
 
@@ -1443,7 +1623,7 @@ function updateAI(cat, dt) {
     if (cat.ai.moveUntil > now) catMove(cat, cat.ai.moveDir.x, cat.ai.moveDir.z, cat.ai.speedMul || 1);
     return;
   }
-  cat.ai.nextThink = now + 0.25 + Math.random() * 0.2;
+  cat.ai.nextThink = now + 0.35 + Math.random() * 0.25;
   const target = nearestOpponent(cat);
   if (!target) { catStop(cat); return; }
   const p = cat.bodies.torso.position, tp = target.bodies.torso.position;
@@ -1544,6 +1724,7 @@ function startMatch(type) {
 function endMatch(winner) {
   Match.state = 'over';
   Match.winner = winner;
+  celebrateWin(winner); // bell x3 + cheer + pyro + victory meow
   Match.message = winner ? `${winner.name} wins!` : 'Draw — no cat left standing!';
   document.getElementById('winnerTitle').textContent = Match.message;
   document.getElementById('winnerSub').textContent =
@@ -1592,6 +1773,9 @@ function onFall(winner, loser, how) {
   if (how === 'pin') Match.message = `PIN! ${winner ? winner.name : 'Nobody'} beats ${loser.name}`;
   else if (how === 'count-out') Match.message = `COUNTED OUT — ${loser.name} never made it back!`;
   else Match.message = `${loser.name} is knocked out!`;
+  if (how === 'pin') cheerBurst();
+  // KO celebration (FFA ends the match right below, and endMatch celebrates there).
+  if (how === 'ko' && Match.type !== 'ffa') celebrateWin(winner);
   if (Match.type === 'ffa') { endMatch(winner || firstAlive()); return; }
   if (Match.type === 'lcs') { checkWin(); return; }
   // King of the Ring
@@ -1636,9 +1820,14 @@ function updatePin(dt) {
     if (target) break;
   }
   if (target) {
-    if (Match.pin.target !== target || Match.pin.by !== by) Match.pin = { target, by, t: 0 };
+    if (Match.pin.target !== target || Match.pin.by !== by) {
+      Match.pin = { target, by, t: 0 };
+      playBank('growl', target); // being pinned: the pinned cat growls
+    }
     const prevT = Match.pin.t;
     Match.pin.t += dt;
+    // Pin-count tick: a soft bell tap on each whole second of the count.
+    if (Math.floor(Match.pin.t) > Math.floor(prevT)) playBell('tick');
     // The 2-count: a cat with fight left (HP > 30% of max) kicks out and
     // the pin resets. At 30% or below there is no kick-out — the count goes on.
     if (prevT < 2 && Match.pin.t >= 2 && target.hp > 0.3 * target.maxHp) {
@@ -1752,54 +1941,36 @@ function brushRopes(cat) {
   wobbleRopesNear(p.x, p.z, p.y, 0.25);
 }
 
-// --- Entrances: unique per-cat walk-ins at match start ---
-// Procedural only — no new assets. Each cat gets its own lasers, fog,
-// pyro, and theme. Themes are synthesized WebAudio motifs; a real theme
-// file dropped at assets/sfx/themes/<lowercase-name>.mp3 is used instead
-// when present, with no code change. The synth motifs are procedural
-// stand-ins for Kyle's real themes.
+// --- Entrances: shared FWF walk-ins at match start ---
+// Procedural only — no new assets. Every cat gets the same FWF look:
+// white/gold lasers, fog, pyro, sparklers, and its own theme song. Theme
+// songs are synthesized WebAudio fallbacks; a real theme file dropped at
+// assets/sfx/themes/<lowercase-name>.mp3 is used instead when present,
+// with no code change.
 // Sequence: at match start, cats enter one at a time in load order with
 // the player last. Each walks from the stage top down the ramp into the
-// ring (~7 s) while fog, lasers, and pyro play. Skip ends the sequence
+// ring (~11 s) while fog, lasers, and pyro play. Skip ends the sequence
 // and starts the fight immediately. Entrances run only at match start,
 // never on page load. KOTR: only the cats in the ring at match start
 // (champion + first challenger) get entrances; mid-match challenger
 // entries stay as they are.
-const ENTRANCE_CONFIGS = {
-  Moxie: {
-    lasers: 0x2b2bff, laser2: 0x8a2be2, pyro: 0xffffff, pyro2: 0xc0c0c0,
-    fog: 0x223377, bpm: 120, motif: 'minor-drive',
-    // "midnight": deep blue/violet lasers, white/silver pyro, dark blue fog.
-  },
-  Mabel: {
-    lasers: 0xff6fa5, laser2: 0xffffff, pyro: 0xff9ec4, pyro2: 0xffffff,
-    fog: 0x8a3a5a, bpm: 90, motif: 'waltz',
-    // "waltz": pink/white lasers, pink-white pyro, rose fog, 3/4 time.
-  },
-  Margo: {
-    lasers: 0xffc94d, laser2: 0xd8d8d8, pyro: 0xffd76a, pyro2: 0xe8e8e8,
-    fog: 0x6a5a3a, bpm: 70, motif: 'slow-smooth',
-    // "velvet": gold lasers, gold/silver pyro, warm gray-gold fog.
-  },
+// ONE shared FWF entrance look for every cat — white/gold lasers,
+// white/gold pyro, neutral fog. No per-cat themes: the cats are the show.
+const FWF_ENTRANCE = {
+  lasers: 0xffffff, laser2: 0xffc94d, pyro: 0xffffff, pyro2: 0xffd76a,
+  fog: 0x3a4a6a, bpm: 100, motif: 'drive',
 };
-const DEFAULT_ENTRANCE = {
-  lasers: 0xffffff, laser2: 0x4da6ff, pyro: 0xffffff, pyro2: 0x9ecfff,
-  fog: 0x3a4a6a, bpm: 100, motif: 'minor-drive',
-};
-const entranceConfig = (cat) => ENTRANCE_CONFIGS[cat.name] || DEFAULT_ENTRANCE;
+const entranceConfig = (cat) => FWF_ENTRANCE;
 
-// Entrance name cards: each competitor's name + clue subtitle, in their
-// entrance colours. Shown one at a time as they enter.
-const ENTRANCE_SUBTITLES = { Moxie: 'MIDNIGHT', Mabel: 'WALTZ', Margo: 'VELVET' };
+// Entrance name cards: each competitor's name only, in the shared FWF
+// colours. Shown one at a time as they enter.
 const cssHex = (n) => '#' + n.toString(16).padStart(6, '0');
 function showNameCard(cat) {
   const cfg = entranceConfig(cat);
   const card = document.getElementById('nameCard');
   card.style.setProperty('--nc-glow', cssHex(cfg.lasers));
   card.style.setProperty('--nc-accent', cssHex(cfg.lasers));
-  card.style.setProperty('--nc-sub', cssHex(cfg.pyro));
   document.getElementById('ncName').textContent = cat.name;
-  document.getElementById('ncSub').textContent = ENTRANCE_SUBTITLES[cat.name] || 'CHALLENGER';
   // Quick dip so a back-to-back entrance reads as a new card, not a rename.
   card.classList.remove('on');
   clearTimeout(showNameCard._t);
@@ -1812,11 +1983,12 @@ function hideNameCard() {
   document.getElementById('nameCard').classList.remove('on');
 }
 
-// Entrance camera: wrestling-broadcast cuts. Four shots per entrance —
-// low ramp reveal, tracking close-up, wide as they enter the ring, brief
-// orbit — with the camera side varied per cat so no two entrances shoot
-// alike. Hard cuts between shots, smooth follow within a shot. Restores
-// the gameplay camera when the sequence ends.
+// Entrance camera: wrestling-broadcast cuts. Taunt beat first (low
+// close-up on the rearing cat), then the four walk-in shots — low ramp
+// reveal, tracking close-up, wide as they enter the ring, brief orbit —
+// with the camera side varied per cat so no two entrances shoot alike.
+// Hard cuts between shots, smooth follow within a shot. Restores the
+// gameplay camera when the sequence ends.
 function updateEntranceCamera(dt) {
   const E = Entrance;
   const cat = E.current;
@@ -1824,10 +1996,14 @@ function updateEntranceCamera(dt) {
   const p = cat.bodies.torso.position;
   const catPos = new THREE.Vector3(p.x, p.y, p.z);
   const side = (cat.index % 2 === 0) ? 1 : -1; // alternate the camera side
-  const shot = E.t < 2 ? 0 : E.t < 4.5 ? 1 : E.t < 6 ? 2 : 3;
+  const shot = E.t < TAUNT_DUR ? -1 : E.t < 5.5 ? 0 : E.t < 8.5 ? 1 : E.t < 10 ? 2 : 3;
   const look = new THREE.Vector3();
   const pos = new THREE.Vector3();
-  if (shot === 0) {
+  if (shot === -1) {
+    // Taunt beat: low close-up from the ring side, looking up at the cat.
+    pos.set(catPos.x + 1.6 * S, catPos.y + 0.5 * S, side * 1.8 * S);
+    look.copy(catPos).add(new THREE.Vector3(0, CAT_H * 0.45, 0));
+  } else if (shot === 0) {
     // Low at the ramp foot, looking up-stage at the cat.
     pos.set(RAMP_FOOT_X - 1.5 * S, MAT_TOP + 0.5 * S, side * 2.2 * S);
     look.copy(catPos).add(new THREE.Vector3(0, CAT_H * 0.5, 0));
@@ -1841,7 +2017,7 @@ function updateEntranceCamera(dt) {
     look.set(-RING_HALF, MAT_TOP, 0);
   } else {
     // Brief orbit around the cat.
-    const a = (E.t - 6) * 1.1 * side;
+    const a = (E.t - 10) * 1.1 * side;
     pos.set(catPos.x + Math.cos(a) * 2.2 * S, catPos.y + 1.1 * S, catPos.z + Math.sin(a) * 2.2 * S);
     look.copy(catPos).add(new THREE.Vector3(0, CAT_H * 0.4, 0));
   }
@@ -1873,8 +2049,8 @@ function updateCameraFollow(dt) {
   let cx = 0, cz = 0;
   for (const c of fighters) { cx += c.bodies.torso.position.x; cz += c.bodies.torso.position.z; }
   cx /= fighters.length; cz /= fighters.length;
-  const goal = new THREE.Vector3(cx * 0.45, TARGET_HOME.y, cz * 0.45);
-  const k = 1 - Math.exp(-dt * 1.4);
+  const goal = new THREE.Vector3(cx * 0.65, TARGET_HOME.y, cz * 0.65);
+  const k = 1 - Math.exp(-dt * 2.0);
   controls.target.lerp(goal, k);
 }
 
@@ -1884,7 +2060,8 @@ const Entrance = {
   current: null,   // cat currently walking in
   cfg: null,
   t: 0,            // seconds into the current entrance
-  dur: 7,          // seconds per entrance
+  dur: 11,         // seconds per entrance (playtest 3: slowed from 7 for drama)
+  tauntMid: false, // mid-taunt pyro burst fired yet?
   fogTimer: 0,
   pyroTimer: 0,
   path: null,      // waypoints for the current cat
@@ -1892,6 +2069,8 @@ const Entrance = {
   torsoOff: 0.51 * CAT_H,
   shot: -1,        // current entrance camera shot (see updateEntranceCamera)
 };
+// Taunt beat: the first ~2.75 s of each entrance, held at the ramp top.
+const TAUNT_DUR = 2.75;
 
 // --- Entrance effects (built once, reused per cat) ---
 const entranceGroup = new THREE.Group();
@@ -1912,10 +2091,25 @@ function makeFogTexture() {
 const fogTexture = makeFogTexture();
 const fogPuffs = []; // { sprite, life, maxLife }
 
+// Soft round spark sprite — round pyro/sparkler particles instead of
+// square points. The matching file asset is assets/textures/fwf-spark.png,
+// swapped in below when it loads (canvas version is the fallback).
+function makeSparkTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 1, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+const sparkTexture = makeSparkTexture();
+
 const LASER_ORIGIN = new THREE.Vector3(STAGE_X - 2.2 * S, 3.4 * S, 0);
 const laserCones = [];
 const laserSpots = [];
-for (let i = 0; i < 2; i++) {
+for (let i = 0; i < 4; i++) {
   const cone = new THREE.Mesh(
     new THREE.ConeGeometry(0.55 * S, 14 * S, 20, 1, true),
     new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
@@ -1923,24 +2117,88 @@ for (let i = 0; i < 2; i++) {
   cone.position.copy(LASER_ORIGIN);
   entranceGroup.add(cone); laserCones.push(cone);
   const spot = new THREE.SpotLight(0xffffff, 60 * S * S, 30 * S, 0.35, 0.5, 1.2);
-  spot.position.set(STAGE_X - 2.2 * S, 3.4 * S, i === 0 ? -2 * S : 2 * S);
+  spot.position.set(STAGE_X - 2.2 * S, 3.4 * S, [-2, -0.7, 0.7, 2][i] * S);
   spot.target.position.set(0, MAT_TOP, 0);
   entranceGroup.add(spot); entranceGroup.add(spot.target); laserSpots.push(spot);
 }
 
-const PYRO_N = 90;
+const PYRO_N = 300;
 const pyroGeo = new THREE.BufferGeometry();
 const pyroPos = new Float32Array(PYRO_N * 3);
 const pyroCol = new Float32Array(PYRO_N * 3);
 pyroGeo.setAttribute('position', new THREE.BufferAttribute(pyroPos, 3));
 pyroGeo.setAttribute('color', new THREE.BufferAttribute(pyroCol, 3));
-const pyroPoints = new THREE.Points(pyroGeo, new THREE.PointsMaterial({ size: 0.09 * S, vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+const pyroPoints = new THREE.Points(pyroGeo, new THREE.PointsMaterial({ size: 0.09 * S, map: sparkTexture, vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
 pyroPoints.visible = false; pyroPoints.frustumCulled = false;
-entranceGroup.add(pyroPoints);
+scene.add(pyroPoints); // in the scene (not entranceGroup) so win bursts show after entrances end
 const pyroVel = Array.from({ length: PYRO_N }, () => [0, 0, 0]);
 let pyroLife = 0;
 const pyroFlash = new THREE.PointLight(0xffffff, 0, 9 * S, 1.5);
-entranceGroup.add(pyroFlash);
+scene.add(pyroFlash); // scene, like pyroPoints — win bursts need it after entrances
+
+// Sparkler fountains: continuous gold spark spray from the 4 ring-post
+// tops during entrances, in the entering cat's pyro colours.
+const SPARK_N = 240;
+const sparkGeo = new THREE.BufferGeometry();
+const sparkPos = new Float32Array(SPARK_N * 3);
+const sparkCol = new Float32Array(SPARK_N * 3);
+sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkCol, 3));
+const sparkPoints = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ size: 0.07 * S, map: sparkTexture, vertexColors: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+sparkPoints.visible = true; sparkPoints.frustumCulled = false;
+entranceGroup.add(sparkPoints);
+const sparkVel = Array.from({ length: SPARK_N }, () => [0, 0, 0]);
+const sparkLife = new Float32Array(SPARK_N);
+const POST_TOPS = [
+  new THREE.Vector3(POST_OFFSET, POST_TOP, POST_OFFSET),
+  new THREE.Vector3(-POST_OFFSET, POST_TOP, POST_OFFSET),
+  new THREE.Vector3(POST_OFFSET, POST_TOP, -POST_OFFSET),
+  new THREE.Vector3(-POST_OFFSET, POST_TOP, -POST_OFFSET),
+];
+function respawnSpark(i, cfg) {
+  const o = POST_TOPS[Math.floor(Math.random() * POST_TOPS.length)];
+  sparkPos[i * 3] = o.x; sparkPos[i * 3 + 1] = o.y; sparkPos[i * 3 + 2] = o.z;
+  const a = Math.random() * Math.PI * 2, r = (0.2 + Math.random() * 0.8) * S;
+  sparkVel[i] = [Math.cos(a) * r, (1.5 + Math.random() * 2.5) * S, Math.sin(a) * r];
+  const c = new THREE.Color(Math.random() < 0.6 ? cfg.pyro : cfg.pyro2);
+  sparkCol[i * 3] = c.r; sparkCol[i * 3 + 1] = c.g; sparkCol[i * 3 + 2] = c.b;
+  sparkLife[i] = 0.7 + Math.random() * 0.7;
+}
+function updateSparklers(dt) {
+  const cfg = Entrance.cfg || FWF_ENTRANCE;
+  for (let i = 0; i < SPARK_N; i++) {
+    sparkLife[i] -= dt;
+    if (sparkLife[i] <= 0) { respawnSpark(i, cfg); continue; }
+    sparkVel[i][1] -= 6 * S * dt;
+    sparkPos[i * 3] += sparkVel[i][0] * dt;
+    sparkPos[i * 3 + 1] += sparkVel[i][1] * dt;
+    sparkPos[i * 3 + 2] += sparkVel[i][2] * dt;
+    if (sparkPos[i * 3 + 1] < 0.05 * S) sparkLife[i] = 0; // hit the floor: die
+  }
+  sparkGeo.attributes.position.needsUpdate = true;
+  sparkGeo.attributes.color.needsUpdate = true;
+}
+
+// File textures: swap the canvas stand-ins for the real PNG assets in
+// assets/textures/ when they load. A missing file just keeps the canvas
+// version — the game never breaks on a texture 404.
+function upgradeTexture(path, apply) {
+  new THREE.TextureLoader().load(path, (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    apply(tex);
+  }, undefined, () => {});
+}
+upgradeTexture('assets/textures/fwf-spark.png', (tex) => {
+  pyroPoints.material.map = tex; sparkPoints.material.map = tex;
+  pyroPoints.material.needsUpdate = true; sparkPoints.material.needsUpdate = true;
+});
+upgradeTexture('assets/textures/fwf-floor-paws.png', (tex) => {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(12, 12);
+  M.floor.map = tex; M.floor.needsUpdate = true;
+});
+upgradeTexture('assets/textures/fwf-banner.png', (tex) => {
+  M.banner.map = tex; M.banner.needsUpdate = true;
+});
 
 function aimCone(cone, origin, target) {
   const dir = new THREE.Vector3().subVectors(target, origin);
@@ -1952,10 +2210,8 @@ function aimCone(cone, origin, target) {
 }
 function applyEntranceColors() {
   const cfg = Entrance.cfg;
-  laserCones[0].material.color.set(cfg.lasers);
-  laserCones[1].material.color.set(cfg.laser2);
-  laserSpots[0].color.set(cfg.lasers);
-  laserSpots[1].color.set(cfg.laser2);
+  laserCones.forEach((cone, i) => cone.material.color.set(i % 2 === 0 ? cfg.lasers : cfg.laser2));
+  laserSpots.forEach((spot, i) => spot.color.set(i % 2 === 0 ? cfg.lasers : cfg.laser2));
 }
 function spawnFog(x, y, z, color) {
   const mat = new THREE.SpriteMaterial({ map: fogTexture, color, transparent: true, opacity: 0.5, depthWrite: false });
@@ -1979,8 +2235,11 @@ function clearFog() {
 }
 function firePyro(origin, colorA, colorB) {
   const cA = new THREE.Color(colorA), cB = new THREE.Color(colorB);
+  // origin may be one Vector3 or an array (win celebration: all 4 posts + centre).
+  const origins = Array.isArray(origin) ? origin : [origin];
   for (let i = 0; i < PYRO_N; i++) {
-    pyroPos[i * 3] = origin.x; pyroPos[i * 3 + 1] = origin.y; pyroPos[i * 3 + 2] = origin.z;
+    const o = origins[i % origins.length];
+    pyroPos[i * 3] = o.x; pyroPos[i * 3 + 1] = o.y; pyroPos[i * 3 + 2] = o.z;
     const a = Math.random() * Math.PI * 2;
     const r = (0.6 + Math.random() * 2.2) * S;
     pyroVel[i] = [Math.cos(a) * r, (2.5 + Math.random() * 4) * S, Math.sin(a) * r];
@@ -1991,7 +2250,7 @@ function firePyro(origin, colorA, colorB) {
   pyroGeo.attributes.color.needsUpdate = true;
   pyroLife = 1.2;
   pyroPoints.visible = true;
-  pyroFlash.position.copy(origin);
+  pyroFlash.position.copy(origins[0]);
   pyroFlash.color.set(colorA);
   pyroFlash.intensity = 120 * S * S;
 }
@@ -2006,6 +2265,20 @@ function updatePyro(dt) {
   }
   pyroGeo.attributes.position.needsUpdate = true;
   pyroFlash.intensity = Math.max(0, pyroFlash.intensity - dt * 400 * S * S);
+}
+
+// Win celebration: one big pyro burst at ring centre + all 4 posts, in
+// the winner's entrance colours (white/gold on a draw), plus cheer + boom,
+// the end-of-match bell x3, and a victory meow from the winner.
+function celebrateWin(winner) {
+  const cfg = winner ? entranceConfig(winner) : FWF_ENTRANCE;
+  const origins = [new THREE.Vector3(0, MAT_TOP + 1.5 * S, 0)];
+  for (const p of POST_TOPS) origins.push(new THREE.Vector3(p.x, p.y + 0.5 * S, p.z));
+  firePyro(origins, cfg.pyro, cfg.pyro2);
+  cheerBurst();
+  playSfx('pyro');
+  playBell('end');
+  if (winner) playBank('meow', winner);
 }
 
 // --- Entrance themes (WebAudio) ---
@@ -2027,24 +2300,17 @@ function playNote(midi, time, dur, type, gain) {
   o.connect(g); g.connect(audioCtx.destination);
   o.start(time); o.stop(time + dur + 0.05);
 }
-// Synth motifs are procedural stand-ins; a real theme file at
-// assets/sfx/themes/<lowercase-name>.mp3 replaces them with no code change.
+// Synth motif (one unnamed procedural fallback); a real theme file at
+// assets/sfx/themes/<lowercase-name>.mp3 replaces it with no code change.
 const MOTIFS = {
-  'minor-drive': { bpm: 120, beats: 8, type: 'sawtooth', gain: 0.09, notes: [
+  'drive': { bpm: 120, beats: 8, type: 'sawtooth', gain: 0.09, notes: [
     [45, 0], [45, 0.5], [48, 1], [45, 1.5], [52, 2], [48, 2.5], [45, 3], [43, 3.5],
     [45, 4], [45, 4.5], [48, 5], [52, 5.5], [55, 6], [52, 6.5], [48, 7], [45, 7.5],
-  ] },
-  'waltz': { bpm: 90, beats: 3, type: 'triangle', gain: 0.11, notes: [
-    [48, 0], [60, 1], [64, 1], [60, 2], [64, 2],
-  ] },
-  'slow-smooth': { bpm: 70, beats: 8, type: 'sine', gain: 0.10, notes: [
-    [50, 0, 3.2], [57, 0, 3.2], [62, 0, 3.2],
-    [54, 4, 3.2], [59, 4, 3.2], [66, 4, 3.2],
   ] },
 };
 function playSynthTheme(cfg) {
   const ctx = ensureAudio(); if (!ctx) return;
-  const m = MOTIFS[cfg.motif] || MOTIFS['minor-drive'];
+  const m = MOTIFS[cfg.motif] || MOTIFS['drive'];
   const beatSec = 60 / m.bpm;
   const barDur = m.beats * beatSec;
   const events = m.notes.map(([midi, beat, dur]) => ({ midi, at: beat * beatSec, dur: (dur || 0.45) * beatSec })).sort((a, b) => a.at - b.at);
@@ -2078,6 +2344,256 @@ async function playTheme(cat) {
   playSynthTheme(cfg);
 }
 
+// --- One-shot SFX: real file first, procedural synth fallback ---
+// Every sound has a file slot under assets/sfx/ (placeholders now — Kyle
+// replaces them with real recordings at the same path/name, no code
+// change) and a WebAudio synth fallback, so the game never goes silent
+// because a file is missing or fails to load.
+let _noiseBuf = null;
+function noiseBuffer(ctx) {
+  if (!_noiseBuf) {
+    _noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = _noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  return _noiseBuf;
+}
+function synthThud(ctx, freq, dur, gain) {
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(freq, t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(25, freq * 0.4), t + dur);
+  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.05);
+  const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 350;
+  const ng = ctx.createGain();
+  ng.gain.setValueAtTime(gain * 0.6, t); ng.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.7);
+  n.connect(f); f.connect(ng); ng.connect(ctx.destination); n.start(t); n.stop(t + dur);
+}
+function synthWhoosh(ctx) {
+  const t = ctx.currentTime, dur = 0.35;
+  const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2;
+  f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(2400, t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.35, t + dur * 0.4);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t); n.stop(t + dur);
+}
+function synthBell(ctx) {
+  const t = ctx.currentTime;
+  for (const [freq, gain] of [[523, 0.30], [784, 0.18], [1046, 0.12], [1568, 0.06]]) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 1.9);
+  }
+}
+function synthCheer(ctx) {
+  const t = ctx.currentTime, dur = 2.8;
+  for (const freq of [800, 1400]) {
+    const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx); n.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.6);
+    g.gain.setValueAtTime(0.16, t + 1.6);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t); n.stop(t + dur);
+  }
+}
+function synthPyroBoom(ctx) {
+  const t = ctx.currentTime, dur = 1.2;
+  const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass';
+  f.frequency.setValueAtTime(3000, t); f.frequency.exponentialRampToValueAtTime(200, t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t); n.stop(t + dur);
+  synthThud(ctx, 120, 0.9, 0.5);
+}
+// Cat-vocal synth fallbacks: every bank has one, so the game is never
+// silent when a file is missing. Meow = pitch-glide oscillator, hiss =
+// filtered white noise, yowl = longer glide with vibrato, growl = low
+// sawtooth + noise rumble.
+function synthMeow(ctx, dur = 0.5) {
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(600, t);
+  o.frequency.exponentialRampToValueAtTime(950, t + dur * 0.45);
+  o.frequency.exponentialRampToValueAtTime(450, t + dur);
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.exponentialRampToValueAtTime(0.25, t + 0.06);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.05);
+}
+function synthHiss(ctx, dur = 0.5) {
+  const t = ctx.currentTime;
+  const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 6000; f.Q.value = 8;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.exponentialRampToValueAtTime(0.2, t + 0.05);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t); n.stop(t + dur);
+}
+function synthYowl(ctx, dur = 1.0) {
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  const lfo = ctx.createOscillator(), lg = ctx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(350, t);
+  o.frequency.exponentialRampToValueAtTime(750, t + dur * 0.5);
+  o.frequency.exponentialRampToValueAtTime(300, t + dur);
+  lfo.frequency.value = 6; lg.gain.value = 12;
+  lfo.connect(lg); lg.connect(o.frequency);
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.exponentialRampToValueAtTime(0.18, t + 0.08);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(ctx.destination);
+  o.start(t); o.stop(t + dur + 0.05); lfo.start(t); lfo.stop(t + dur + 0.05);
+}
+function synthGrowl(ctx, dur = 0.7) {
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(), og = ctx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(80, t);
+  o.frequency.exponentialRampToValueAtTime(60, t + dur);
+  og.gain.setValueAtTime(0.22, t); og.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(og); og.connect(ctx.destination);
+  const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx); n.loop = true;
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 250;
+  const ng = ctx.createGain(); ng.gain.value = 0.15;
+  n.connect(f); f.connect(ng); ng.connect(ctx.destination);
+  o.start(t); o.stop(t + dur + 0.05); n.start(t); n.stop(t + dur);
+}
+// Short soft bell tick for the pin count (not the full bell).
+function synthBellTick(ctx) {
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine'; o.frequency.value = 1568;
+  g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.15);
+}
+// Deeper bell for the end-of-match ring (bell-end file fallback).
+function synthBellLow(ctx) {
+  const t = ctx.currentTime;
+  for (const [freq, gain] of [[392, 0.30], [587, 0.18], [784, 0.12], [1175, 0.06]]) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + 2.0);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 2.1);
+  }
+}
+const SFX_DEFS = {
+  impact: { file: 'assets/sfx/impact.mp3', synth: (ctx) => synthThud(ctx, 90, 0.18, 0.5) },
+  whoosh: { file: 'assets/sfx/whoosh.mp3', synth: synthWhoosh },
+  slam:   { file: 'assets/sfx/slam.mp3', synth: (ctx) => synthThud(ctx, 70, 0.4, 0.8) },
+  bell:   { file: 'assets/sfx/bell.mp3', synth: synthBell },
+  'bell-start': { file: 'assets/sfx/bell/bell-start.mp3', synth: synthBell },
+  'bell-end':   { file: 'assets/sfx/bell/bell-end.mp3', synth: synthBellLow },
+  cheer:  { file: 'assets/sfx/crowd-cheer.mp3', synth: synthCheer },
+  pyro:   { file: 'assets/sfx/pyro.mp3', synth: synthPyroBoom },
+};
+const sfxCache = {}; // name -> AudioBuffer | 'synth'
+async function playSfx(name) {
+  const def = SFX_DEFS[name]; if (!def) return;
+  const ctx = ensureAudio(); if (!ctx) return;
+  if (def.file && sfxCache[name] !== 'synth') {
+    try {
+      let buf = sfxCache[name];
+      if (!buf) {
+        const res = await fetch(def.file);
+        if (!res.ok) throw new Error('missing');
+        buf = await ctx.decodeAudioData(await res.arrayBuffer());
+        sfxCache[name] = buf;
+      }
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      src.connect(ctx.destination); src.start();
+      return;
+    } catch (e) { sfxCache[name] = 'synth'; }
+  }
+  try { def.synth(ctx); } catch (e) { /* audio must never break the game */ }
+}
+// --- Sound banks: random variant per action, no immediate repeat ---
+// To add a 4th variant: drop the file in and add one line to SFX_BANKS
+// below. Kyle replaces any placeholder by dropping his real recording at
+// the SAME path and name — no code change needed.
+const SFX_BANKS = {
+  bell:  ['assets/sfx/bell/bell-start.mp3', 'assets/sfx/bell/bell-end.mp3'],
+  meow:  ['assets/sfx/cats/meow-1.mp3', 'assets/sfx/cats/meow-2.mp3', 'assets/sfx/cats/meow-3.mp3'],
+  hiss:  ['assets/sfx/cats/hiss-1.mp3', 'assets/sfx/cats/hiss-2.mp3', 'assets/sfx/cats/hiss-3.mp3'],
+  yowl:  ['assets/sfx/cats/yowl-1.mp3', 'assets/sfx/cats/yowl-2.mp3'],
+  growl: ['assets/sfx/cats/growl-1.mp3', 'assets/sfx/cats/growl-2.mp3'],
+};
+const SFX_BANK_SYNTH = { bell: synthBell, meow: synthMeow, hiss: synthHiss, yowl: synthYowl, growl: synthGrowl };
+const bankCache = {};   // file path -> AudioBuffer
+const bankLastIdx = {}; // bank -> last file index (never the same twice in a row)
+const VOCAL_COOLDOWN = 1.0; // seconds per cat — cat sounds never spam
+async function playBank(bank, cat = null) {
+  const files = SFX_BANKS[bank]; if (!files || !files.length) return false;
+  if (cat) {
+    const now = performance.now() / 1000;
+    if (cat._vocalAt && now - cat._vocalAt < VOCAL_COOLDOWN) return false;
+    cat._vocalAt = now;
+  }
+  let idx = Math.floor(Math.random() * files.length);
+  if (files.length > 1 && idx === bankLastIdx[bank]) {
+    idx = (idx + 1 + Math.floor(Math.random() * (files.length - 1))) % files.length;
+  }
+  bankLastIdx[bank] = idx;
+  const ctx = ensureAudio(); if (!ctx) return false;
+  try {
+    let buf = bankCache[files[idx]];
+    if (!buf) {
+      const res = await fetch(files[idx]);
+      if (!res.ok) throw new Error('missing');
+      buf = await ctx.decodeAudioData(await res.arrayBuffer());
+      bankCache[files[idx]] = buf;
+    }
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    src.connect(ctx.destination); src.start();
+    return true;
+  } catch (e) { /* file missing or undecodable -> synth fallback below */ }
+  try { SFX_BANK_SYNTH[bank](ctx); } catch (e2) { /* audio must never break the game */ }
+  return true;
+}
+// Ring bell: 'start' = one ring, 'end' = three rings, 'tick' = soft pin-count tap.
+function playBell(kind = 'start') {
+  if (kind === 'start') { playSfx('bell-start'); return; }
+  if (kind === 'end') {
+    playSfx('bell-end');
+    setTimeout(() => playSfx('bell-end'), 550);
+    setTimeout(() => playSfx('bell-end'), 1100);
+    return;
+  }
+  if (kind === 'tick') { playBellTick(); return; }
+}
+async function playBellTick() {
+  const ctx = ensureAudio(); if (!ctx) return;
+  try {
+    let buf = sfxCache['bell-start'];
+    if (!buf || buf === 'synth') {
+      const res = await fetch('assets/sfx/bell/bell-start.mp3');
+      if (!res.ok) throw new Error('missing');
+      buf = await ctx.decodeAudioData(await res.arrayBuffer());
+      sfxCache['bell-start'] = buf;
+    }
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const g = ctx.createGain(); g.gain.value = 0.18;
+    src.connect(g); g.connect(ctx.destination);
+    src.start(); src.stop(ctx.currentTime + 0.18);
+  } catch (e) { try { synthBellTick(ctx); } catch (e2) {} }
+}
+// Crowd-cheer burst: sound + a few seconds of crowd wave + extra flashes.
+let crowdCheerUntil = 0;
+function cheerBurst() {
+  crowdCheerUntil = performance.now() / 1000 + 3;
+  playSfx('cheer');
+}
+
 // --- Entrance sequence ---
 function entranceSurfaceY(x) {
   if (x < STAGE_EDGE_X) return STAGE_H;              // stage top
@@ -2087,8 +2603,9 @@ function entranceSurfaceY(x) {
 }
 function buildEntrancePath(cat) {
   const s = SPAWNS[cat.spawnIndex % SPAWNS.length];
+  // Starts at the ramp top (STAGE_EDGE_X) — the taunt holds the cat there,
+  // then the walk-in runs ramp -> floor -> ring -> spawn.
   const pts = [
-    { x: STAGE_X, z: 0 },
     { x: STAGE_EDGE_X, z: 0 },
     { x: RAMP_FOOT_X, z: 0 },
     { x: -RING_HALF, z: 0 },
@@ -2155,31 +2672,46 @@ function startNextEntrance() {
   Entrance.current = cat;
   Entrance.cfg = entranceConfig(cat);
   Entrance.t = 0;
+  Entrance.tauntMid = false;
   Entrance.fogTimer = 0;
   Entrance.pyroTimer = 0.4;
   Entrance.path = buildEntrancePath(cat);
-  Entrance.speed = Entrance.path.len / Entrance.dur;
+  Entrance.speed = Entrance.path.len / (Entrance.dur - TAUNT_DUR); // walk pace over the post-taunt time
   cat.waitingEntrance = false;
   cat.entering = true;
   cat.state = 'entering';
+  // Taunt beat: hold at the ramp top, reared up, before the walk-in.
+  cat.taunting = true;
+  cat.tauntClip = tauntClipFor(cat);
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
-  poseCat(cat, STAGE_X, STAGE_H + Entrance.torsoOff, 0, new CANNON.Quaternion(q.x, q.y, q.z, q.w));
+  poseCat(cat, STAGE_EDGE_X, STAGE_H + Entrance.torsoOff, 0, new CANNON.Quaternion(q.x, q.y, q.z, q.w));
   Match.message = `${cat.name} is entering the ring…`;
   applyEntranceColors();
-  spawnFog(STAGE_X + 1 * S, STAGE_H, 0, Entrance.cfg.fog);
-  spawnFog(STAGE_X + 2 * S, STAGE_H, 0, Entrance.cfg.fog);
-  firePyro(new THREE.Vector3(STAGE_X - 2 * S, 3.4 * S, -2.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
-  firePyro(new THREE.Vector3(STAGE_X - 2 * S, 3.4 * S, 2.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
+  spawnFog(STAGE_EDGE_X + 1 * S, STAGE_H, 0, Entrance.cfg.fog);
+  spawnFog(STAGE_EDGE_X + 2 * S, STAGE_H, 0, Entrance.cfg.fog);
+  // Taunt pyro + cheer swell, peaking while the cat rears up.
+  firePyro(new THREE.Vector3(STAGE_EDGE_X, STAGE_H + 1.2 * S, -1.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
+  firePyro(new THREE.Vector3(STAGE_EDGE_X, STAGE_H + 1.2 * S, 1.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
+  playSfx('cheer');
+  playBank('meow', cat); // taunt: the entering cat meows
   playTheme(cat);
   showNameCard(cat);
   Entrance.shot = -1;
   controls.enabled = false;
   updateHUD();
 }
+// Taunt clip: rear up on hind legs; fall back to the pooled idle/trot
+// clips if a cat lacks it. Only pooled clips — nothing invented.
+function tauntClipFor(cat) {
+  if (!cat.clips) return null;
+  for (const c of ['stand on hind legs', 'idle, curious', 'excited trot']) if (cat.clips[c]) return c;
+  return catMoveClip(cat);
+}
 function arriveCat(cat) {
   stopTheme();
   setCatGhost(cat, false);
   cat.entering = false;
+  cat.taunting = false;
   cat.state = 'in';
   resetCatToSpawn(cat, cat.spawnIndex);
   Entrance.current = null;
@@ -2197,6 +2729,7 @@ function finishEntrances() {
   Match.state = 'fighting';
   beatStart = performance.now() / 1000; // the beat clock starts with the fight
   Match.message = 'Fight!';
+  playBell('start');
   updateHUD();
 }
 function skipEntrances() {
@@ -2204,7 +2737,7 @@ function skipEntrances() {
   for (const c of Match.fighters) {
     if (c.entering || c.waitingEntrance) {
       setCatGhost(c, false);
-      c.entering = false; c.waitingEntrance = false;
+      c.entering = false; c.waitingEntrance = false; c.taunting = false;
       resetCatToSpawn(c, c.spawnIndex);
     }
   }
@@ -2221,7 +2754,7 @@ function stopEntrances() {
   for (const c of cats) {
     if (c.entering || c.waitingEntrance) {
       setCatGhost(c, false);
-      c.entering = false; c.waitingEntrance = false;
+      c.entering = false; c.waitingEntrance = false; c.taunting = false;
     }
   }
   restoreGameCamera();
@@ -2231,11 +2764,26 @@ function entranceUpdate(dt) {
   if (!E.active || !E.current) return;
   E.t += dt;
   const cat = E.current;
-  // Walk the path: stage top -> ramp -> floor -> ring -> spawn.
-  const dist = Math.min(E.t * E.speed, E.path.len);
-  const p = pointOnPath(E.path, dist);
-  const surfY = entranceSurfaceY(p.x);
-  const bob = Math.abs(Math.sin(E.t * 9)) * 0.02 * S;
+  const inTaunt = E.t < TAUNT_DUR;
+  let p, surfY, bob;
+  if (inTaunt) {
+    // Taunt beat: hold at the ramp top, reared up, facing the ring.
+    p = { x: STAGE_EDGE_X, z: 0, heading: Math.PI / 2 };
+    surfY = STAGE_H;
+    bob = Math.abs(Math.sin(E.t * 6)) * 0.05 * S; // rear-up sway
+    if (!E.tauntMid && E.t >= TAUNT_DUR / 2) {
+      E.tauntMid = true;
+      firePyro(new THREE.Vector3(STAGE_EDGE_X, STAGE_H + 1.2 * S, 0), E.cfg.pyro, E.cfg.pyro2);
+      playSfx('pyro');
+    }
+  } else {
+    if (cat.taunting) cat.taunting = false; // walk-in starts: clip switches to the walk
+    // Walk the path: ramp top -> ramp -> floor -> ring -> spawn.
+    const dist = Math.min((E.t - TAUNT_DUR) * E.speed, E.path.len);
+    p = pointOnPath(E.path, dist);
+    surfY = entranceSurfaceY(p.x);
+    bob = Math.abs(Math.sin(E.t * 9)) * 0.02 * S;
+  }
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.heading);
   poseCat(cat, p.x, surfY + E.torsoOff + bob, p.z, new CANNON.Quaternion(q.x, q.y, q.z, q.w));
   // Hold the waiting cats on the stage.
@@ -2252,17 +2800,22 @@ function entranceUpdate(dt) {
     spawnFog(p.x + (Math.random() - 0.5) * S, surfY, p.z + (Math.random() - 0.5) * 1.4 * S, E.cfg.fog);
   }
   updateFog(dt);
-  // Lasers sweep from the stage rig.
+  // Lasers: during the taunt they converge on the rearing cat; once the
+  // walk starts they sweep the ring as before.
+  const catPos = cat.bodies.torso.position;
   for (let i = 0; i < laserCones.length; i++) {
-    const target = new THREE.Vector3(Math.sin(E.t * 0.9 + i * 2.1) * 2.2 * S, MAT_TOP, Math.cos(E.t * 0.7 + i * 1.7) * 2.2 * S);
+    const target = inTaunt
+      ? new THREE.Vector3(catPos.x, catPos.y + 0.3 * S, catPos.z)
+      : new THREE.Vector3(Math.sin(E.t * 0.9 + i * 2.1) * 2.2 * S, MAT_TOP, Math.cos(E.t * 0.7 + i * 1.7) * 2.2 * S);
     aimCone(laserCones[i], LASER_ORIGIN, target);
     laserSpots[i].target.position.copy(target);
   }
   updatePyro(dt);
+  updateSparklers(dt);
   // Pyro bursts at intervals, alternating stage corners and ring posts.
   E.pyroTimer -= dt;
   if (E.pyroTimer <= 0) {
-    E.pyroTimer = 1.4;
+    E.pyroTimer = 0.9;
     const spots = [
       new THREE.Vector3(STAGE_X - 2 * S, 3.4 * S, -2.5 * S), new THREE.Vector3(STAGE_X - 2 * S, 3.4 * S, 2.5 * S),
       new THREE.Vector3(-RING_HALF - 0.1 * S, MAT_TOP + 1.5 * S, -RING_HALF - 0.1 * S), new THREE.Vector3(RING_HALF + 0.1 * S, MAT_TOP + 1.5 * S, RING_HALF + 0.1 * S),
@@ -2340,24 +2893,38 @@ function updatePlayer(dt) {
 //    nearby opponent). Drag to aim, release to throw. Sweet-spot band
 //    0.65–0.90 = full power; early = weak; past the band = fumble
 //    (weak throw + 0.8 s stagger). Not holding anyone = power pounce.
+//  - Flick (fast, <180 ms, >40 px, open space): fling-pounce toward the
+//    nearest cat in the flick cone, or that way if there is none.
+//  - Slingshot: press-and-hold ON your own cat, drag back to pull the
+//    band, release to launch forward (opposite the pull), power by pull
+//    distance, with a visible stretch band + aim arrow.
+//  - Grab-and-toss: while holding a grabbed opponent, drag in an arc and
+//    release to fling THEM in the drag direction, with spin. (A hold-still
+//    first still gives the plain charge throw instead.)
+//  - Swipe shove: a swipe starting ON an opponent shoves THAT cat away in
+//    the swipe direction, no grab needed (1.2 s cooldown, no spam).
 //  - Beat: a pulsing ring under the player, timed to the player's theme
 //    tempo (metronome fallback, no music during a fight). Releasing a
 //    charged throw on the beat = +50% power + "Perfect!" flash.
 //  - Block button (bottom-right, hold): brace while held.
 const Touch = {
   pointerId: null,
-  mode: 'none',        // 'none' | 'move' | 'charge'
+  mode: 'none',        // 'none' | 'move' | 'charge' | 'sling'
   startX: 0, startY: 0, startT: 0,
   lastX: 0, lastY: 0,
   chargeStart: 0, power: 0,
   aimX: 1, aimZ: 0,
   moveX: 0, moveZ: 0, moveMag: 0,
   secondPointer: false,
+  startCat: null,      // cat under the finger at pointerdown (null = open space)
 };
 const CHARGE_MS = 250;          // hold still this long to start charging
 const CHARGE_FULL_MS = 1200;    // power reaches 1.0
 const SWEET_LO = 0.65, SWEET_HI = 0.90;
 const TAP_MS = 250, TAP_PX = 12, JOY_PX = 14;
+const FLICK_MS = 180, FLICK_PX = 40; // fast flick: under 180 ms, over 40 px
+const SWIPE_PX = 40;            // swipe-shove: over 40 px starting on a foe
+const SLING_FULL_PX = 140;      // slingshot pull distance for full power
 const BEAT_WINDOW_S = 0.12;     // ± window around the beat that counts
 
 // Beat clock: player's theme tempo; 100 BPM metronome fallback.
@@ -2412,22 +2979,41 @@ function aimColor(power) {
 }
 function updateAimArrow() {
   const p = playerCat();
-  if (!p || Touch.mode !== 'charge') { aimArrow.visible = false; return; }
+  if (!p || (Touch.mode !== 'charge' && !(Touch.mode === 'move' && p.grabbing) && Touch.mode !== 'sling')) { aimArrow.visible = false; return; }
   const t = p.bodies.torso.position;
   aimArrow.visible = true;
   aimArrow.position.set(t.x, t.y + CAT_H * 0.4, t.z);
   aimArrow.rotation.y = -Math.atan2(Touch.aimZ, Touch.aimX);
-  const col = aimColor(Touch.power);
+  const col = Touch.mode === 'sling' ? 0x51ff7a : aimColor(Touch.power);
   aimArrow.children.forEach((m) => m.material.color.set(col));
 }
 function updatePowerMeter() {
   const meter = document.getElementById('powerMeter');
   const fill = document.getElementById('powerFill');
-  if (Touch.mode !== 'charge') { meter.classList.remove('on'); return; }
+  if (Touch.mode !== 'charge' && Touch.mode !== 'sling') { meter.classList.remove('on'); return; }
   meter.classList.add('on');
   fill.style.width = `${Math.round(Touch.power * 100)}%`;
-  const col = aimColor(Touch.power);
+  const col = Touch.mode === 'sling' ? 0x51ff7a : aimColor(Touch.power);
   fill.style.background = col === 0x51ff7a ? '#51ff7a' : col === 0xff3b30 ? '#ff3b30' : '#ffc94d';
+}
+// Slingshot band: a visible stretched band from the player toward the pull.
+const slingBand = new THREE.Mesh(
+  new THREE.BoxGeometry(1, 0.07 * S, 0.07 * S),
+  new THREE.MeshBasicMaterial({ color: 0x51ff7a, transparent: true, opacity: 0.9 })
+);
+slingBand.visible = false;
+scene.add(slingBand);
+function updateSlingBand() {
+  const p = playerCat();
+  if (!p || Touch.mode !== 'sling') { slingBand.visible = false; return; }
+  const t = p.bodies.torso.position;
+  const len = Math.max(0.2 * S, Touch.power * 2 * S);
+  // Band runs from the cat toward the pull (opposite the launch).
+  const bx = -Touch.aimX, bz = -Touch.aimZ;
+  slingBand.visible = true;
+  slingBand.position.set(t.x + bx * len / 2, t.y + CAT_H * 0.2, t.z + bz * len / 2);
+  slingBand.rotation.y = -Math.atan2(bz, bx);
+  slingBand.scale.set(len, 1, 1);
 }
 let perfectTimer = null;
 function flashPerfect() {
@@ -2555,6 +3141,7 @@ function onCanvasPointerDown(e) {
     Touch.mode = 'none';
     Touch.moveMag = 0;
     hideJoystick();
+    aimArrow.visible = false; slingBand.visible = false; updatePowerMeter();
     Touch.secondPointer = true;
     return;
   }
@@ -2566,6 +3153,9 @@ function onCanvasPointerDown(e) {
   Touch.lastX = e.clientX; Touch.lastY = e.clientY;
   Touch.startT = performance.now();
   Touch.moveX = 0; Touch.moveZ = 0; Touch.moveMag = 0;
+  // Which cat (if any) is under the finger? Decides slingshot (own cat),
+  // swipe shove (opponent), or flick / joystick (open space).
+  Touch.startCat = catAtScreen(e.clientX, e.clientY);
 }
 function onCanvasPointerMove(e) {
   if (e.pointerId !== Touch.pointerId) return;
@@ -2576,9 +3166,18 @@ function onCanvasPointerMove(e) {
   const held = performance.now() - Touch.startT;
   if (Touch.mode === 'none') {
     if (dist > JOY_PX) {
-      Touch.mode = 'move';
-      showJoystick(Touch.startX, Touch.startY);
-    } else if (held > CHARGE_MS) {
+      // Drag started on your own cat = slingshot (pull back to launch);
+      // anywhere else = joystick move.
+      if (Touch.startCat && Touch.startCat === playerCat()) {
+        Touch.mode = 'sling';
+        Touch.power = 0;
+      } else {
+        Touch.mode = 'move';
+        showJoystick(Touch.startX, Touch.startY);
+      }
+    } else if (held > CHARGE_MS && Touch.startCat !== playerCat()) {
+      // Hold-still charge — but NOT when the press started on your own
+      // cat: that hold is the slingshot arming, not a charge throw.
       beginCharge();
     }
   }
@@ -2587,12 +3186,25 @@ function onCanvasPointerMove(e) {
     const w = screenToWorldDir(dx, dy);
     Touch.moveX = w.x; Touch.moveZ = w.z;
     Touch.moveMag = Math.min(1, dist / 90);
+    // Dragging while holding a grabbed opponent: aim the grab-and-toss.
+    const p = playerCat();
+    if (p && p.grabbing && dist > 8) { Touch.aimX = w.x; Touch.aimZ = w.z; updateAimArrow(); }
   } else if (Touch.mode === 'charge') {
     // Drag to aim: the drag direction is the throw direction.
     if (dist > 8) {
       const w = screenToWorldDir(dx, dy);
       Touch.aimX = w.x; Touch.aimZ = w.z;
     }
+  } else if (Touch.mode === 'sling') {
+    // Pull back: launch direction is OPPOSITE the drag, power by pull.
+    if (dist > 8) {
+      const w = screenToWorldDir(dx, dy);
+      Touch.aimX = -w.x; Touch.aimZ = -w.z;
+      Touch.power = Math.min(1, dist / SLING_FULL_PX);
+    }
+    updatePowerMeter();
+    updateAimArrow();
+    updateSlingBand();
   }
 }
 function onCanvasPointerUp(e) {
@@ -2601,10 +3213,42 @@ function onCanvasPointerUp(e) {
   const held = performance.now() - Touch.startT;
   const dist = Math.hypot(e.clientX - Touch.startX, e.clientY - Touch.startY);
   Touch.pointerId = null;
-  if (Touch.secondPointer) { Touch.secondPointer = false; Touch.mode = 'none'; hideJoystick(); updatePowerMeter(); aimArrow.visible = false; return; }
+  if (Touch.secondPointer) { Touch.secondPointer = false; Touch.mode = 'none'; hideJoystick(); updatePowerMeter(); aimArrow.visible = false; slingBand.visible = false; return; }
   if (Match.state !== 'fighting') { Touch.mode = 'none'; hideJoystick(); return; }
   if (mode === 'charge') { endCharge(false); return; }
-  if (mode === 'move') { Touch.mode = 'none'; Touch.moveMag = 0; hideJoystick(); return; }
+  if (mode === 'sling') {
+    // Slingshot release: pull far enough and your cat launches the
+    // opposite way, with spin. A short pull is just a tap on yourself.
+    const p = playerCat();
+    Touch.mode = 'none';
+    updatePowerMeter(); aimArrow.visible = false; slingBand.visible = false;
+    if (p && Touch.power >= 0.15) doSlingshot(p, Touch.aimX, Touch.aimZ, Touch.power);
+    return;
+  }
+  if (mode === 'move') {
+    const p = playerCat();
+    Touch.mode = 'none'; Touch.moveMag = 0; hideJoystick(); aimArrow.visible = false;
+    if (!p) return;
+    const w = screenToWorldDir(e.clientX - Touch.startX, e.clientY - Touch.startY);
+    // Swipe shove: the swipe started ON an opponent cat.
+    if (Touch.startCat && Touch.startCat !== p && dist > SWIPE_PX) {
+      doSwipeShove(p, Touch.startCat, w.x, w.z);
+      return;
+    }
+    // Grab-and-toss: dragging while holding a grabbed opponent flings
+    // THEM in the drag direction, with spin.
+    if (p.grabbing && dist > 30) {
+      doGrabToss(p, Touch.aimX, Touch.aimZ, Math.min(1, dist / 140));
+      return;
+    }
+    // Flick to fling: a fast flick in open space launches your cat
+    // toward the nearest cat in that cone (or that way, if none).
+    if (!p.grabbing && !Touch.startCat && held < FLICK_MS && dist > FLICK_PX) {
+      doFlickFling(p, w.x, w.z);
+      return;
+    }
+    return;
+  }
   // Quick tap: pounce at the tapped opponent, if any.
   if (held < TAP_MS && dist < TAP_PX) {
     const p = playerCat();
@@ -2621,6 +3265,7 @@ function onCanvasPointerCancel(e) {
   Touch.mode = 'none';
   Touch.moveMag = 0;
   hideJoystick();
+  slingBand.visible = false;
   if (wasCharge) { updatePowerMeter(); aimArrow.visible = false; }
 }
 renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown);
@@ -2652,12 +3297,19 @@ function updateTouch(dt) {
   if (Touch.pointerId !== null && Touch.mode === 'none') {
     const held = performance.now() - Touch.startT;
     const dist = Math.hypot(Touch.lastX - Touch.startX, Touch.lastY - Touch.startY);
-    if (held > CHARGE_MS && dist <= JOY_PX) beginCharge();
+    // Hold-still charge — not when the press started on your own cat
+    // (that hold arms the slingshot instead).
+    if (held > CHARGE_MS && dist <= JOY_PX && Touch.startCat !== p) beginCharge();
   }
   if (Touch.mode === 'charge') {
     Touch.power = chargePower();
     updatePowerMeter();
     updateAimArrow();
+  }
+  if (Touch.mode === 'sling') {
+    updatePowerMeter();
+    updateAimArrow();
+    updateSlingBand();
   }
   updateBeatRing(dt);
 }
@@ -2692,7 +3344,7 @@ async function loadCatGLB(file) {
   }
 }
 
-// URL-based load path (stand-in roster + any future hosted cat): same
+// URL-based load path (permanent roster + any future hosted cat): same
 // createRagdollCat + attachGLB flow as the file loader.
 async function loadCatGLBFromURL(url, displayName) {
   if (cats.length >= MAX_CATS) { showSetupError('The ring is full — 4 cats max. Remove one first.'); return null; }
@@ -2858,7 +3510,7 @@ function registerCatClips(name, animations) {
   buildCatClipLibraries();
 }
 // The pooled "More" batch loads once at startup; its clips join the pool
-// for every cat (stand-ins and future user GLBs alike).
+// for every cat (the permanent three and future user GLBs alike).
 gltfLoader.loadAsync('assets/animations/morecatanimations.glb').then((gltf) => {
   registerCatClips('More', gltf.animations);
 }).catch(() => { /* no More batch — cats still animate from their own clips */ });
@@ -2877,24 +3529,138 @@ function playCatClip(cat, action, loop) {
   cat._curAction = action;
   return true;
 }
-function catMoveClip(cat) {
-  if (cat.name === 'Mabel') return 'walk';
+// Ragdoll mode: fade the mixer clip OUT (weight down, no new clip) so
+// the skinned mesh falls to its bind pose and the physics torso
+// quaternion does the tumbling — the whole body spins/flops instead of
+// a posed leap. True per-limb ragdoll visuals are impossible here: the
+// GLB visual follows only the torso quaternion while the mixer poses the
+// limbs, so limp bind pose + torso spin is the correct approximation.
+// Restored (fade back in) by the next playCatClip call after landing.
+function setRagdollMode(cat, on) {
+  if (!cat.mixer) return;
+  if (on) {
+    if (cat._curCatClip) { cat._curCatClip.fadeOut(0.25); cat._curCatClip = null; }
+    cat._curAction = 'ragdoll';
+    cat._ragdoll = true;
+  } else if (cat._ragdoll) {
+    cat._ragdoll = false;
+    cat._curAction = null; // updateCatClips picks the landing clip next frame
+  }
+}
+// Move clip by speed — slow walk, walk/trot, gallop — instead of one
+// move clip for all speeds. Falls back down the list if a clip is missing.
+function catMoveClip(cat, speed) {
+  const s = speed || 0;
+  const cands = s > 4 ? ['gallop', 'trot'] : s > 2 ? ['trot', 'gallop']
+    : (cat.name === 'Mabel' ? ['walk', 'slow walk'] : ['slow walk', 'walk']);
+  for (const c of cands) if (cat.clips && cat.clips[c]) return c;
   return 'slow walk';
 }
-// State -> clip, every frame. One-shots (attack on grab/throw) are fired
-// from the move functions, not here.
+// Animation director v2 — phase -> clip map (priority order):
+//   KO / out / down-stopped  -> 'laying' (KO/out) or get-up
+//                                ('from laying to sitting' one-shot -> idle)
+//   taunt                   -> taunt clip (rear up on hind legs)
+//   ragdoll flight / tumble -> RAGDOLL MODE (mixer faded out, torso spins)
+//   grabbed (limp)          -> RAGDOLL MODE (held limp)
+//   grabbing                -> 'stand on hind legs'
+//   blocking                -> 'defensive scared'
+//   pounce first beat       -> stretched 'running leap' (0.35 s)
+//   close encounter         -> alternating 'left/right paw attack' one-shots
+//   pounce missed           -> 'dodge' once
+//   approach                -> move clip by speed (slow walk / trot / gallop)
+//   idle                    -> 'idle' / 'stand'
+// One-shots (grab = left paw attack, throw = attack forward leap) still
+// fire from the move functions, not here.
 function updateCatClips() {
   const now = performance.now() / 1000;
   for (const cat of cats) {
     if (!cat.mixer || !cat.clips) continue;
-    if (cat.state === 'out' || cat.state === 'ko' || isDown(cat)) { playCatClip(cat, 'laying', true); continue; }
-    if (cat.grabbedBy) { playCatClip(cat, 'laying', true); continue; }
-    if (isBlocking(cat)) { playCatClip(cat, 'defensive scared', true); continue; }
-    if (cat.grabbing) { playCatClip(cat, 'stand on hind legs', true); continue; }
-    if (cat.entering || cat.waitingEntrance) { playCatClip(cat, catMoveClip(cat), true); continue; }
-    if (now - cat.pounceAt < 0.9) { playCatClip(cat, 'running leap', true); continue; }
+    const p = cat.bodies.torso.position;
     const v = cat.bodies.torso.velocity;
-    if (Math.hypot(v.x, v.z) > 1.5) { playCatClip(cat, catMoveClip(cat), true); continue; }
+    const av = cat.bodies.torso.angularVelocity;
+    const spd = Math.hypot(v.x, v.y, v.z);
+    const angSpd = Math.hypot(av.x, av.y, av.z);
+    const down = torsoUp(cat).y < 0.25;
+    const gy = groundYAt(p.x, p.z);
+    const airborne = p.y > gy + 0.51 * CAT_H + 0.12;
+    // 1. KO / out: stay down. Down-stopped: get up through
+    // 'from laying to sitting' (once per ~2.5 s) instead of snapping to 'laying'.
+    if (cat.state === 'out' || cat.state === 'ko') {
+      setRagdollMode(cat, false);
+      playCatClip(cat, 'laying', true); continue;
+    }
+    if (down && spd <= 1.5 && angSpd <= 3) {
+      setRagdollMode(cat, false);
+      if (cat._curAction === 'from laying to sitting') {
+        const act = cat._curCatClip;
+        if (!act || !act.isRunning()) playCatClip(cat, cat.clips['idle'] ? 'idle' : 'stand', true);
+        continue;
+      }
+      if (cat.clips['from laying to sitting'] && (!cat._getUpAt || now - cat._getUpAt > 2.5)) {
+        cat._getUpAt = now;
+        playCatClip(cat, 'from laying to sitting', false);
+      } else {
+        playCatClip(cat, 'laying', true);
+      }
+      continue;
+    }
+    // 2. Taunt (entrance ramp-top beat).
+    if (cat.taunting) {
+      setRagdollMode(cat, false);
+      playCatClip(cat, cat.tauntClip || tauntClipFor(cat), true); continue;
+    }
+    // 3. Ragdoll flight / tumble. A thrown cat is always limp in flight;
+    // a pouncer keeps the stretched leap for the first 0.35 s only.
+    const thrownRecently = cat.thrownAt >= 0 && now - cat.thrownAt < 2.5;
+    const pouncedRecently = cat.pounceAt >= 0 && now - cat.pounceAt < 1.0;
+    const inFlightRagdoll = airborne && (thrownRecently || (pouncedRecently && now - cat.pounceAt > 0.35)) && (spd > 1.5 || angSpd > 2);
+    const tumbling = down && (spd > 1.5 || angSpd > 3);
+    if (inFlightRagdoll || tumbling) { setRagdollMode(cat, true); continue; }
+    // 4. Grabbed: held limp.
+    if (cat.grabbedBy) { setRagdollMode(cat, true); continue; }
+    setRagdollMode(cat, false); // landed / stopped: restore clip control
+    // 5. Grabbing: rear up.
+    if (cat.grabbing) { playCatClip(cat, 'stand on hind legs', true); continue; }
+    // 6. Blocking.
+    if (isBlocking(cat)) { playCatClip(cat, 'defensive scared', true); continue; }
+    // Let a running attack/dodge one-shot finish before picking a new clip.
+    if (['left paw attack', 'right paw attack', 'attack forward leap', 'dodge'].includes(cat._curAction)
+      && cat._curCatClip && cat._curCatClip.isRunning()) continue;
+    // 7. Pouncer's first beat: stretched running leap.
+    if (pouncedRecently && now - cat.pounceAt <= 0.35 && airborne) {
+      playCatClip(cat, 'running leap', true); continue;
+    }
+    // 8. Entering / waiting: walk in.
+    if (cat.entering || cat.waitingEntrance) { playCatClip(cat, catMoveClip(cat), true); continue; }
+    // 9. Pounce missed: dodge once as the evade/recover.
+    if (cat.pounceAt >= 0 && now - cat.pounceAt > 0.9) {
+      cat.pounceAt = -1; // window expired with no hit (a hit sets -1 too)
+      if (cat.clips['dodge']) { playCatClip(cat, 'dodge', false); continue; }
+    }
+    // 10. Close encounter: alternating paw attacks on a ~0.7 s cooldown
+    // while an upright opponent is within ~0.9*S and closing.
+    if (Match.state === 'fighting' && cat.state === 'in') {
+      const opp = nearestOpponent(cat);
+      if (opp) {
+        const op = opp.bodies.torso.position;
+        const dx = op.x - p.x, dz = op.z - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.9 * S && d > 0.01) {
+          const ov = opp.bodies.torso.velocity;
+          const closing = (v.x * dx + v.z * dz) / d > 0.5 || (ov.x * -dx + ov.z * -dz) / d > 0.5;
+          if (closing && (!cat._attackAt || now - cat._attackAt > 0.7)) {
+            cat._attackAt = now;
+            cat._attackSide = cat._attackSide ? 0 : 1;
+            playCatClip(cat, cat._attackSide ? 'right paw attack' : 'left paw attack', false);
+            continue;
+          }
+        }
+      }
+    }
+    // 11. Approach: move clip by speed.
+    const hSpeed = Math.hypot(v.x, v.z);
+    if (hSpeed > 1.5) { playCatClip(cat, catMoveClip(cat, hSpeed), true); continue; }
+    // 12. Idle.
     playCatClip(cat, cat.clips['idle'] ? 'idle' : 'stand', true);
   }
 }
@@ -3060,13 +3826,13 @@ function spawnTestDummies(n) {
   const autoParams = new URLSearchParams(location.search);
   const dummyCount = parseInt(autoParams.get('testdummy') || '0', 10);
   if (dummyCount < 2) {
-    const STANDIN_CATS = [
+    const PERMANENT_CATS = [
       { url: 'assets/cats/Moxie.glb', name: 'Moxie' },
       { url: 'assets/cats/Mabel.glb', name: 'Mabel' },
       { url: 'assets/cats/Margo.glb', name: 'Margo' },
     ];
     (async () => {
-      for (const s of STANDIN_CATS) {
+      for (const s of PERMANENT_CATS) {
         if (cats.length >= MAX_CATS) break;
         await loadCatGLBFromURL(s.url, s.name);
       }
@@ -3109,6 +3875,7 @@ function animate() {
     for (const cat of cats) if (!cat.isPlayer || cat.aiOverride) updateAI(cat, dt);
     updateMatch(dt);
     updateHUD();
+    updatePyro(dt); // win bursts keep animating after entrances are over
   }
 
   // Intro sweep: ease from the wide start to the home view, then hand over.
@@ -3126,11 +3893,13 @@ function animate() {
   }
   updateRumble(dt);
   updateRopes(dt);
+  updateCrowdWave();
 
   // Scrolling apron text.
   apronTexture.offset.x -= dt * 0.06;
-  // Titantron shimmer.
-  titantronTexture.offset.x = Math.sin(elapsed * 0.4) * 0.02;
+  // Titantron: slow FWF scroll across the screen + shimmer.
+  titantronTexture.offset.x -= dt * 0.03;
+  titantronTexture.offset.y = Math.sin(elapsed * 0.4) * 0.02;
 
   // Moving spotlights sweep the ring.
   for (const m of movingSpots) {
@@ -3138,12 +3907,14 @@ function animate() {
     m.spot.target.position.set(Math.sin(t) * 2.4 * S, MAT_TOP, Math.cos(t * 0.8) * 2.4 * S);
   }
 
-  // Random crowd camera flashes.
+  // Random crowd camera flashes — far more of them during entrances and
+  // cheer bursts (big hits, pins, wins).
+  const cheeringNow = Entrance.active || performance.now() / 1000 < crowdCheerUntil;
   for (const f of crowdFlashes) {
     if (f.timer > 0) {
       f.timer--;
       if (f.timer === 0) f.light.intensity = 0;
-    } else if (Math.random() < (elapsed < 6 ? 0.02 : 0.004)) {
+    } else if (Math.random() < (cheeringNow ? 0.03 : elapsed < 6 ? 0.02 : 0.004)) {
       f.light.intensity = 26 * S * S;
       f.timer = 2 + Math.floor(Math.random() * 3);
     }
@@ -3173,7 +3944,7 @@ window.__fwfArena = {
   physicsReady: true,
   scene, camera, renderer, controls,
   groups: { ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, crowdGroup },
-  scale: { RING_MAT_M, CAT_RING_SCALE, RING, MAT_TOP, ROPE_Y, POST_TOP },
+  scale: { RING_MAT_M, CAT_RING_SCALE, RING, MAT_TOP, ROPE_Y, POST_TOP, BARRICADE_DIST, CAM_HOME: CAM_HOME.toArray(), MOVE_SPEED },
   physics: { world, cats, Match, CAT_H, RAG },
   counts: {
     ringChildren: ringGroup.children.length,
@@ -3188,6 +3959,14 @@ window.__fwfArena = {
   },
   // Test API — drives moves/rules headlessly (used by the ?testdummy probe).
   test: {
+    sfx: {
+      banks: () => Object.fromEntries(Object.entries(SFX_BANKS).map(([k, v]) => [k, v.slice()])),
+      play: (name) => { playSfx(name); return true; },
+      bank: (name, catName) => playBank(name, catName ? findCat(catName) : null),
+      bell: (kind) => { playBell(kind); return true; },
+      lastBankIdx: () => ({ ...bankLastIdx }),
+      vocalAt: (catName) => { const c = findCat(catName); return c ? (c._vocalAt || 0) : null; },
+    },
     spawnDummy: (n) => spawnTestDummies(n),
     removeAllCats: () => [...cats].forEach(removeCat),
     catNames: () => cats.map((c) => c.name),
@@ -3203,6 +3982,8 @@ window.__fwfArena = {
         grabbedBy: c.grabbedBy ? c.grabbedBy.name : null,
         blocking: isBlocking(c),
         downTimer: c.downTimer,
+        taunting: !!c.taunting, clip: c._curAction || null,
+        ragdoll: !!c._ragdoll, mixerWeight: c._curCatClip ? Math.round(c._curCatClip.weight * 100) / 100 : 0,
         hp: Math.round(c.hp * 10) / 10, outTimer: Math.round(c.outTimer * 10) / 10,
         pin: Match.pin.target ? { target: Match.pin.target.name, by: Match.pin.by.name, t: Match.pin.t } : null,
       };
@@ -3248,11 +4029,12 @@ window.__fwfArena = {
         updateMatch(dt);
         if (Match.state === 'fighting') updateCameraFollow(dt);
         updateHUD();
+        updatePyro(dt); // win bursts keep animating after entrances are over
         updateRumble(dt); updateRopes(dt);
       }
       return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null, entrance: Entrance.active ? { current: Entrance.current ? Entrance.current.name : null, t: Entrance.t } : null, hp: Match.fighters.map((c) => ({ name: c.name, hp: Math.round(c.hp) })), counts: Match.fighters.map((c) => Math.round(c.outTimer * 10) / 10) };
     },
-    entrance: () => ({ active: Entrance.active, current: Entrance.current ? Entrance.current.name : null, t: Entrance.t, queue: Entrance.queue.map((c) => c.name), fogPuffs: fogPuffs.length, pyroVisible: pyroPoints.visible, lasersVisible: entranceGroup.visible }),
+    entrance: () => ({ active: Entrance.active, current: Entrance.current ? Entrance.current.name : null, t: Entrance.t, dur: Entrance.dur, tauntDur: TAUNT_DUR, taunting: Entrance.current ? !!Entrance.current.taunting : false, tauntClip: Entrance.current ? (Entrance.current.tauntClip || null) : null, queue: Entrance.queue.map((c) => c.name), fogPuffs: fogPuffs.length, pyroVisible: pyroPoints.visible, lasersVisible: entranceGroup.visible, lasers: laserCones.length, sparklersVisible: sparkPoints.visible, sparklerCount: SPARK_N, pyroN: PYRO_N }),
     skipEntrances: () => skipEntrances(),
     startMatch: (type) => startMatch(type),
     endMatchToSetup,
@@ -3260,6 +4042,11 @@ window.__fwfArena = {
     release: (name) => releaseGrab(findCat(name)),
     throw: (name) => doThrow(findCat(name)),
     pounce: (name) => doPounce(findCat(name)),
+    flick: (name, dx, dz) => doFlickFling(findCat(name), dx, dz),
+    sling: (name, dx, dz, power) => doSlingshot(findCat(name), dx, dz, power),
+    toss: (name, dx, dz, power) => doGrabToss(findCat(name), dx, dz, power),
+    shove: (name, target, dx, dz) => doSwipeShove(findCat(name), findCat(target), dx, dz),
+    touchState: () => ({ mode: Touch.mode, startCat: Touch.startCat ? Touch.startCat.name : null, power: Math.round(Touch.power * 100) / 100, aim: [Touch.aimX, Touch.aimZ] }),
     setBlock: (name, on) => setBlock(findCat(name), on),
     aiControl: (name, on) => { const c = findCat(name); if (c) c.aiOverride = !!on; },
     setHp: (name, hp) => { const c = findCat(name); if (c) { c.hp = hp; updateHUD(); } },
@@ -3304,7 +4091,7 @@ window.__fwfArena = {
     catVisualHeight: (name) => { const c = findCat(name); if (!c || !c.visual) return null; const b = new THREE.Box3().setFromObject(c.visual); const s = new THREE.Vector3(); b.getSize(s); return { x: s.x, y: s.y, z: s.z }; },
     cameraPos: () => camera.position.toArray(),
     cameraShot: () => Entrance.shot,
-    nameCard: () => ({ visible: document.getElementById('nameCard').classList.contains('on'), name: document.getElementById('ncName').textContent, sub: document.getElementById('ncSub').textContent }),
+    nameCard: () => ({ visible: document.getElementById('nameCard').classList.contains('on'), name: document.getElementById('ncName').textContent }),
     beat: () => ({ interval: beatInterval(), phase: beatPhase(), onTime: beatOnTime() }),
     keys: () => ({ ...keys }),
     touch: () => ({ mode: Touch.mode, power: Touch.power, aim: { x: Touch.aimX, z: Touch.aimZ } }),
