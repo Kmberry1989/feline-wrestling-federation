@@ -20,3 +20,36 @@ the image and keeps the text header).
 
 Regenerate the placeholders with `/tmp/gen_fwf_assets.py` (kept on the
 build machine, not in the repo).
+
+## Belt parts — `assets/textures/belt/`
+
+Grayscale artwork for the Belt Studio layers — the game multiplies the
+chosen tint over each file exactly as it does the canvas art, so a
+replacement changes the artwork, never the colours or layout. Missing file
+→ the canvas drawing for that layer.
+
+| File | Layer |
+| --- | --- |
+| `strap-base.png` | Strap base (grey leather + grain); strap colour tints it |
+| `plate-classic.png` | Classic plate face; finish gradient tints it |
+| `plate-shield.png` | Shield plate face |
+| `plate-paw.png` | Paw plate face |
+| `plate-star.png` | Star plate face |
+| `gem.png` | Gem / paw-pad face; gem colour tints it |
+
+## Prop materials — `assets/textures/props/`
+
+One texture per destructible material. Missing file → the procedural
+material. Colours multiply over the file, so cups keep their colours.
+
+| File | Materials |
+| --- | --- |
+| `wood.png` | `wood`, `darkWood` (crate, table legs, trophy case) |
+| `cardboard.png` | `cardboard` (stacked boxes) |
+| `ceramic.png` | `terra` (plant pot) |
+| `glass.png` | `glass` (trophy case panels) |
+| `metal.png` | `steel` (chair frames) |
+| `plastic.png` | `cupRed`, `cupBlue`, `cupYellow`, `chairBlue` |
+
+See [`assets/ASSET_SLOTS.md`](../ASSET_SLOTS.md) for the complete map of
+everything replaceable in the game.

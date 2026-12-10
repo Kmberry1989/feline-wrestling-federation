@@ -2793,6 +2793,54 @@ const BELT_GEMS = [
 const BELT_DEFAULT = { strap: 'crimson', plate: 'classic', finish: 'bronze', gem: 'ruby' };
 const BELT_LOCK_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="2.4" fill="none"/></svg>';
 
+// --- Belt artwork file slots -------------------------------------------------
+// Each belt layer can be replaced by a PNG Kyle drops in at the same
+// path/name — no code change. The files are GRAYSCALE artwork; the game
+// multiplies the chosen tint over them exactly as it does the canvas art,
+// so a replacement changes the artwork, never the colours or layout.
+// A missing file (or a load failure) just keeps the canvas drawing —
+// the belt never breaks on a 404. See assets/ASSET_SLOTS.md.
+const BELT_TEX_FILES = {
+  strap: 'assets/textures/belt/strap-base.png',
+  plates: {
+    classic: 'assets/textures/belt/plate-classic.png',
+    shield: 'assets/textures/belt/plate-shield.png',
+    paw: 'assets/textures/belt/plate-paw.png',
+    star: 'assets/textures/belt/plate-star.png',
+  },
+  gem: 'assets/textures/belt/gem.png',
+};
+const BELT_TEX = { strap: null, plates: {}, gem: null };
+function beltLoadImages() {
+  const load = (src, done) => {
+    const img = new Image();
+    img.onload = () => done(img);
+    img.onerror = () => {}; // missing file: canvas fallback, silently
+    img.src = src;
+  };
+  load(BELT_TEX_FILES.strap, (img) => { BELT_TEX.strap = img; beltRedrawAll(); });
+  for (const [style, src] of Object.entries(BELT_TEX_FILES.plates)) {
+    load(src, (img) => { BELT_TEX.plates[style] = img; beltRedrawAll(); });
+  }
+  load(BELT_TEX_FILES.gem, (img) => { BELT_TEX.gem = img; beltRedrawAll(); });
+}
+function beltRedrawAll() {
+  // Every belt canvas is tagged with its config by drawBeltToCanvas, so a
+  // late-arriving file redraws all of them from what was last drawn.
+  document.querySelectorAll('canvas[data-belt-cfg]').forEach((cv) => {
+    let cfg = null;
+    try { cfg = JSON.parse(cv.dataset.beltCfg); } catch (e) {}
+    if (cfg) drawBeltToCanvas(cv, cfg, cv.dataset.beltCat || '');
+  });
+  if (BeltStudio.editing) {
+    const pv = document.getElementById('beltPreview');
+    if (pv) BeltStudio._layout = drawBeltToCanvas(pv, beltConfigFor(BeltStudio.editing), BeltStudio.editing.name);
+  }
+  // 3D stand: redraw from its owner (or the player if none is set).
+  try { updateBeltStand(beltStandOwner || null); } catch (e) {}
+}
+beltLoadImages();
+
 // --- Earned progress (player wins only) ---
 function beltStats() {
   try {
@@ -2942,17 +2990,45 @@ function beltPlatePath(ctx, style, x, y, w, h) {
   }
 }
 function beltDrawGem(ctx, x, y, r, color) {
-  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
-  g.addColorStop(0, '#ffffff');
-  g.addColorStop(0.25, color);
-  g.addColorStop(1, beltShade(color, 0.45));
+  if (BELT_TEX.gem) {
+    // File slot (assets/textures/belt/gem.png): grayscale gem artwork —
+    // the gem colour multiplies over it, and the specular highlight is
+    // re-added in code so the gem keeps its sparkle.
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+    ctx.drawImage(BELT_TEX.gem, x - r, y - r, r * 2, r * 2);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = color; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.globalCompositeOperation = 'source-over';
+    const hg = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.05, x - r * 0.35, y - r * 0.35, r * 0.5);
+    hg.addColorStop(0, 'rgba(255,255,255,0.85)'); hg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = hg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.restore();
+  } else {
+    const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.25, color);
+    g.addColorStop(1, beltShade(color, 0.45));
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = g; ctx.fill();
+  }
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = g; ctx.fill();
   ctx.lineWidth = Math.max(1, r * 0.12); ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.stroke();
 }
 function beltDrawPaw(ctx, cx, cy, s, padColor) {
-  ctx.fillStyle = padColor;
-  ctx.beginPath(); ctx.ellipse(cx, cy + s * 0.12, s * 0.26, s * 0.18, 0, 0, Math.PI * 2); ctx.fill();
+  if (BELT_TEX.gem) {
+    // File slot: the gem artwork fills the pad, tinted the gem colour.
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(cx, cy + s * 0.12, s * 0.26, s * 0.18, 0, 0, Math.PI * 2); ctx.clip();
+    ctx.drawImage(BELT_TEX.gem, cx - s * 0.26, cy + s * 0.12 - s * 0.18, s * 0.52, s * 0.36);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = padColor; ctx.fillRect(cx - s * 0.26, cy + s * 0.12 - s * 0.18, s * 0.52, s * 0.36);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  } else {
+    ctx.fillStyle = padColor;
+    ctx.beginPath(); ctx.ellipse(cx, cy + s * 0.12, s * 0.26, s * 0.18, 0, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   for (const [dx, dy] of [[-0.26, -0.14], [-0.09, -0.24], [0.09, -0.24], [0.26, -0.14]]) {
     ctx.beginPath(); ctx.ellipse(cx + dx * s, cy + dy * s, s * 0.09, s * 0.12, 0, 0, Math.PI * 2); ctx.fill();
@@ -2961,10 +3037,27 @@ function beltDrawPaw(ctx, cx, cy, s, padColor) {
 function beltDrawPlate(ctx, style, finish, gemColor, x, y, w, h) {
   const g = ctx.createLinearGradient(x, y, x, y + h);
   g.addColorStop(0, finish.grad[0]); g.addColorStop(0.5, finish.grad[1]); g.addColorStop(1, finish.grad[2]);
+  const img = BELT_TEX.plates[style] || null;
+  if (img) {
+    // File slot (assets/textures/belt/plate-<style>.png): grayscale plate
+    // artwork inside the plate path; the finish gradient multiplies over
+    // it, so the metal stays the chosen finish.
+    ctx.save();
+    beltPlatePath(ctx, style, x, y, w, h); ctx.clip();
+    ctx.drawImage(img, x, y, w, h);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  } else {
+    beltPlatePath(ctx, style, x, y, w, h);
+    ctx.fillStyle = g; ctx.fill();
+  }
   beltPlatePath(ctx, style, x, y, w, h);
-  ctx.fillStyle = g; ctx.fill();
   ctx.lineWidth = Math.max(2, h * 0.05); ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.stroke();
-  // Inner ring, same shape, inset.
+  // Inner ring, same shape, inset — always drawn in code (never baked
+  // into the file art, where the multiply would darken it), so it lands
+  // in exactly the same place with or without a file.
   beltPlatePath(ctx, style, x + w * 0.08, y + h * 0.08, w * 0.84, h * 0.84);
   ctx.lineWidth = Math.max(1, h * 0.03); ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.stroke();
   const cx = x + w / 2, cy = y + h / 2;
@@ -2992,13 +3085,20 @@ function drawBelt(ctx, cfg, name, W, H, opts = {}) {
   const sx = W * 0.03, sy = H * 0.28, sw = W * 0.94, sh = H * 0.44, sr = sh / 2;
   ctx.save();
   beltRRect(ctx, sx, sy, sw, sh, sr); ctx.clip();
-  ctx.fillStyle = '#c9c9c9'; ctx.fillRect(sx, sy, sw, sh);
-  // Leather grain (deterministic, so 2D and 3D renders match exactly).
-  let seed = 1234567;
-  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
-  ctx.fillStyle = 'rgba(0,0,0,0.07)';
-  for (let i = 0; i < 48; i++) {
-    ctx.beginPath(); ctx.arc(sx + rnd() * sw, sy + rnd() * sh, Math.max(1, H * 0.008), 0, Math.PI * 2); ctx.fill();
+  if (BELT_TEX.strap) {
+    // File slot (assets/textures/belt/strap-base.png): grayscale strap
+    // artwork — the tint multiply below is identical, so a replacement
+    // changes the leather, never the colour.
+    ctx.drawImage(BELT_TEX.strap, sx, sy, sw, sh);
+  } else {
+    ctx.fillStyle = '#c9c9c9'; ctx.fillRect(sx, sy, sw, sh);
+    // Leather grain (deterministic, so 2D and 3D renders match exactly).
+    let seed = 1234567;
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    ctx.fillStyle = 'rgba(0,0,0,0.07)';
+    for (let i = 0; i < 48; i++) {
+      ctx.beginPath(); ctx.arc(sx + rnd() * sw, sy + rnd() * sh, Math.max(1, H * 0.008), 0, Math.PI * 2); ctx.fill();
+    }
   }
   ctx.globalCompositeOperation = 'multiply';
   ctx.fillStyle = strap.color;
@@ -3051,6 +3151,10 @@ function drawBelt(ctx, cfg, name, W, H, opts = {}) {
 }
 function drawBeltToCanvas(canvas, cfg, name, opts) {
   if (!canvas) return null;
+  // Tag the canvas so a late-arriving belt file can redraw it from the
+  // exact config that was last drawn (see beltRedrawAll).
+  if (name) canvas.dataset.beltCat = name;
+  if (cfg) { try { canvas.dataset.beltCfg = JSON.stringify(cfg); } catch (e) {} }
   const ctx = canvas.getContext('2d');
   return drawBelt(ctx, cfg, name, canvas.width, canvas.height, opts || {});
 }
@@ -4272,6 +4376,41 @@ upgradeTexture('assets/textures/fwf-banner.png', (tex) => {
 });
 upgradeTexture('assets/textures/fwf-crowd-banner.png', (tex) => {
   M.crowdBanner.map = tex; M.crowdBanner.needsUpdate = true;
+});
+
+// Prop material slots: the same pattern for the destructibles — a PNG Kyle
+// drops in replaces the procedural material; a missing file keeps the
+// canvas/colour version. Colours multiply over the file, so cups keep
+// their red/blue/yellow and dark wood stays dark. See assets/ASSET_SLOTS.md.
+const PROP_TEX_LOADED = {};
+upgradeTexture('assets/textures/props/wood.png', (tex) => {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  PROP_MATS.wood.map = tex; PROP_MATS.wood.needsUpdate = true;
+  PROP_MATS.darkWood.map = tex; PROP_MATS.darkWood.needsUpdate = true;
+  PROP_TEX_LOADED.wood = true;
+});
+upgradeTexture('assets/textures/props/cardboard.png', (tex) => {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  PROP_MATS.cardboard.map = tex; PROP_MATS.cardboard.needsUpdate = true;
+  PROP_TEX_LOADED.cardboard = true;
+});
+upgradeTexture('assets/textures/props/ceramic.png', (tex) => {
+  PROP_MATS.terra.map = tex; PROP_MATS.terra.needsUpdate = true;
+  PROP_TEX_LOADED.ceramic = true;
+});
+upgradeTexture('assets/textures/props/glass.png', (tex) => {
+  PROP_MATS.glass.map = tex; PROP_MATS.glass.needsUpdate = true;
+  PROP_TEX_LOADED.glass = true;
+});
+upgradeTexture('assets/textures/props/metal.png', (tex) => {
+  PROP_MATS.steel.map = tex; PROP_MATS.steel.needsUpdate = true;
+  PROP_TEX_LOADED.metal = true;
+});
+upgradeTexture('assets/textures/props/plastic.png', (tex) => {
+  for (const m of [PROP_MATS.cupRed, PROP_MATS.cupBlue, PROP_MATS.cupYellow, PROP_MATS.chairBlue]) {
+    m.map = tex; m.needsUpdate = true;
+  }
+  PROP_TEX_LOADED.plastic = true;
 });
 
 function aimCone(cone, origin, target) {
@@ -6581,6 +6720,8 @@ window.__fwfArena = {
     // Belt Studio (Dec 10): layered buildable belts.
     belt: () => ({ stats: beltStats(), unlocks: beltUnlockList(), studioOpen: !document.getElementById('beltPanel').hidden, editing: BeltStudio.editing ? BeltStudio.editing.name : null, layout: BeltStudio._layout || null, standOwner: beltStandOwner ? beltStandOwner.name : null, standCanvas: { w: beltStandCanvas.width, h: beltStandCanvas.height } }),
     beltConfig: (name) => beltConfigFor(name),
+    beltTex: () => ({ strap: !!BELT_TEX.strap, plates: Object.fromEntries(Object.entries(BELT_TEX.plates).map(([k, v]) => [k, !!v])), gem: !!BELT_TEX.gem }),
+    propTex: () => ({ ...PROP_TEX_LOADED }),
     beltSet: (name, patch) => beltSetConfig(findCat(name) || name, patch),
     beltJSON: (name) => beltToJSON(name),
     beltFromJSON: (json) => beltFromJSON(json),

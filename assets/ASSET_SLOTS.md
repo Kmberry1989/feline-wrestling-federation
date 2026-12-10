@@ -1,0 +1,179 @@
+# FWF — every replaceable asset (the complete map)
+
+Kyle's rule for this game: **drop your file at the same path and name, and it
+takes over — no code change.** Every row below is a slot that already works
+that way. If a file is missing, the game falls back to what it already does
+(canvas art, procedural sound, or a synth), and never breaks.
+
+Binary files (`.glb`, `.png`, `.mp3`) travel to GitHub by **browser upload**,
+not the text snapshot push — same as the earlier placeholder batches.
+
+---
+
+## 1. Cats — `assets/cats/`
+
+| Path | What it replaces | If missing |
+| --- | --- | --- |
+| `Moxie.glb` | Moxie (permanent roster) | The cat does not load; the game runs with the rest |
+| `Mabel.glb` | Mabel (permanent roster) | Same |
+| `Margo.glb` | Margo (permanent roster) | Same |
+| 4th slot — any `.glb` | A new cat, an addition — never a replacement | Slot stays empty on the select screen |
+
+- **In-game, no code:** file picker or drag-and-drop a `.glb` onto the page.
+  First cat loaded is the player; a mid-match load waits at ringside and
+  joins the next match. Max 4 cats.
+- **Auto-load like the permanent three:** drop the `.glb` in this folder and
+  add one line to the `PERMANENT_CATS` list in `fwf-arena.html` (that one line
+  is the only code touch; it gets a neutral entrance until an entry is added
+  to `ENTRANCE_CONFIGS`).
+- **Requirements:** rigged `.glb`, Mixamo-style rig preferred (the game
+  retargets the pooled clips onto it). DRACO-compressed files work — the
+  loader already wires the DRACO decoder.
+- **Do not** put a fake/placeholder cat GLB here — a real cat GLB is either
+  Kyle's file or nothing. The cats are his real cats; only their GLBs ever
+  depict them.
+
+## 2. Animations — `assets/animations/`
+
+| Path | What it replaces | If missing |
+| --- | --- | --- |
+| `morecatanimations.glb` | The pooled animation batch — its clips join the pool for **every** cat | Cats use only their own GLB clips |
+
+- **Adding clips:** drop a new `.glb` (or FBX converted to GLB) here, add its
+  UUID → label entries to `CAT_LABELS` in `fwf-arena.html`, and the pool picks
+  them up. The clip *file* is a slot; wiring a new clip name is one
+  `CAT_LABELS` line.
+- **Wishlist (no real clip yet — the game approximates these):** roll /
+  tumble (currently ragdoll mode), bite (and shake), body slam, pin hold,
+  kick-out, victory sit, stalk crouch + butt wiggle. Animate in place in
+  `fwf-cats-animations.blend` and send the clips back.
+
+## 3. Sound — `assets/sfx/` (all placeholders today)
+
+Every `.mp3` here is a procedurally generated placeholder. Replace with a
+real recording at the **same path and name** — no code change. Missing file
+→ WebAudio synth version of the same sound. Prefer mono.
+
+### Cat vocal banks (random variant per action, no immediate repeat)
+
+| Bank | Files |
+| --- | --- |
+| Bell | `bell/bell-start.mp3`, `bell/bell-end.mp3` |
+| Meow | `cats/meow-1.mp3`, `cats/meow-2.mp3`, `cats/meow-3.mp3` |
+| Hiss | `cats/hiss-1.mp3`, `cats/hiss-2.mp3`, `cats/hiss-3.mp3` |
+| Yowl | `cats/yowl-1.mp3`, `cats/yowl-2.mp3` |
+| Growl | `cats/growl-1.mp3`, `cats/growl-2.mp3` |
+
+To add a 4th variant: drop the file in and add one line to `SFX_BANKS` in
+`fwf-arena.html` — nothing else changes.
+
+### One-shot effects
+
+| File | Used for |
+| --- | --- |
+| `impact.mp3` | Pounce / throw impact thud |
+| `whoosh.mp3` | Pounce / throw whoosh |
+| `slam.mp3` | Hard slam (big throw impacts) |
+| `bell.mp3` | Ring bell (legacy single file) |
+| `crowd-cheer.mp3` | Crowd cheer swell (taunts, pins, wins) |
+| `pyro.mp3` | Pyro boom |
+| `count-beep.mp3` | Referee beep on each pin-count tick |
+| `fanfare.mp3` | Victory fanfare on the win |
+
+### Break sounds (destructibles) — **no files yet, synth only**
+
+| File | Used for |
+| --- | --- |
+| `break-cardboard.mp3` | Cardboard boxes breaking |
+| `break-wood.mp3` | Wooden crate / table breaking |
+| `break-ceramic.mp3` | Potted plant pot shattering |
+| `break-glass.mp3` | Trophy case glass shattering |
+| `break-metal.mp3` | Folding chair breaking |
+| `break-cups.mp3` | Cup pyramid scattering |
+
+These slots exist in code (`SFX_DEFS`) with synth fallbacks, but no `.mp3`
+has been recorded yet. Drop a recording at the path and it takes over.
+
+### Entrance themes — `assets/sfx/themes/`
+
+| File | Used for |
+| --- | --- |
+| `moxie.mp3` | Moxie's entrance theme (loops) |
+| `mabel.mp3` | Mabel's entrance theme (loops) |
+| `margo.mp3` | Margo's entrance theme (loops) |
+
+Loaded by cat name (`themes/<lowercase-name>.mp3`), so a new cat's theme
+needs no code change — just drop `themes/<name>.mp3` in. Keep replacements
+loop-clean (exact bars) or the loop seam will click.
+
+## 4. Textures — `assets/textures/`
+
+### Arena / menu art (generated placeholders — replace at same path/name)
+
+| File | Wired to | Size |
+| --- | --- | --- |
+| `fwf-spark.png` | Pyro + sparkler particle sprite | 128×128 |
+| `fwf-floor-paws.png` | Arena floor texture | 1024×1024 |
+| `fwf-banner.png` | Gold FWF banner on the commentator-table cloth | 1024×320 |
+| `fwf-logo.png` | Gold FWF + paw wordmark — select header + winner panel (`<img>`, hidden if missing) | 1024×1024 |
+| `fwf-poster.png` | Empty arena poster art — select screen background | 1280×853 |
+| `fwf-belt.png` | Championship belt (gold plates, red strap, paw buckle) — King of the Ring champion marker | 1200×400 |
+| `fwf-crowd-banner.png` | Red/gold FWF banner on the front barricade | 1600×534 |
+
+If a file is missing the game keeps the canvas version (or, for the logo,
+hides the image and keeps the text header).
+
+### Belt parts — `assets/textures/belt/` (NEW, Dec 10, 2026)
+
+The belt is built in layers in `drawBelt()`. Each layer's artwork is now a
+file slot. **All belt files are GRAYSCALE artwork** — the game multiplies
+the chosen tint over them exactly as it does the canvas art, so a
+replacement changes the artwork, never the colours, layout, or symmetry.
+Missing file → the canvas drawing for that layer (the belt never breaks).
+
+| File | Layer it replaces | Notes |
+| --- | --- | --- |
+| `strap-base.png` | Strap base: grey leather + grain | 1024×320. The strap colour tint multiplies over it. Stitching/edge stay in code. |
+| `plate-classic.png` | Classic plate face | 512×512, transparent outside the shape. Finish gradient (bronze/silver/gold) multiplies over it. |
+| `plate-shield.png` | Shield plate face | Same. |
+| `plate-paw.png` | Paw plate face | Same. The paw pad itself is the gem layer (see below). |
+| `plate-star.png` | Star plate face | Same. |
+| `gem.png` | Gem / paw-pad face | 256×256, transparent outside the circle. Gem colour multiplies over it; the specular highlight is re-added in code so the gem keeps its sparkle. |
+
+The placeholders are exports of what the canvas code already draws, so the
+belt looks the same with them in place as without them. Any size works —
+the game draws each file scaled into its layer — but keep them grayscale
+(or near-white) or the tints will shift: a coloured file tints the belt
+with its own colour on top of the chosen one.
+
+### Prop materials — `assets/textures/props/` (NEW, Dec 10, 2026)
+
+One texture per destructible material, wired into the 7 arena props.
+Missing file → the procedural material already in the game.
+
+| File | Materials it replaces | Props using them |
+| --- | --- | --- |
+| `wood.png` | `wood`, `darkWood` | Crate, table legs, trophy-case base/lid |
+| `cardboard.png` | `cardboard` | Stacked boxes |
+| `ceramic.png` | `terra` | Potted plant pot |
+| `glass.png` | `glass` | Trophy case panels (opacity 0.35 stays) |
+| `metal.png` | `steel` | Chair frames |
+| `plastic.png` | `cupRed`, `cupBlue`, `cupYellow`, `chairBlue` | Cup pyramid, chair seat/back |
+
+Colours multiply over the file, so cups keep their red/blue/yellow and dark
+wood stays dark. These are full textures (not grayscale) — match the current
+procedural colours (see the placeholders) and the props look the same.
+
+## 5. What is NOT a file slot
+
+- **Arena geometry** — ring, ropes, apron, stage, ramp, barricades, crowd,
+  lighting, sky: procedural code in `fwf-arena.html`. Environment GLBs
+  (kitchen, garden) are a future build, not a slot yet.
+- **Belt structure** — plate positions, symmetry, unlock rules, the layer
+  order: code. Only the artwork layers above are slots.
+- **Match rules, physics constants, unlock thresholds** — code.
+- **`CAT_LABELS` clip mapping** — one line per new clip (see §2).
+- **Multiplayer relay URL** — code default (`FWF_RELAY_URL`); the relay
+  itself lives in `workers/fwf-multiplayer/`.
+- **Cat rigs** — a replacement GLB must be a rigged cat (Mixamo-style) for
+  the pooled clips to retarget onto it.

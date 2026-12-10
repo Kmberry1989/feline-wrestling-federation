@@ -59,5 +59,10 @@ Notes:
 
 - Entrance themes loop while the cat walks in. Keep replacements loop-clean
   (exact bars) or the loop seam will click.
+- Break sounds (`break-cardboard`, `break-wood`, `break-ceramic`,
+  `break-glass`, `break-metal`, `break-cups`) have slots in `SFX_DEFS` but
+  **no `.mp3` files yet** — they are synth-only until a recording is dropped
+  at `assets/sfx/break-<material>.mp3`.
 - Regenerate the placeholders with `/tmp/gen_fwf_assets.py` and
   `/tmp/gen_fwf_sfx2.py` (kept on the build machine, not in the repo).
+- Full map of everything replaceable: [`assets/ASSET_SLOTS.md`](../ASSET_SLOTS.md).
