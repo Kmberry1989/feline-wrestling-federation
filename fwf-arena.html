@@ -1376,6 +1376,107 @@ function nearestOpponent(cat) {
   }
   return best;
 }
+
+// --- Facing: keep fighting cats turned toward each other -----------------
+// The ragdoll torso's yaw is free — balance only rights the up vector —
+// so cats used to walk, pounce and scratch sideways or backwards. This
+// steers the torso's yaw toward the engagement target with a smooth turn
+// rate: fast enough to track a circling opponent, slow enough to read as
+// a real cat turning, never a snap. Model forward is +Z (verified headless:
+// the Head bone sits at local +Z 0.77).
+const FACE_TURN_RATE = 5.0;       // rad/s of yaw correction per radian of error
+const FACE_MAX_RATE = 5.0;        // rad/s — a real cat spins fast; still reads as a turn, never a snap
+const FACE_BOOST_RATE = 9.0;      // rad/s right after a move fires (whip around, no snap)
+const FACE_BOOST_WINDOW = 0.3;    // s of boosted turn after a move
+const FACE_LAUNCH_WINDOW = 0.4;   // s the launch-direction override holds
+const FACE_DAMPING = 0.5;         // derivative damping: brake the spin as the error closes, so the turn settles instead of ringing
+
+function wrapAngle(a) {
+  while (a > Math.PI) a -= 2 * Math.PI;
+  while (a < -Math.PI) a += 2 * Math.PI;
+  return a;
+}
+function torsoForwardYaw(cat) {
+  const q = cat.bodies.torso.quaternion;
+  // forward = q * (0,0,1); yaw = atan2(f.x, f.z)
+  const fx = 2 * (q.x * q.z + q.w * q.y);
+  const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+  return Math.atan2(fx, fz);
+}
+// Boost the turn rate briefly when a move fires, so the cat whips toward
+// its target instead of starting the move sideways.
+function faceBoost(cat) { cat._faceBoostUntil = performance.now() / 1000 + FACE_BOOST_WINDOW; }
+
+// Should this cat be yaw-steered toward its opponent right now?
+// Blend OUT (never fight the physics) while flying / tumbling / ragdoll,
+// pinned, down, grabbed, or during entrances and taunts. A downed cat stays
+// down and is not rotated. Gating is by STATE, not timers — a cat that
+// landed on its feet re-faces at once; only an actually flying or tumbling
+// cat is left alone. Thresholds mirror the animation director's ragdoll
+// flight / tumble detection.
+function faceSteerable(cat) {
+  if (!cat || cat.state !== 'in') return false;
+  if (Match.state !== 'fighting') return false;
+  if (cat.entering || cat.waitingEntrance || cat.taunting) return false;
+  if (cat.grabbedBy) return false;            // held limp
+  if (Match.pin.target === cat) return false; // pinned down — stays put
+  if (isDown(cat)) return false;              // downed cat stays down
+  const now = performance.now() / 1000;
+  const b = cat.bodies.torso;
+  const up = torsoUp(cat);
+  const spd = Math.hypot(b.velocity.x, b.velocity.y, b.velocity.z);
+  const angSpd = Math.hypot(b.angularVelocity.x, b.angularVelocity.y, b.angularVelocity.z);
+  const thrownRecently = cat.thrownAt >= 0 && now - cat.thrownAt < 2.5;
+  const pouncedRecently = cat.pounceAt >= 0 && now - cat.pounceAt < 1.0;
+  // Pounce launch beat: deliberate stretched leap — steer along the flight
+  // path (the launch override in doPounce sets the direction).
+  if (pouncedRecently && now - cat.pounceAt <= 0.35) return true;
+  // Ragdoll flight: airborne + recently thrown/pounced + moving fast.
+  const gy = groundYAt(b.position.x, b.position.z);
+  const airborne = b.position.y > gy + 0.51 * CAT_H + 0.12;
+  if (airborne && (thrownRecently || pouncedRecently) && (spd > 1.5 || angSpd > 2)) return false;
+  // Tipping over fast: hands off.
+  if (up.y < 0.5 && (spd > 1.5 * S || angSpd > 2)) return false;
+  // On its back/side: hands off.
+  if (up.y < 0.25) return false;
+  return true;
+}
+
+function updateFacing(cat) {
+  if (!faceSteerable(cat)) return;
+  const p = cat.bodies.torso.position;
+  const now = performance.now() / 1000;
+  let desired;
+  let d = Infinity; // engagement distance — drives the close-range turn ramp
+  if (cat._faceYawOverride !== undefined && now < (cat._faceYawOverrideUntil || 0)) {
+    // Launching: face along the flight path, not at the nearest opponent.
+    desired = cat._faceYawOverride;
+  } else {
+    // Engagement target: the cat being held, else the nearest opponent.
+    const target = cat.grabbing || nearestOpponent(cat);
+    if (!target) return;
+    const tp = target.bodies.torso.position;
+    d = Math.hypot(tp.x - p.x, tp.z - p.z);
+    desired = Math.atan2(tp.x - p.x, tp.z - p.z);
+  }
+  const err = wrapAngle(desired - torsoForwardYaw(cat));
+  if (Math.abs(err) < 0.02) return;
+  const b = cat.bodies.torso;
+  // Close in, the bearing slews fast (a sidestep at 0.5 m swings the
+  // bearing ~90 deg) — turn harder in the clinch so the cats stay
+  // face-to-face while scuffling. Still a continuous turn, capped at the
+  // same rate as the move-moment whip, never a snap.
+  const closeK = d < 0.8 * S ? 1 : d > 2.0 * S ? 0 : 1 - (d - 0.8 * S) / (1.2 * S);
+  const kRate = FACE_TURN_RATE + closeK * (FACE_BOOST_RATE - FACE_TURN_RATE);
+  const kMax = FACE_MAX_RATE + closeK * (FACE_BOOST_RATE - FACE_MAX_RATE);
+  const maxRate = now < (cat._faceBoostUntil || 0) ? FACE_BOOST_RATE : kMax;
+  // PD turn: proportional drive plus derivative damping off the body's own
+  // spin, so the turn settles on target instead of ringing past it.
+  const rate = Math.max(-maxRate, Math.min(maxRate, err * kRate - b.angularVelocity.y * FACE_DAMPING));
+  b.wakeUp();
+  b.angularVelocity.y = rate;
+}
+
 function findCat(name) { return cats.find((c) => c.name === name) || null; }
 
 // Surface height under a point: ring mat inside the ring, stage/ramp on
@@ -1486,6 +1587,7 @@ function tryGrab(cat) {
   cat.grabbing = best;
   best.grabbedBy = cat;
   cat.grabCooldownUntil = now + 0.5;
+  faceBoost(cat);
   playCatClip(cat, 'left paw attack', false);
   playBank('hiss', best); // the grabbed cat hisses
   if (cat.isPlayer) trainingTick('grab');
@@ -1520,6 +1622,7 @@ function doThrow(cat, dirOverride = null, powerMul = 1) {
   target.thrownAt = performance.now() / 1000;
   playCatClip(cat, 'attack forward leap', false);
   playBank('yowl', target); // the thrown cat yowls
+  faceBoost(cat);
   if (cat.isPlayer) trainingTick('throw');
   return true;
 }
@@ -1569,6 +1672,9 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1) {
     part.velocity.copy(vel);
   }
   if (Match.pin.target === cat) kickOut(cat); // pounce while pinned = kick-out
+  faceBoost(cat);
+  cat._faceYawOverride = Math.atan2(dirX, dirZ);
+  cat._faceYawOverrideUntil = now + FACE_LAUNCH_WINDOW;
   playSfx('whoosh');
   playBank('meow', cat); // pounce launch: whoosh + a meow
   if (cat.isPlayer) trainingTick('pounce');
@@ -1631,6 +1737,7 @@ function doGrabToss(cat, dirX, dirZ, power) {
   playCatClip(cat, 'attack forward leap', false);
   playSfx('whoosh');
   playBank('yowl', target); // the tossed cat yowls
+  faceBoost(cat);
   if (cat.isPlayer) trainingTick('throw');
   return true;
 }
@@ -1644,6 +1751,7 @@ function doSwipeShove(cat, target, dirX, dirZ) {
   b.applyImpulse(new CANNON.Vec3(dirX * 3.6 * S, 1.4 * S, dirZ * 3.6 * S));
   target.lastHitBy = cat;
   if (cat.isPlayer) trainingTick('swipe');
+  faceBoost(cat);
   playSfx('whoosh');
   return true;
 }
@@ -4084,6 +4192,7 @@ function updateCatClips() {
           if (closing && (!cat._attackAt || now - cat._attackAt > 0.7)) {
             cat._attackAt = now;
             cat._attackSide = cat._attackSide ? 0 : 1;
+            faceBoost(cat);
             playCatClip(cat, cat._attackSide ? 'right paw attack' : 'left paw attack', false);
             if (cat.isPlayer) trainingTick('scratch');
             continue;
@@ -4415,7 +4524,7 @@ function animate() {
     for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
     updateHUD();
   } else {
-    for (const cat of cats) { applyBalance(cat); applyStand(cat); }
+    for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat); }
     world.step(1 / 60, dt, 3);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
@@ -4569,7 +4678,7 @@ window.__fwfArena = {
           updateRumble(dt); updateRopes(dt);
           continue;
         }
-        for (const cat of cats) { applyBalance(cat); applyStand(cat); }
+        for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat); }
         world.step(1 / 60, dt, 3);
         for (const cat of cats) syncCatVisual(cat);
         updateCatClips();
@@ -4612,6 +4721,20 @@ window.__fwfArena = {
       laserSpotIntensity: Math.round(Math.max(...laserSpots.map((s) => s.intensity))),
       moving: movingSpots.map((m) => m.spot.target.position.toArray().map((n) => Math.round(n * 100) / 100)),
     }),
+    // Facing alignment (Dec 9): per-cat angle between visual forward and
+    // the direction to the engagement target — headless facing probe.
+    facing: () => {
+      const res = [];
+      for (const cat of cats) {
+        if (cat.state !== 'in') continue;
+        const target = cat.grabbing || nearestOpponent(cat);
+        if (!target) continue;
+        const p = cat.bodies.torso.position, tp = target.bodies.torso.position;
+        const err = Math.abs(wrapAngle(Math.atan2(tp.x - p.x, tp.z - p.z) - torsoForwardYaw(cat))) * 180 / Math.PI;
+        res.push({ name: cat.name, opp: target.name, d: Math.round(Math.hypot(tp.x - p.x, tp.z - p.z) * 100) / 100, ang: Math.round(err * 10) / 10, steerable: faceSteerable(cat) });
+      }
+      return res;
+    },
     skipEntrances: () => skipEntrances(),
     startMatch: (type) => startMatch(type),
     endMatchToSetup,
