@@ -230,6 +230,40 @@
     .type-row { flex-wrap: wrap; }
     .type-btn { flex: 1 1 40%; }
   }
+  /* Belt Studio — layered belt builder (strap tint + plates + details). */
+  .type-btn.belt-btn { border-color: #f5b301; color: #f5b301; }
+  .type-btn.belt-btn:hover { background: rgba(245,179,1,0.15); }
+  #beltPanel {
+    left: 0; top: 0; transform: none; width: 100%; height: 100%; max-height: 100dvh;
+    overflow-y: auto; border: none; border-radius: 0; box-sizing: border-box;
+    padding: 10px 16px 16px;
+    background:
+      linear-gradient(rgba(5,5,16,0.88), rgba(5,5,16,0.94)),
+      url('assets/textures/fwf-poster.png') center/cover no-repeat;
+  }
+  #beltPanel .belt-preview { display: block; width: 100%; height: auto; border-radius: 10px; background: #10101a; margin-bottom: 6px; }
+  .belt-layer { margin: 12px 0; }
+  .belt-layer h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.04em; color: #f5b301; text-transform: uppercase; }
+  .belt-layer .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+  .swatch {
+    width: 40px; height: 40px; border-radius: 50%; border: 2px solid #3a3f4a;
+    cursor: pointer; color: #fff; display: flex; align-items: center; justify-content: center; padding: 0;
+  }
+  .swatch.selected { border-color: #f5b301; box-shadow: 0 0 0 2px #f5b301; }
+  .swatch.locked { opacity: 0.45; cursor: not-allowed; }
+  .opt-btn {
+    flex: 1; padding: 9px 6px; border-radius: 9px; border: 1px solid #3a3f4a;
+    background: #14141c; color: #fff; font: 700 12px/1.3 -apple-system, "Segoe UI", Roboto, sans-serif;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .opt-btn.selected { background: #b91c1c; border-color: #e11d2e; }
+  .opt-btn.locked { opacity: 0.5; cursor: not-allowed; }
+  .belt-req { color: #ff8a8a; font-size: 12px; margin: 6px 0 0; min-height: 0; }
+  .belt-mini { display: block; width: 100%; height: auto; border-radius: 8px; background: #10101a; margin-top: 6px; }
+  #winnerBelt { display: block; width: min(440px, 92%); height: auto; margin: 0 auto 10px; border-radius: 10px; background: #10101a; }
+  @media (min-width: 700px) {
+    #beltPanel { padding: 22px 28px 26px; max-width: 860px; margin: 0 auto; left: 50%; transform: translateX(-50%); }
+  }
 </style>
 <script type="importmap">
 {
@@ -270,6 +304,7 @@
     <button class="type-btn" data-type="kotR">King of the Ring</button>
     <button class="type-btn" data-type="lcs">Last Cat Standing</button>
     <button class="type-btn training-btn" data-type="training">Training</button>
+    <button class="type-btn belt-btn" data-type="belt">Belt Studio</button>
   </div>
   <p id="matchTypeDesc">First pin, KO, or count-out wins. 2–4 cats.</p>
   <div id="catList"></div>
@@ -287,10 +322,41 @@
   <img class="winner-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
   <h2 id="winnerTitle"></h2>
   <p class="sub" id="winnerSub"></p>
+  <canvas id="winnerBelt" width="440" height="140"></canvas>
   <div class="row">
     <button id="rematchBtn" class="primary">Rematch</button>
     <button id="setupBtn">Back to setup</button>
   </div>
+</div>
+<div id="beltPanel" class="panel" hidden>
+  <div class="select-head">
+    <img class="select-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
+    <h2>Belt Studio</h2>
+  </div>
+  <p class="sub">Start with a blank strap, tint it, then build the plates on top — left mirrors right, always.</p>
+  <div id="beltCatRow" class="type-row"></div>
+  <canvas id="beltPreview" class="belt-preview" width="640" height="200"></canvas>
+  <div class="belt-layer">
+    <h3>1 &middot; Strap — pick a tint</h3>
+    <div class="swatches" id="beltStraps"></div>
+    <p class="belt-req" id="beltStrapReq"></p>
+  </div>
+  <div class="belt-layer">
+    <h3>2 &middot; Plates — style &amp; finish</h3>
+    <div class="type-row" id="beltPlates"></div>
+    <div class="type-row" id="beltFinishes"></div>
+  </div>
+  <div class="belt-layer">
+    <h3>3 &middot; Details — gem &amp; nameplate</h3>
+    <div class="swatches" id="beltGems"></div>
+    <p class="belt-req" id="beltGemReq"></p>
+    <p class="note" id="beltNameplate"></p>
+  </div>
+  <div class="row">
+    <button id="beltResetBtn">Reset to basic</button>
+    <button id="beltDoneBtn" class="primary">Done</button>
+  </div>
+  <p class="note" id="beltUnlockNote"></p>
 </div>
 <div id="dropOverlay">Drop a cat GLB to load it</div>
 <script type="module">
@@ -832,6 +898,7 @@ scene.add(stageGroup);
   truss.name = 'titantronTruss';
   stageGroup.add(truss);
 
+
   // Ramp edge lights (small emissive posts along the ramp).
   const edgeMat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xf5b301, emissiveIntensity: 1.2 });
   for (const frac of [0.25, 0.75]) {
@@ -845,6 +912,34 @@ scene.add(stageGroup);
   }
 }
 
+// --- Belt display stand (Belt Studio, Dec 10) --------------------------------
+// The same drawBelt() composition, drawn to a canvas texture and put on a
+// plane on a display stand beside the stage, so the current champion's /
+// player's belt is visible in the 3D arena. 2D menus and this plane share
+// the layer data, so they can never drift apart.
+const beltStandCanvas = document.createElement('canvas');
+beltStandCanvas.width = 1024; beltStandCanvas.height = 288;
+const beltStandTex = new THREE.CanvasTexture(beltStandCanvas);
+beltStandTex.colorSpace = THREE.SRGBColorSpace;
+const beltStandGroup = new THREE.Group();
+beltStandGroup.name = 'beltStand';
+{
+  const ped = new THREE.Mesh(new THREE.BoxGeometry(0.5 * S, 1.1 * S, 0.5 * S), new THREE.MeshStandardMaterial({ color: 0x1a1a22, metalness: 0.4, roughness: 0.6 }));
+  ped.position.y = 0.55 * S; ped.castShadow = true;
+  beltStandGroup.add(ped);
+  const board = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.4 * S, 0.95 * S),
+    new THREE.MeshBasicMaterial({ map: beltStandTex, transparent: true })
+  );
+  board.position.y = 1.55 * S;
+  board.rotation.x = -0.12; // slight tilt back, like a display plaque
+  beltStandGroup.add(board);
+  // Just off the stage's camera-side corner, clear of the ramp and the
+  // barricades; faces the home camera.
+  beltStandGroup.position.set(STAGE_X + 2.2 * S, 0, 2.9 * S);
+  beltStandGroup.lookAt(13, 1.2 * S, 4.5);
+  scene.add(beltStandGroup);
+}
 // ---------------------------------------------------------------------------
 // Commentator table (far side, +Z) with monitors and chairs.
 // PHYSICS: static box body for the desk.
@@ -1961,6 +2056,7 @@ function startMatch(type) {
     Match.message = `${Match.champion.name} defends the crown vs ${Match.fighters[1].name}`;
   }
   document.getElementById('winnerPanel').hidden = true;
+  updateBeltStand(type === 'kotR' ? Match.champion : playerCat());
   beginEntrances();
   return true;
 }
@@ -1975,6 +2071,14 @@ function endMatch(winner) {
     Match.type === 'kotR' ? `King of the Ring — ${Match.falls} fall${Match.falls === 1 ? '' : 's'}` :
     Match.type === 'lcs' ? `Last Cat Standing — ${Match.falls} elimination${Match.falls === 1 ? '' : 's'}` :
     `Free-for-all — ${Match.falls} fall${Match.falls === 1 ? '' : 's'}`;
+  // Belt Studio: a player win earns unlocks; the winner's belt goes on the
+  // winner panel and onto the 3D display stand.
+  const newUnlocks = beltRecordWin(winner);
+  if (newUnlocks.length) document.getElementById('winnerSub').textContent += ` — Unlocked: ${newUnlocks.join(', ')}!`;
+  if (winner) {
+    drawBeltToCanvas(document.getElementById('winnerBelt'), beltConfigFor(winner), winner.name);
+    updateBeltStand(winner);
+  }
   document.getElementById('winnerPanel').hidden = false;
   document.getElementById('endMatchBtn').style.display = 'none';
 }
@@ -1991,6 +2095,7 @@ function endMatchToSetup() {
   document.getElementById('winnerPanel').hidden = true;
   document.getElementById('endMatchBtn').style.display = 'none';
   refreshSetupPanel();
+  updateBeltStand(playerCat());
 }
 
 // --- Training mode: a passive dummy, no consequences --------------------
@@ -2160,6 +2265,412 @@ function resetTraining() {
   Match.message = 'Training — nothing here can hurt you';
   updateHUD();
 }
+
+// --- Belt Studio: buildable championship belts ------------------------------
+// A belt is ONE layered model, built in order:
+//   1. STRAP — a blank strap base; a colour choice applies a TINT to the
+//      strap layer only (the strap artwork stays the same, multiplied by
+//      the chosen colour).
+//   2. PLATES — centre plate + side plates, laid out SYMMETRICALLY by
+//      construction (left mirrors right exactly — side plates are generated
+//      from one offset list, never placed per-side).
+//   3. DETAILS — gem colour + an engraved nameplate with the owning cat.
+// The same drawBelt() renders it 2D (menus / profiles / winner panel) and
+// onto a canvas texture for the 3D belt display stand in the arena, so the
+// two can never drift apart.
+// The config is plain JSON — { strap, plate, finish, gem } (+ the owning
+// cat's name) — portable for multiplayer: beltToJSON()/beltFromJSON() is
+// the player's representation to send to other players when multiplayer
+// lands. Unlocks are earned by winning and stored in localStorage; nothing
+// is pre-unlocked.
+const BELT_STORE_STATS = 'fwf-belt-stats';
+const BELT_STORE_CFGS = 'fwf-belts';
+const BELT_STRAPS = [
+  { id: 'crimson', color: '#b91c1c', label: 'Crimson', req: null },
+  { id: 'midnight', color: '#1e293b', label: 'Midnight', req: null },
+  { id: 'onyx', color: '#171717', label: 'Onyx', req: null },
+  { id: 'royal', color: '#1d4ed8', label: 'Royal', req: null },
+  { id: 'emerald', color: '#047857', label: 'Emerald', req: { wins: 3, label: 'Win 3 matches' } },
+  { id: 'violet', color: '#6d28d9', label: 'Violet', req: { wins: 3, label: 'Win 3 matches' } },
+  { id: 'pink', color: '#db2777', label: 'Hot Pink', req: { wins: 3, label: 'Win 3 matches' } },
+  { id: 'ivory', color: '#e7e5e4', label: 'Ivory', req: { wins: 3, label: 'Win 3 matches' } },
+];
+const BELT_FINISHES = [
+  { id: 'bronze', label: 'Bronze', req: null, grad: ['#7a4a22', '#d9a05b', '#8c5a2b'] },
+  { id: 'silver', label: 'Silver', req: { wins: 1, label: 'Win 1 match' }, grad: ['#8f959c', '#eef0f2', '#9aa0a6'] },
+  { id: 'gold', label: 'Gold', req: { kotrWins: 1, label: 'Win a King of the Ring match' }, grad: ['#8a6d1f', '#f7dc6f', '#b8860b'] },
+];
+const BELT_PLATES = [
+  { id: 'classic', label: 'Classic', req: null },
+  { id: 'shield', label: 'Shield', req: null },
+  { id: 'paw', label: 'Paw', req: { wins: 3, label: 'Win 3 matches' } },
+  { id: 'star', label: 'Star', req: { wins: 5, label: 'Win 5 matches' } },
+];
+const BELT_GEMS = [
+  { id: 'ruby', color: '#e11d2e', label: 'Ruby', req: null },
+  { id: 'sapphire', color: '#2563eb', label: 'Sapphire', req: { wins: 5, label: 'Win 5 matches' } },
+  { id: 'emerald', color: '#059669', label: 'Emerald', req: { wins: 5, label: 'Win 5 matches' } },
+  { id: 'amethyst', color: '#9333ea', label: 'Amethyst', req: { wins: 5, label: 'Win 5 matches' } },
+];
+const BELT_DEFAULT = { strap: 'crimson', plate: 'classic', finish: 'bronze', gem: 'ruby' };
+const BELT_LOCK_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="2.4" fill="none"/></svg>';
+
+// --- Earned progress (player wins only) ---
+function beltStats() {
+  try {
+    const s = JSON.parse(localStorage.getItem(BELT_STORE_STATS) || 'null');
+    if (s && typeof s.wins === 'number') return { wins: Math.max(0, s.wins | 0), kotrWins: Math.max(0, s.kotrWins | 0) };
+  } catch (e) { /* storage unavailable — start from zero */ }
+  return { wins: 0, kotrWins: 0 };
+}
+function beltSaveStats(s) { try { localStorage.setItem(BELT_STORE_STATS, JSON.stringify(s)); } catch (e) {} }
+function beltUnlocked(req) {
+  if (!req) return true;
+  const s = beltStats();
+  if (req.wins && s.wins < req.wins) return false;
+  if (req.kotrWins && s.kotrWins < req.kotrWins) return false;
+  return true;
+}
+function beltUnlockList() {
+  const out = [];
+  const push = (kind, list) => {
+    for (const o of list) out.push({ key: kind + ':' + o.id, kind, id: o.id, label: o.label, unlocked: beltUnlocked(o.req), req: o.req ? o.req.label : null });
+  };
+  push('strap', BELT_STRAPS); push('finish', BELT_FINISHES); push('plate', BELT_PLATES); push('gem', BELT_GEMS);
+  return out;
+}
+function beltNextUnlockText() {
+  const locked = beltUnlockList().filter((u) => !u.unlocked);
+  if (!locked.length) return 'Everything unlocked — you own the full workshop.';
+  const u = locked[0];
+  return `Next unlock: ${u.label} ${u.kind} — ${u.req}.`;
+}
+
+// --- Configs (one per cat, keyed by cat name) ---
+function beltConfigs() {
+  try {
+    const c = JSON.parse(localStorage.getItem(BELT_STORE_CFGS) || 'null');
+    if (c && typeof c === 'object' && !Array.isArray(c)) return c;
+  } catch (e) {}
+  return {};
+}
+function beltSaveConfigs(c) { try { localStorage.setItem(BELT_STORE_CFGS, JSON.stringify(c)); } catch (e) {} }
+function beltSanitize(cfg) {
+  const out = { ...BELT_DEFAULT };
+  if (!cfg || typeof cfg !== 'object') return out;
+  if (BELT_STRAPS.some((o) => o.id === cfg.strap)) out.strap = cfg.strap;
+  if (BELT_PLATES.some((o) => o.id === cfg.plate)) out.plate = cfg.plate;
+  if (BELT_FINISHES.some((o) => o.id === cfg.finish)) out.finish = cfg.finish;
+  if (BELT_GEMS.some((o) => o.id === cfg.gem)) out.gem = cfg.gem;
+  // A stored choice that is not (or no longer) unlocked falls back to the
+  // basic option for that layer — a locked look can never be equipped.
+  const reqOf = (list, id) => (list.find((o) => o.id === id) || {}).req;
+  if (!beltUnlocked(reqOf(BELT_STRAPS, out.strap))) out.strap = BELT_DEFAULT.strap;
+  if (!beltUnlocked(reqOf(BELT_PLATES, out.plate))) out.plate = BELT_DEFAULT.plate;
+  if (!beltUnlocked(reqOf(BELT_FINISHES, out.finish))) out.finish = BELT_DEFAULT.finish;
+  if (!beltUnlocked(reqOf(BELT_GEMS, out.gem))) out.gem = BELT_DEFAULT.gem;
+  return out;
+}
+function beltConfigFor(cat) {
+  const name = typeof cat === 'string' ? cat : (cat && cat.name);
+  if (!name) return { ...BELT_DEFAULT };
+  return beltSanitize(beltConfigs()[name]);
+}
+function beltSetConfig(cat, patch) {
+  const name = typeof cat === 'string' ? cat : (cat && cat.name);
+  if (!name) return null;
+  const cfgs = beltConfigs();
+  const next = beltSanitize({ ...beltConfigFor(name), ...patch });
+  cfgs[name] = next;
+  beltSaveConfigs(cfgs);
+  // Keep the 3D stand in step: if the edited belt is the one on display,
+  // redraw the stand texture from the new config at once.
+  const shown = beltStandOwner || playerCat();
+  if (shown && shown.name === name) updateBeltStand(shown);
+  return next;
+}
+// Portable JSON for multiplayer: the whole belt in one small object.
+// Render it anywhere with drawBeltToCanvas(canvas, cfg, name).
+function beltToJSON(cat) {
+  const c = beltConfigFor(cat);
+  return JSON.stringify({ v: 1, cat: typeof cat === 'string' ? cat : (cat && cat.name), ...c });
+}
+function beltFromJSON(json) {
+  try {
+    const o = JSON.parse(json);
+    if (!o || o.v !== 1 || !o.cat) return null;
+    return { cat: o.cat, config: beltSanitize(o) };
+  } catch (e) { return null; }
+}
+// Record a win for unlocks. Returns the labels of anything newly unlocked.
+// Called from endMatch only when the winner is the player.
+function beltRecordWin(winner) {
+  if (!winner || !winner.isPlayer) return [];
+  const before = new Set(beltUnlockList().filter((u) => u.unlocked).map((u) => u.key));
+  const s = beltStats();
+  s.wins += 1;
+  if (Match.type === 'kotR') s.kotrWins += 1;
+  beltSaveStats(s);
+  return beltUnlockList()
+    .filter((u) => u.unlocked && !before.has(u.key))
+    .map((u) => `${u.label} ${u.kind}`);
+}
+
+// --- Shared renderer: ONE function draws the belt everywhere ---------------
+// drawBelt(ctx, cfg, name, W, H, opts) — 2D menus/profiles/winner panel and
+// the 3D stand texture all call this, so the renders can never drift apart.
+// Returns the plate layout { center, sides } so symmetry can be checked:
+// every left side plate has a right twin at the mirrored x.
+function beltShade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.min(255, Math.max(0, Math.round(((n >> 16) & 255) * f)));
+  const g = Math.min(255, Math.max(0, Math.round(((n >> 8) & 255) * f)));
+  const b = Math.min(255, Math.max(0, Math.round((n & 255) * f)));
+  return `rgb(${r},${g},${b})`;
+}
+function beltRRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function beltPlatePath(ctx, style, x, y, w, h) {
+  ctx.beginPath();
+  if (style === 'shield') {
+    const r = w * 0.18;
+    ctx.moveTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h * 0.55);
+    ctx.quadraticCurveTo(x + w * 0.82, y + h * 0.92, x + w / 2, y + h);
+    ctx.quadraticCurveTo(x + w * 0.18, y + h * 0.92, x, y + h * 0.55);
+    ctx.closePath();
+  } else if (style === 'star') {
+    const cx = x + w / 2, cy = y + h / 2, R = Math.min(w, h) / 2, r2 = R * 0.45;
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 === 0 ? R : r2;
+      const px = cx + Math.cos(ang) * rr, py = cy + Math.sin(ang) * rr;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  } else if (style === 'paw') {
+    ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) / 2, 0, Math.PI * 2);
+  } else { // classic: ellipse
+    ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+  }
+}
+function beltDrawGem(ctx, x, y, r, color) {
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.25, color);
+  g.addColorStop(1, beltShade(color, 0.45));
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = g; ctx.fill();
+  ctx.lineWidth = Math.max(1, r * 0.12); ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.stroke();
+}
+function beltDrawPaw(ctx, cx, cy, s, padColor) {
+  ctx.fillStyle = padColor;
+  ctx.beginPath(); ctx.ellipse(cx, cy + s * 0.12, s * 0.26, s * 0.18, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  for (const [dx, dy] of [[-0.26, -0.14], [-0.09, -0.24], [0.09, -0.24], [0.26, -0.14]]) {
+    ctx.beginPath(); ctx.ellipse(cx + dx * s, cy + dy * s, s * 0.09, s * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
+function beltDrawPlate(ctx, style, finish, gemColor, x, y, w, h) {
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, finish.grad[0]); g.addColorStop(0.5, finish.grad[1]); g.addColorStop(1, finish.grad[2]);
+  beltPlatePath(ctx, style, x, y, w, h);
+  ctx.fillStyle = g; ctx.fill();
+  ctx.lineWidth = Math.max(2, h * 0.05); ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.stroke();
+  // Inner ring, same shape, inset.
+  beltPlatePath(ctx, style, x + w * 0.08, y + h * 0.08, w * 0.84, h * 0.84);
+  ctx.lineWidth = Math.max(1, h * 0.03); ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.stroke();
+  const cx = x + w / 2, cy = y + h / 2;
+  if (style === 'paw') {
+    // The paw pad IS the gem on a paw plate.
+    beltDrawPaw(ctx, cx, cy, Math.min(w, h) * 0.62, gemColor);
+  } else {
+    beltDrawGem(ctx, cx, cy, Math.min(w, h) * 0.16, gemColor);
+  }
+}
+function drawBelt(ctx, cfg, name, W, H, opts = {}) {
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  if (opts.backing) {
+    // 3D display board: dark velvet backing + gold frame behind the belt.
+    ctx.fillStyle = '#14141c'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#f5b301'; ctx.lineWidth = Math.max(2, H * 0.03);
+    beltRRect(ctx, H * 0.05, H * 0.05, W - H * 0.1, H - H * 0.1, H * 0.08); ctx.stroke();
+  }
+  const strap = BELT_STRAPS.find((o) => o.id === cfg.strap) || BELT_STRAPS[0];
+  const finish = BELT_FINISHES.find((o) => o.id === cfg.finish) || BELT_FINISHES[0];
+  const gem = BELT_GEMS.find((o) => o.id === cfg.gem) || BELT_GEMS[0];
+  // --- Layer 1: strap. Grayscale artwork first, then the chosen colour
+  // multiplied over it — a TINT of the strap layer, not a repaint. ---
+  const sx = W * 0.03, sy = H * 0.28, sw = W * 0.94, sh = H * 0.44, sr = sh / 2;
+  ctx.save();
+  beltRRect(ctx, sx, sy, sw, sh, sr); ctx.clip();
+  ctx.fillStyle = '#c9c9c9'; ctx.fillRect(sx, sy, sw, sh);
+  // Leather grain (deterministic, so 2D and 3D renders match exactly).
+  let seed = 1234567;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  ctx.fillStyle = 'rgba(0,0,0,0.07)';
+  for (let i = 0; i < 48; i++) {
+    ctx.beginPath(); ctx.arc(sx + rnd() * sw, sy + rnd() * sh, Math.max(1, H * 0.008), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = strap.color;
+  ctx.fillRect(sx, sy, sw, sh);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
+  // Edge + stitching, re-drawn in a darker shade of the tint.
+  beltRRect(ctx, sx, sy, sw, sh, sr);
+  ctx.lineWidth = Math.max(2, H * 0.02); ctx.strokeStyle = beltShade(strap.color, 0.45); ctx.stroke();
+  ctx.strokeStyle = beltShade(strap.color, 0.55);
+  ctx.lineWidth = Math.max(1.5, H * 0.012);
+  ctx.setLineDash([H * 0.03, H * 0.025]);
+  ctx.beginPath(); ctx.moveTo(sx + sr, sy + sh * 0.14); ctx.lineTo(sx + sw - sr, sy + sh * 0.14); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(sx + sr, sy + sh * 0.86); ctx.lineTo(sx + sw - sr, sy + sh * 0.86); ctx.stroke();
+  ctx.setLineDash([]);
+  // --- Layer 2: plates. Symmetric by construction: side plates are
+  // generated from one offset list, mirrored about the centre. ---
+  const cx = W / 2, cy = sy + sh / 2;
+  const cw = W * 0.30, ch = H * 0.80;
+  const center = { x: cx - cw / 2, y: cy - ch / 2, w: cw, h: ch };
+  const sideOffsets = [W * 0.235, W * 0.36];
+  const sides = [];
+  for (const off of sideOffsets) {
+    for (const sgn of [-1, 1]) {
+      const pw = W * 0.085, ph = H * 0.42;
+      sides.push({ x: cx + sgn * off - pw / 2, y: cy - ph / 2, w: pw, h: ph, side: sgn < 0 ? 'L' : 'R' });
+    }
+  }
+  for (const s of sides) beltDrawPlate(ctx, cfg.plate, finish, gem.color, s.x, s.y, s.w, s.h);
+  beltDrawPlate(ctx, cfg.plate, finish, gem.color, center.x, center.y, center.w, center.h);
+  // --- Layer 3: nameplate, engraved on the centre plate. ---
+  const bw = cw * 0.84, bh = ch * 0.2, bx = cx - bw / 2, by = center.y + ch * 0.68;
+  beltRRect(ctx, bx, by, bw, bh, bh * 0.3);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+  if (name && H >= 90) {
+    let fs = Math.round(ch * 0.11);
+    ctx.font = `800 ${fs}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
+    const label = String(name).toUpperCase();
+    while (fs > 8 && ctx.measureText(label).width > bw * 0.9) { fs -= 1; ctx.font = `800 ${fs}px -apple-system, "Segoe UI", Roboto, sans-serif`; }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillText(label, cx, by + bh / 2 + 1);
+    ctx.fillStyle = 'rgba(20,10,0,0.9)';
+    ctx.fillText(label, cx, by + bh / 2);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  }
+  ctx.restore();
+  return { center, sides };
+}
+function drawBeltToCanvas(canvas, cfg, name, opts) {
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  return drawBelt(ctx, cfg, name, canvas.width, canvas.height, opts || {});
+}
+
+// --- 3D belt display stand (built beside the stage; see stand block) ------
+// updateBeltStand(cat) redraws the stand's canvas texture from the same
+// drawBelt() — the plane in the arena always matches the 2D renders.
+let beltStandOwner = null;
+function updateBeltStand(cat) {
+  beltStandOwner = cat || null;
+  const cfg = beltConfigFor(cat || playerCat());
+  const name = cat ? cat.name : (playerCat() ? playerCat().name : 'FWF');
+  drawBelt(beltStandCanvas.getContext('2d'), cfg, name, beltStandCanvas.width, beltStandCanvas.height, { backing: true });
+  beltStandTex.needsUpdate = true;
+}
+
+// --- Belt Studio panel -------------------------------------------------------
+const BeltStudio = { editing: null, _layout: null };
+function beltOptionRow(el, list, currentId, onPick, reqEl) {
+  el.innerHTML = '';
+  for (const o of list) {
+    const locked = !beltUnlocked(o.req);
+    const b = document.createElement('button');
+    b.className = 'opt-btn' + (currentId === o.id ? ' selected' : '') + (locked ? ' locked' : '');
+    b.innerHTML = (locked ? BELT_LOCK_SVG + ' ' : '') + o.label;
+    b.title = locked ? `${o.label} — locked: ${o.req.label}` : o.label;
+    b.addEventListener('click', () => {
+      if (locked) { if (reqEl) reqEl.textContent = `${o.label} is locked — ${o.req.label}.`; return; }
+      onPick(o.id);
+    });
+    el.appendChild(b);
+  }
+}
+function beltSwatchRow(el, list, currentId, onPick, reqEl) {
+  el.innerHTML = '';
+  for (const o of list) {
+    const locked = !beltUnlocked(o.req);
+    const b = document.createElement('button');
+    b.className = 'swatch' + (currentId === o.id ? ' selected' : '') + (locked ? ' locked' : '');
+    b.style.background = o.color;
+    b.title = o.label + (locked ? ` — locked: ${o.req.label}` : '');
+    b.innerHTML = locked ? BELT_LOCK_SVG : '';
+    b.addEventListener('click', () => {
+      if (locked) { if (reqEl) reqEl.textContent = `${o.label} is locked — ${o.req.label}.`; return; }
+      onPick(o.id);
+    });
+    el.appendChild(b);
+  }
+}
+function buildBeltStudio() {
+  const ed = BeltStudio.editing;
+  if (!ed) return;
+  const row = document.getElementById('beltCatRow');
+  row.innerHTML = '';
+  for (const c of cats) {
+    const b = document.createElement('button');
+    b.className = 'type-btn' + (c === ed ? ' selected' : '');
+    b.textContent = c.name;
+    b.addEventListener('click', () => { BeltStudio.editing = c; buildBeltStudio(); });
+    row.appendChild(b);
+  }
+  const cfg = beltConfigFor(ed);
+  const strapReq = document.getElementById('beltStrapReq');
+  const gemReq = document.getElementById('beltGemReq');
+  strapReq.textContent = '';
+  gemReq.textContent = '';
+  beltSwatchRow(document.getElementById('beltStraps'), BELT_STRAPS, cfg.strap, (id) => { beltSetConfig(ed, { strap: id }); buildBeltStudio(); }, strapReq);
+  beltOptionRow(document.getElementById('beltPlates'), BELT_PLATES, cfg.plate, (id) => { beltSetConfig(ed, { plate: id }); buildBeltStudio(); }, strapReq);
+  beltOptionRow(document.getElementById('beltFinishes'), BELT_FINISHES, cfg.finish, (id) => { beltSetConfig(ed, { finish: id }); buildBeltStudio(); }, strapReq);
+  beltSwatchRow(document.getElementById('beltGems'), BELT_GEMS, cfg.gem, (id) => { beltSetConfig(ed, { gem: id }); buildBeltStudio(); }, gemReq);
+  document.getElementById('beltNameplate').textContent = `Nameplate: ${ed.name} — engraved on the centre plate.`;
+  const s = beltStats();
+  document.getElementById('beltUnlockNote').textContent = `Your wins: ${s.wins} · King of the Ring wins: ${s.kotrWins}. ${beltNextUnlockText()}`;
+  BeltStudio._layout = drawBeltToCanvas(document.getElementById('beltPreview'), cfg, ed.name);
+  updateBeltStand(ed);
+}
+function openBeltStudio(cat) {
+  BeltStudio.editing = cat || playerCat() || cats[0] || null;
+  if (!BeltStudio.editing) return false;
+  document.getElementById('setupPanel').hidden = true;
+  document.getElementById('winnerPanel').hidden = true;
+  document.getElementById('beltPanel').hidden = false;
+  buildBeltStudio();
+  return true;
+}
+function closeBeltStudio() {
+  document.getElementById('beltPanel').hidden = true;
+  document.getElementById('setupPanel').hidden = false;
+  refreshSetupPanel(); // profile cards re-render with the new belt art
+  updateBeltStand(playerCat());
+}
+document.getElementById('beltDoneBtn').addEventListener('click', closeBeltStudio);
+document.getElementById('beltResetBtn').addEventListener('click', () => {
+  if (!BeltStudio.editing) return;
+  beltSetConfig(BeltStudio.editing, { ...BELT_DEFAULT });
+  buildBeltStudio();
+});
+
 // Per-frame Training upkeep, called from updateMatch (which returns early
 // for training before any KO / count-out / pin logic runs).
 function updateTraining(dt) {
@@ -4333,6 +4844,13 @@ function refreshSetupPanel() {
     const hIn = cat.bindHeight ? Math.round(cat.bindHeight * 39.37) : null;
     info.innerHTML = `<span class="hp">HP 250</span> &middot; Pounce / Throw / Grab / Block${hIn ? ` &middot; ${hIn} in tall` : ''}${cat.state === 'waiting' ? ' &middot; waiting' : ''}`;
     card.appendChild(info);
+    // Profile belt: this cat's belt, drawn by the same renderer the 3D
+    // stand uses — the 2D profile and the in-game display can never drift.
+    const beltCv = document.createElement('canvas');
+    beltCv.className = 'belt-mini';
+    beltCv.width = 220; beltCv.height = 64;
+    card.appendChild(beltCv);
+    drawBeltToCanvas(beltCv, beltConfigFor(cat), cat.name);
     const rm = document.createElement('button');
     rm.className = 'card-remove'; rm.textContent = 'Remove';
     rm.addEventListener('click', (e) => { e.stopPropagation(); removeCat(cat); });
@@ -4350,11 +4868,13 @@ function refreshSetupPanel() {
   }
   document.getElementById('startBtn').disabled = cats.length < 2;
   document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[selectedMatchType];
+  updateBeltStand(playerCat());
 }
 
 document.getElementById('matchTypeRow').addEventListener('click', (e) => {
   const btn = e.target.closest('.type-btn');
   if (!btn) return;
+  if (btn.dataset.type === 'belt') { openBeltStudio(); return; } // Belt Studio is not a match type either.
   if (btn.dataset.type === 'training') { startTraining(); return; } // Training is not a match type — it starts at once, no entrances.
   document.querySelectorAll('.type-btn').forEach((b) => b.classList.remove('selected'));
   btn.classList.add('selected');
@@ -4603,7 +5123,7 @@ window.__fwfArena = {
   ready: true,
   physicsReady: true,
   scene, camera, renderer, controls,
-  groups: { ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, crowdGroup },
+  groups: { ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, crowdGroup, beltStandGroup },
   scale: { RING_MAT_M, CAT_RING_SCALE, RING, MAT_TOP, ROPE_Y, POST_TOP, BARRICADE_DIST, CAM_HOME: CAM_HOME.toArray(), MOVE_SPEED },
   physics: { world, cats, Match, CAT_H, RAG },
   counts: {
@@ -4797,7 +5317,7 @@ window.__fwfArena = {
       cards: [...document.querySelectorAll('#catList .select-card')].map((d) => ({
         name: d.dataset.cat || null, addSlot: d.classList.contains('add-slot'),
         selected: d.classList.contains('selected'), champion: !!d.querySelector('.champ-badge'),
-        hasCanvas: !!d.querySelector('canvas.preview'), hasFallback: !!d.querySelector('.preview-fallback'),
+        hasCanvas: !!d.querySelector('canvas.preview'), hasFallback: !!d.querySelector('.preview-fallback'), hasBeltCanvas: !!d.querySelector('canvas.belt-mini'),
         rect: (() => { const r = d.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
       })),
       previews: [...selectPreviews.keys()].map((c) => c.name),
@@ -4815,6 +5335,19 @@ window.__fwfArena = {
       panelRect: (() => { const r = document.getElementById('trainingPanel').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
     }),
     startTraining: () => startTraining(),
+    // Belt Studio (Dec 10): layered buildable belts.
+    belt: () => ({ stats: beltStats(), unlocks: beltUnlockList(), studioOpen: !document.getElementById('beltPanel').hidden, editing: BeltStudio.editing ? BeltStudio.editing.name : null, layout: BeltStudio._layout || null, standOwner: beltStandOwner ? beltStandOwner.name : null, standCanvas: { w: beltStandCanvas.width, h: beltStandCanvas.height } }),
+    beltConfig: (name) => beltConfigFor(name),
+    beltSet: (name, patch) => beltSetConfig(findCat(name) || name, patch),
+    beltJSON: (name) => beltToJSON(name),
+    beltFromJSON: (json) => beltFromJSON(json),
+    beltLayout: () => BeltStudio._layout || null,
+    beltStandPixels: () => { const c = beltStandCanvas.getContext('2d'); return c.getImageData(0, 0, beltStandCanvas.width, beltStandCanvas.height).data; },
+    openBeltStudio: () => openBeltStudio(),
+    closeBeltStudio: () => closeBeltStudio(),
+    recordWin: (name) => beltRecordWin(findCat(name)),
+    beltSetStats: (s) => beltSaveStats({ wins: s.wins | 0, kotrWins: s.kotrWins | 0 }),
+    beltDrawTo: (w, h, cfg, name, opts) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const lay = drawBelt(c.getContext('2d'), cfg, name, w, h, opts || {}); return { layout: lay, data: c.getContext('2d').getImageData(0, 0, w, h).data }; },
     exitTraining: () => exitTraining(),
     resetTraining: () => resetTraining(),
     stepPreviews: (seconds) => { const n = Math.max(1, Math.round(seconds * 60)); for (let i = 0; i < n; i++) updateSelectPreviews(1 / 60); return [...selectPreviews.entries()].map(([c, pv]) => ({ name: c.name, rotation: Math.round(pv.group.rotation.y * 100) / 100 })); },
