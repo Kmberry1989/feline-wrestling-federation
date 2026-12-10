@@ -307,7 +307,7 @@
 <div id="perfectFlash">PERFECT!</div>
 <div id="joyBase"></div><div id="joyNub"></div>
 <div id="healthBars"></div>
-<div id="matchHud"><div class="hud-line" id="hudLine"></div><div class="hud-msg" id="hudMsg"></div><div class="hud-pin" id="hudPin"></div><div class="hud-count" id="hudCount"></div></div>
+<div id="matchHud"><div class="hud-line" id="hudLine"></div><div class="hud-msg" id="hudMsg"></div><div class="hud-pin" id="hudPin"></div></div>
 <button id="skipEntranceBtn" hidden>Skip entrances</button>
 <button id="endMatchBtn">End match</button>
 <div id="trainingPanel" hidden>
@@ -333,7 +333,7 @@
     <button class="type-btn mp-btn" data-type="multiplayer">Multiplayer</button>
     <button class="type-btn belt-btn" data-type="belt">Belt Studio</button>
   </div>
-  <p id="matchTypeDesc">First pin, KO, or count-out wins. 2–4 cats.</p>
+  <p id="matchTypeDesc">First pin or KO wins. 2–4 cats. Extreme rules — no count-out.</p>
   <div id="catList"></div>
   <div class="row">
     <button id="loadGlbBtn">Load cat GLB…</button>
@@ -442,7 +442,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
    Blueprint C — Physics Ragdoll Rumble
    ----------------------------------------------------------------------------
    PHYSICS PASS: cannon-es world, ragdoll rigs, moves (grab / throw / pounce /
-   block), match rules (pin / KO / count-out / last cat standing) and a GLB loader.
+   block), match rules (pin / KO / last cat standing) and a GLB loader.
    The arena auto-loads the permanent roster cats (Moxie, Mabel,
    Margo) — no invented art. Ragdoll rigs
    are shape-agnostic physics bodies; a loaded GLB attaches to a rig's
@@ -1217,6 +1217,7 @@ function staticBox(hx, hy, hz, x, y, z, quat) {
   const b = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(hx, hy, hz)) });
   b.position.set(x, y, z);
   if (quat) b.quaternion.copy(quat);
+  b.updateAABB(); // cannon-es computes a static body's AABB in the constructor at the origin and never refreshes it — without this every static body broadphases as if it were at (0,0,0) and cats ghost through the barricades
   world.addBody(b);
   return b;
 }
@@ -1227,20 +1228,24 @@ staticBox(RING / 2, MAT_TOP / 2, RING / 2, 0, MAT_TOP / 2, 0);       // mat + ap
 for (const c of cornerSigns) {                                        // posts
   const b = new CANNON.Body({ mass: 0, shape: new CANNON.Cylinder(POST_R, POST_R, POST_TOP, 10) });
   b.position.set(c.x, POST_TOP / 2, c.z);
+  b.updateAABB(); // see staticBox — a static cylinder's AABB is also born at the origin
   world.addBody(b);
 }
 { // barricades: one box per side (-X side split around the ramp gap).
   // Lengths match the visual rails: full span on +Z/-Z, one rail-thickness
   // short on +X/-X, so the corner boxes abut instead of overlapping.
-  const BAR_H = 0.95 * S;
+  const BAR_H = 0.95 * S; // visual rail height (the mesh stays low)
+  const WALL_H = 8 * S; // physics wall height (12 m): launched cats arc
+  // over a 1.4 m rail, so the solid wall runs tall and only the visual
+  // stays a guardrail. The -X ramp gap below is still the only way out.
   const D = BARRICADE_DIST, t = 0.06 * S;
   const lenZ = D * 2, lenX = D * 2 - t;
-  staticBox(0.05 * S, BAR_H / 2, lenX / 2,  D, BAR_H / 2, 0);
-  staticBox(lenZ / 2, BAR_H / 2, 0.05 * S, 0, BAR_H / 2,  D);
-  staticBox(lenZ / 2, BAR_H / 2, 0.05 * S, 0, BAR_H / 2, -D);
+  staticBox(0.05 * S, WALL_H / 2, lenX / 2,  D, WALL_H / 2, 0);
+  staticBox(lenZ / 2, WALL_H / 2, 0.05 * S, 0, WALL_H / 2,  D);
+  staticBox(lenZ / 2, WALL_H / 2, 0.05 * S, 0, WALL_H / 2, -D);
   const gapHalf = 1.5 * S, segLen = (lenX - gapHalf * 2) / 2;
-  staticBox(0.05 * S, BAR_H / 2, segLen / 2, -D, BAR_H / 2,  (gapHalf + segLen / 2));
-  staticBox(0.05 * S, BAR_H / 2, segLen / 2, -D, BAR_H / 2, -(gapHalf + segLen / 2));
+  staticBox(0.05 * S, WALL_H / 2, segLen / 2, -D, WALL_H / 2,  (gapHalf + segLen / 2));
+  staticBox(0.05 * S, WALL_H / 2, segLen / 2, -D, WALL_H / 2, -(gapHalf + segLen / 2));
 }
 staticBox(2 * S, 0.6 * S, 2.5 * S, STAGE_X, 0.6 * S, 0);               // stage platform
 { // entrance ramp: rotated box, same pose as the visual ramp
@@ -1255,7 +1260,395 @@ staticBox(1.2 * S, 0.5 * S, 0.45 * S, 0, 0.5 * S, TABLE_Z);           // comment
 // the ring and brawl on the arena floor; the ropes are visual only and the
 // ring edge never traps a cat. Getting back in: hop the apron (re-entry
 // assist in updateMatch) or pounce at an in-ring opponent, which arcs
-// back over the apron. Staying outside runs the 10-count (see updateMatch).
+// back over the apron. Staying outside is legal — extreme rules, no count-out.
+
+// --- Destructible ringside props -------------------------------------------
+// Seven procedural props on the arena floor between the ring and the
+// barricades, where outside brawls happen. Each prop is a whole mesh + one
+// static body; a hard hit from a flying or pouncing cat swaps it for
+// pre-fractured pieces that scatter with physics, then fade out after ~8 s
+// so the ring stays clean. Props respawn fresh at every match / training
+// start. A broken prop never damages a cat and never blocks a pin: the pieces are light, small, and gone in seconds.
+// In multiplayer the breaks are host-local in v1 (the guest sim is driven
+// by snapshots, so it never runs the collide path) — noted, not synced.
+const DESTRUCTIBLES = [];   // prop records (see buildDestructibles)
+const PROP_PIECES = [];     // live broken pieces { prop, mesh, body, born, op0 }
+const PROP_FADE_AFTER = 6.0;   // s before pieces start fading
+const PROP_REMOVE_AFTER = 8.0; // s before pieces are removed
+const debrisBursts = [];    // { pts, vels, life, maxLife }
+
+function _cardboardTexture() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#b98a4e'; g.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 4) { g.fillStyle = y % 8 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)'; g.fillRect(0, y, 128, 2); }
+  g.fillStyle = 'rgba(210,180,120,0.9)'; g.fillRect(56, 0, 16, 128);
+  g.fillStyle = 'rgba(0,0,0,0.15)'; g.fillRect(56, 0, 2, 128); g.fillRect(70, 0, 2, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function _woodTexture() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#8a5a2b'; g.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 32) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, y, 128, 3); }
+  for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(0,0,0,0.08)'; g.fillRect(Math.random() * 128, Math.random() * 128, 20 + Math.random() * 40, 1); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const PROP_MATS = {
+  cardboard: new THREE.MeshStandardMaterial({ map: _cardboardTexture(), roughness: 0.9 }),
+  wood: new THREE.MeshStandardMaterial({ map: _woodTexture(), roughness: 0.8 }),
+  darkWood: new THREE.MeshStandardMaterial({ color: 0x5a3a1a, roughness: 0.8 }),
+  cloth: new THREE.MeshStandardMaterial({ color: 0x7a1f1f, roughness: 0.9 }),
+  gold: new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.25 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.35, roughness: 0.1, metalness: 0.1 }),
+  terra: new THREE.MeshStandardMaterial({ color: 0xb56545, roughness: 0.9 }),
+  leaf: new THREE.MeshStandardMaterial({ color: 0x3d7a2e, roughness: 0.9 }),
+  paper: new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.9 }),
+  steel: new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.7, roughness: 0.4 }),
+  chairBlue: new THREE.MeshStandardMaterial({ color: 0x2b4a7a, roughness: 0.7 }),
+  black: new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 }),
+  soil: new THREE.MeshStandardMaterial({ color: 0x4a3220, roughness: 1 }),
+  cupRed: new THREE.MeshStandardMaterial({ color: 0xe11d2e, roughness: 0.5 }),
+  cupBlue: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 }),
+  cupYellow: new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.5 }),
+};
+function _pm(color, roughness = 0.85, metalness = 0.05) {
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
+}
+// Piece def: { geo, mat, off:[x,y,z] (prop-local), shape:'box'|'cyl'|'sphere',
+//   h:[hx,hy,hz] | r | r:[rTop,rBot], hh (cyl height), mass, damp, adamp }
+function _boxPiece(w, h, d, mat, off, mass, damp = 0.1, adamp = 0.2) {
+  return { geo: new THREE.BoxGeometry(w, h, d), mat, off, shape: 'box', h: [w / 2, h / 2, d / 2], mass, damp, adamp };
+}
+function _cylPiece(rTop, rBot, h, mat, off, mass, damp = 0.1, adamp = 0.2) {
+  return { geo: new THREE.CylinderGeometry(rTop, rBot, h, 12), mat, off, shape: 'cyl', r: [rTop, rBot], hh: h, mass, damp, adamp };
+}
+function _mesh(geo, mat, x = 0, y = 0, z = 0, ry = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z); m.rotation.y = ry;
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
+function buildDestructibles() {
+  const defs = [];
+  // 1 — Stacked cardboard boxes (3 high). Light: a running cat can topple
+  // the stack, but only a flying/pouncing cat smashes it apart.
+  {
+    const b = 0.32 * S;
+    const g = new THREE.Group();
+    for (let i = 0; i < 3; i++) g.add(_mesh(new THREE.BoxGeometry(b, b, b), PROP_MATS.cardboard, 0, b / 2 + i * b, 0, [0, 0.15, -0.1][i]));
+    const pieces = [];
+    for (let i = 0; i < 3; i++) {
+      pieces.push(_boxPiece(b * 0.98, b * 0.98, b * 0.98, PROP_MATS.cardboard, [0, b / 2 + i * b, 0], 0.4));
+      pieces.push(_boxPiece(b * 0.8, 0.02, b * 0.28, PROP_MATS.cardboard, [-0.2, b + i * b, 0], 0.05, 0.4, 0.8));
+      pieces.push(_boxPiece(b * 0.8, 0.02, b * 0.28, PROP_MATS.cardboard, [0.2, b + i * b, 0], 0.05, 0.4, 0.8));
+    }
+    defs.push({ id: 'boxes', name: 'Cardboard boxes', pos: [-7.5, 0, 5.5], rotY: 0.3, group: g,
+      bodyH: [b / 2, 3 * b / 2, b / 2], bodyY: 3 * b / 2, pieces,
+      sound: 'break-cardboard', threshold: 4.0, hard: 9, burst: 0xc9a06a, burstN: 20 });
+  }
+  // 2 — Wooden crate. Heavier: needs a real throw or pounce.
+  {
+    const c = 0.4 * S;
+    const g = new THREE.Group();
+    g.add(_mesh(new THREE.BoxGeometry(c, c, c), PROP_MATS.wood, 0, c / 2, 0));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1])
+      g.add(_mesh(new THREE.BoxGeometry(0.08, c, 0.08), PROP_MATS.darkWood, sx * (c / 2 - 0.04), c / 2, sz * (c / 2 - 0.04)));
+    const pieces = [
+      _boxPiece(c * 0.96, c * 0.96, 0.05, PROP_MATS.wood, [0, c / 2, c / 2 - 0.025], 0.5),
+      _boxPiece(c * 0.96, c * 0.96, 0.05, PROP_MATS.wood, [0, c / 2, -(c / 2 - 0.025)], 0.5),
+      _boxPiece(0.05, c * 0.96, c * 0.96, PROP_MATS.wood, [c / 2 - 0.025, c / 2, 0], 0.5),
+      _boxPiece(0.05, c * 0.96, c * 0.96, PROP_MATS.wood, [-(c / 2 - 0.025), c / 2, 0], 0.5),
+      _boxPiece(c * 0.96, 0.05, c * 0.96, PROP_MATS.wood, [0, 0.025, 0], 0.5),
+      _boxPiece(c * 0.96, 0.05, c * 0.96, PROP_MATS.wood, [0, c - 0.025, 0], 0.5),
+      _boxPiece(0.08, c, 0.08, PROP_MATS.darkWood, [c / 2 - 0.04, c / 2, c / 2 - 0.04], 0.3),
+      _boxPiece(0.08, c, 0.08, PROP_MATS.darkWood, [-(c / 2 - 0.04), c / 2, -(c / 2 - 0.04)], 0.3),
+    ];
+    defs.push({ id: 'crate', name: 'Wooden crate', pos: [7.5, 0, -5.5], rotY: -0.2, group: g,
+      bodyH: [c / 2, c / 2, c / 2], bodyY: c / 2, pieces,
+      sound: 'break-wood', threshold: 5.5, hard: 10, burst: 0xa9803e, burstN: 24 });
+  }
+  // 3 — Ringside broadcast table. The big payoff: top splits, legs scatter,
+  // papers + mic + cups fly. (The far commentator desk by the stage stays.)
+  {
+    const W = 1.2 * S, D = 0.5 * S, topY = 0.35 * S;
+    const g = new THREE.Group();
+    g.add(_mesh(new THREE.BoxGeometry(W, 0.06, D), PROP_MATS.cloth, 0, topY, 0));
+    g.add(_mesh(new THREE.BoxGeometry(W, 0.3, 0.05), PROP_MATS.cloth, 0, topY - 0.2, -D / 2 + 0.025));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1])
+      g.add(_mesh(new THREE.BoxGeometry(0.12, topY, 0.12), PROP_MATS.darkWood, sx * (W / 2 - 0.15), topY / 2, sz * (D / 2 - 0.15)));
+    g.add(_mesh(new THREE.BoxGeometry(0.5, 0.012, 0.35), PROP_MATS.paper, -1.0, topY + 0.04, 0.2));
+    g.add(_mesh(new THREE.BoxGeometry(0.5, 0.012, 0.35), PROP_MATS.paper, 0.1, topY + 0.04, -0.3, 0.4));
+    g.add(_mesh(new THREE.BoxGeometry(0.5, 0.012, 0.35), PROP_MATS.paper, 1.1, topY + 0.04, 0.25, -0.3));
+    g.add(_mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 10), PROP_MATS.black, 0.7, topY + 0.18, 0.4));
+    const micBall = _mesh(new THREE.SphereGeometry(0.07, 10, 8), PROP_MATS.black, 0.7, topY + 0.36, 0.4);
+    g.add(micBall);
+    g.add(_mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.22, 12), PROP_MATS.cupRed, -0.5, topY + 0.14, -0.45));
+    g.add(_mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.22, 12), PROP_MATS.paper, 1.4, topY + 0.14, -0.4));
+    const pieces = [
+      _boxPiece(W / 2, 0.06, D, PROP_MATS.cloth, [-W / 4, topY, 0], 1.2),
+      _boxPiece(W / 2, 0.06, D, PROP_MATS.cloth, [W / 4, topY, 0], 1.2),
+      _boxPiece(0.12, topY, 0.12, PROP_MATS.darkWood, [-(W / 2 - 0.15), topY / 2, D / 2 - 0.15], 0.4),
+      _boxPiece(0.12, topY, 0.12, PROP_MATS.darkWood, [W / 2 - 0.15, topY / 2, D / 2 - 0.15], 0.4),
+      _boxPiece(0.12, topY, 0.12, PROP_MATS.darkWood, [-(W / 2 - 0.15), topY / 2, -(D / 2 - 0.15)], 0.4),
+      _boxPiece(0.12, topY, 0.12, PROP_MATS.darkWood, [W / 2 - 0.15, topY / 2, -(D / 2 - 0.15)], 0.4),
+      _boxPiece(0.5, 0.012, 0.35, PROP_MATS.paper, [-1.0, topY + 0.04, 0.2], 0.03, 0.5, 0.8),
+      _boxPiece(0.5, 0.012, 0.35, PROP_MATS.paper, [0.1, topY + 0.04, -0.3], 0.03, 0.5, 0.8),
+      _boxPiece(0.5, 0.012, 0.35, PROP_MATS.paper, [1.1, topY + 0.04, 0.25], 0.03, 0.5, 0.8),
+      _cylPiece(0.05, 0.05, 0.4, PROP_MATS.black, [0.7, topY + 0.2, 0.4], 0.2),
+      _cylPiece(0.09, 0.07, 0.22, PROP_MATS.cupRed, [-0.5, topY + 0.14, -0.45], 0.1),
+      _cylPiece(0.09, 0.07, 0.22, PROP_MATS.paper, [1.4, topY + 0.14, -0.4], 0.1),
+    ];
+    defs.push({ id: 'table', name: 'Ringside table', pos: [0, 0, 8.4], rotY: 0, group: g,
+      bodyH: [W / 2, topY / 2, D / 2], bodyY: topY / 2, pieces,
+      sound: 'break-wood', threshold: 6.0, hard: 10, burst: 0xd8d8d8, burstN: 24 });
+  }
+  // 4 — Potted plant, ringside. Ceramic pot shatters, soil puffs, leaves drift.
+  {
+    const r = 0.18 * S, h = 0.22 * S;
+    const g = new THREE.Group();
+    g.add(_mesh(new THREE.CylinderGeometry(r, r * 0.78, h, 12), PROP_MATS.terra, 0, h / 2, 0));
+    g.add(_mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.04, 12), PROP_MATS.soil, 0, h - 0.02, 0));
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1;
+      const stem = _mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 6), PROP_MATS.leaf, Math.cos(a) * 0.15, h + 0.4, Math.sin(a) * 0.15);
+      stem.rotation.z = Math.cos(a) * 0.35; stem.rotation.x = -Math.sin(a) * 0.35;
+      g.add(stem);
+      const leaf = _mesh(new THREE.ConeGeometry(0.28, 0.8, 6), PROP_MATS.leaf, Math.cos(a) * 0.35, h + 0.85, Math.sin(a) * 0.35);
+      leaf.rotation.z = Math.cos(a) * 0.5; leaf.rotation.x = -Math.sin(a) * 0.5;
+      g.add(leaf);
+    }
+    const pieces = [];
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      pieces.push(_boxPiece(0.3, 0.34, 0.06, PROP_MATS.terra, [Math.cos(a) * 0.45, h / 2, Math.sin(a) * 0.45], 0.3));
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.7 + 0.5;
+      pieces.push(_boxPiece(0.55, 0.02, 0.28, PROP_MATS.leaf, [Math.cos(a) * 0.4, h + 0.7 + i * 0.1, Math.sin(a) * 0.4], 0.05, 0.6, 0.9));
+    }
+    defs.push({ id: 'plant', name: 'Potted plant', pos: [-8.5, 0, -4.2], rotY: 0.8, group: g,
+      bodyShape: 'cyl', bodyR: [r, r * 0.78], bodyH: [0, h / 2, 0], bodyY: h / 2, pieces,
+      sound: 'break-ceramic', threshold: 4.0, hard: 9, burst: 0x6b4a2f, burstN: 20 });
+  }
+  // 5 — Trophy case. Glass panels shatter, the gold trophy bounces away.
+  {
+    const W = 0.8 * S, D = 0.35 * S, baseH = 0.08 * S, glassH = 0.183 * S;
+    const g = new THREE.Group();
+    g.add(_mesh(new THREE.BoxGeometry(W, baseH, D), PROP_MATS.darkWood, 0, baseH / 2, 0));
+    g.add(_mesh(new THREE.BoxGeometry(W, glassH, 0.03), PROP_MATS.glass, 0, baseH + glassH / 2, D / 2 - 0.015));
+    g.add(_mesh(new THREE.BoxGeometry(W, glassH, 0.03), PROP_MATS.glass, 0, baseH + glassH / 2, -(D / 2 - 0.015)));
+    g.add(_mesh(new THREE.BoxGeometry(0.03, glassH, D), PROP_MATS.glass, W / 2 - 0.015, baseH + glassH / 2, 0));
+    g.add(_mesh(new THREE.BoxGeometry(0.03, glassH, D), PROP_MATS.glass, -(W / 2 - 0.015), baseH + glassH / 2, 0));
+    g.add(_mesh(new THREE.BoxGeometry(W, 0.06, D), PROP_MATS.darkWood, 0, baseH + glassH + 0.03, 0));
+    g.add(_mesh(new THREE.BoxGeometry(0.2, 0.06, 0.2), PROP_MATS.gold, 0, baseH + 0.03, 0));
+    g.add(_mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.2, 8), PROP_MATS.gold, 0, baseH + 0.16, 0));
+    g.add(_mesh(new THREE.CylinderGeometry(0.16, 0.08, 0.25, 12), PROP_MATS.gold, 0, baseH + 0.38, 0));
+    const topY = baseH + glassH + 0.06;
+    const pieces = [
+      _boxPiece(W, glassH, 0.03, PROP_MATS.glass, [0, baseH + glassH / 2, D / 2 - 0.015], 0.2),
+      _boxPiece(W, glassH, 0.03, PROP_MATS.glass, [0, baseH + glassH / 2, -(D / 2 - 0.015)], 0.2),
+      _boxPiece(0.03, glassH, D, PROP_MATS.glass, [W / 2 - 0.015, baseH + glassH / 2, 0], 0.2),
+      _boxPiece(0.03, glassH, D, PROP_MATS.glass, [-(W / 2 - 0.015), baseH + glassH / 2, 0], 0.2),
+      _boxPiece(W, 0.06, D, PROP_MATS.darkWood, [0, topY - 0.03, 0], 0.5),
+      _boxPiece(W, baseH, D, PROP_MATS.darkWood, [0, baseH / 2, 0], 0.8),
+      _cylPiece(0.16, 0.1, 0.5, PROP_MATS.gold, [0, baseH + 0.3, 0], 0.8),
+    ];
+    // Rotated 90° so the case faces the ring from the +X side: swap the
+    // body's X/Z half-extents to match.
+    defs.push({ id: 'trophy', name: 'Trophy case', pos: [8.5, 0, 2.5], rotY: Math.PI / 2, group: g,
+      bodyH: [D / 2, topY / 2, W / 2], bodyY: topY / 2, pieces,
+      sound: 'break-glass', threshold: 5.0, hard: 10, burst: 0xbfe8ff, burstN: 28 });
+  }
+  // 6 — Folding chair. Collapses into seat, backrest, and leg frames.
+  {
+    const w = 0.28 * S, seatY = 0.16 * S;
+    const g = new THREE.Group();
+    g.add(_mesh(new THREE.BoxGeometry(w, 0.05, w), PROP_MATS.chairBlue, 0, seatY, 0));
+    const back = _mesh(new THREE.BoxGeometry(w, 0.3 * S, 0.05), PROP_MATS.chairBlue, 0, seatY + 0.48, -w / 2 + 0.02);
+    back.rotation.x = -0.12; g.add(back);
+    g.add(_mesh(new THREE.BoxGeometry(w * 0.95, seatY, 0.06), PROP_MATS.steel, 0, seatY / 2, w / 2 - 0.03));
+    g.add(_mesh(new THREE.BoxGeometry(w * 0.95, seatY, 0.06), PROP_MATS.steel, 0, seatY / 2, -(w / 2 - 0.03)));
+    const pieces = [
+      _boxPiece(w, 0.05, w, PROP_MATS.chairBlue, [0, seatY, 0], 0.5),
+      _boxPiece(w, 0.3 * S, 0.05, PROP_MATS.chairBlue, [0, seatY + 0.48, -w / 2 + 0.02], 0.5),
+      _boxPiece(w * 0.95, seatY, 0.06, PROP_MATS.steel, [0, seatY / 2, w / 2 - 0.03], 0.5),
+      _boxPiece(w * 0.95, seatY, 0.06, PROP_MATS.steel, [0, seatY / 2, -(w / 2 - 0.03)], 0.5),
+    ];
+    defs.push({ id: 'chair', name: 'Folding chair', pos: [-2.5, 0, -8.6], rotY: Math.PI, group: g,
+      bodyH: [w / 2, 0.5, w / 2], bodyY: 0.5, pieces,
+      sound: 'break-metal', threshold: 4.5, hard: 9, burst: 0x9aa0a8, burstN: 16 });
+  }
+  // 7 — Pyramid of plastic cups (3-2-1). Breaks on a touch — pure comedy.
+  {
+    const g = new THREE.Group();
+    const cupMats = [PROP_MATS.cupRed, PROP_MATS.cupBlue, PROP_MATS.cupYellow];
+    const spots = [[-0.24, 0.09, 0], [0, 0.09, 1], [0.24, 0.09, 2], [-0.12, 0.27, 1], [0.12, 0.27, 0], [0, 0.45, 2]];
+    for (const [x, y, ci] of spots) g.add(_mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.18, 12), cupMats[ci], x, y, 0));
+    const pieces = spots.map(([x, y, ci]) => _cylPiece(0.09, 0.07, 0.18, cupMats[ci], [x, y, 0], 0.05, 0.15, 0.3));
+    defs.push({ id: 'cups', name: 'Cup pyramid', pos: [4.5, 0, 7.6], rotY: -0.4, group: g,
+      bodyH: [0.4, 0.27, 0.12], bodyY: 0.27, pieces,
+      sound: 'break-cups', threshold: 1.0, hard: 1.0, burst: 0xffffff, burstN: 12 });
+  }
+
+  for (const def of defs) {
+    const prop = { ...def, broken: false, pos: new THREE.Vector3(def.pos[0], 0, def.pos[2]) };
+    prop.quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), def.rotY);
+    prop.group.position.set(def.pos[0], 0, def.pos[2]);
+    prop.group.rotation.y = def.rotY;
+    scene.add(prop.group);
+    let shape;
+    if (def.bodyShape === 'cyl') shape = new CANNON.Cylinder(def.bodyR[0], def.bodyR[1], def.bodyH[1] * 2, 10);
+    else shape = new CANNON.Box(new CANNON.Vec3(def.bodyH[0], def.bodyH[1], def.bodyH[2]));
+    const body = new CANNON.Body({ mass: 0, shape });
+    body.position.set(def.pos[0], def.bodyY, def.pos[2]);
+    body.updateAABB(); // cannon-es computes the AABB in the constructor at the origin and never refreshes a static body — without this the broadphase thinks every prop sits at the ring centre (0,0,0) and real hits never register
+    body.addEventListener('collide', _propCollide(prop));
+    world.addBody(body);
+    prop.body = body;
+    DESTRUCTIBLES.push(prop);
+  }
+}
+
+function _propCollide(prop) {
+  return (e) => {
+    if (prop.broken) return;
+    const hit = bodyToCat.get(e.body.id);
+    const impact0 = Math.abs(e.contact ? e.contact.getImpactVelocityAlongNormal() : 0);
+    // Collide log (only recorded when a probe asks for it): EVERY invocation,
+    // cat or not, so a missed break can be diagnosed.
+    if (typeof window !== 'undefined' && window.__propLog) {
+      window.__propLog.push({ prop: prop.id, otherId: e.body.id, isCat: !!hit, impact: Math.round(impact0 * 100) / 100, t: Math.round(performance.now() / 10) / 100 });
+      if (window.__propLog.length > 80) window.__propLog.shift();
+    }
+    if (!hit) return; // only cats break props — pieces and the floor never do
+    const cat = hit.cat;
+    const impact = impact0;
+    const now = performance.now() / 1000;
+    const flying = (cat.thrownAt >= 0 && now - cat.thrownAt < 2) || (cat.pounceAt > 0 && now - cat.pounceAt < 0.9);
+    if (impact < prop.threshold) return;
+    if (!flying && impact < prop.hard) return; // a walking cat just bumps it
+    const v = e.body.velocity;
+    const dir = new CANNON.Vec3(v.x, 0, v.z);
+    if (dir.lengthSquared() < 0.01) dir.set(1, 0, 0);
+    dir.normalize();
+    const p = e.body.position;
+    breakProp(prop, new THREE.Vector3(p.x, p.y, p.z), dir);
+  };
+}
+
+function _spawnPiece(prop, def, dir) {
+  const mat = def.mat.clone();
+  mat.transparent = true; // fades out with the piece; the whole-mesh copy is untouched
+  const mesh = new THREE.Mesh(def.geo, mat);
+  mesh.castShadow = true;
+  const off = new THREE.Vector3(def.off[0], def.off[1], def.off[2]);
+  off.applyQuaternion(prop.quat);
+  mesh.position.set(prop.pos.x + off.x, prop.pos.y + off.y, prop.pos.z + off.z);
+  mesh.quaternion.copy(prop.quat);
+  scene.add(mesh);
+  let shape;
+  if (def.shape === 'cyl') shape = new CANNON.Cylinder(def.r[0], def.r[1], def.hh, 10);
+  else if (def.shape === 'sphere') shape = new CANNON.Sphere(def.r);
+  else shape = new CANNON.Box(new CANNON.Vec3(def.h[0], def.h[1], def.h[2]));
+  const body = new CANNON.Body({ mass: def.mass, shape });
+  body.position.set(mesh.position.x, mesh.position.y, mesh.position.z);
+  body.quaternion.set(mesh.quaternion.x, mesh.quaternion.y, mesh.quaternion.z, mesh.quaternion.w);
+  body.updateAABB(); // fresh AABB at the spawn pose (dynamic bodies refresh each step, but the first step should not use the origin AABB)
+  body.linearDamping = def.damp ?? 0.1;
+  body.angularDamping = def.adamp ?? 0.2;
+  body.velocity.set(
+    dir.x * (2.5 + Math.random() * 3) + (Math.random() - 0.5) * 2,
+    2 + Math.random() * 2.5,
+    dir.z * (2.5 + Math.random() * 3) + (Math.random() - 0.5) * 2);
+  body.angularVelocity.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+  body.wakeUp();
+  world.addBody(body);
+  PROP_PIECES.push({ prop, mesh, body, born: performance.now() / 1000, op0: mat.opacity });
+}
+
+function breakProp(prop, hitPos, hitDir) {
+  if (!prop || prop.broken) return false;
+  prop.broken = true;
+  prop.group.visible = false;
+  world.removeBody(prop.body);
+  const dir = hitDir || new CANNON.Vec3(1, 0, 0);
+  for (const def of prop.pieces) _spawnPiece(prop, def, dir);
+  playSfx(prop.sound);
+  spawnDebrisBurst(hitPos || prop.pos, prop.burst, prop.burstN || 22);
+  return true;
+}
+
+function spawnDebrisBurst(pos, color, count = 22) {
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array(count * 3);
+  const vels = [];
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = pos.x; positions[i * 3 + 1] = Math.max(0.3, pos.y); positions[i * 3 + 2] = pos.z;
+    vels.push(new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3 + 1, (Math.random() - 0.5) * 4));
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({ size: 0.06 * S, color, transparent: true, opacity: 1, depthWrite: false });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  scene.add(pts);
+  debrisBursts.push({ pts, vels, life: 0, maxLife: 0.9 });
+}
+
+function updateDestructibles(dt) {
+  const now = performance.now() / 1000;
+  for (let i = PROP_PIECES.length - 1; i >= 0; i--) {
+    const pc = PROP_PIECES[i];
+    const age = now - pc.born;
+    pc.mesh.position.copy(pc.body.position);
+    pc.mesh.quaternion.copy(pc.body.quaternion);
+    if (age > PROP_REMOVE_AFTER || pc.body.position.y < -5 ||
+        Math.abs(pc.body.position.x) > 45 * S || Math.abs(pc.body.position.z) > 45 * S) {
+      scene.remove(pc.mesh);
+      world.removeBody(pc.body);
+      PROP_PIECES.splice(i, 1);
+      continue;
+    }
+    if (age > PROP_FADE_AFTER) {
+      const k = 1 - (age - PROP_FADE_AFTER) / (PROP_REMOVE_AFTER - PROP_FADE_AFTER);
+      pc.mesh.material.opacity = pc.op0 * Math.max(0, k);
+    }
+  }
+  for (let i = debrisBursts.length - 1; i >= 0; i--) {
+    const b = debrisBursts[i];
+    b.life += dt;
+    const pos = b.pts.geometry.attributes.position;
+    for (let j = 0; j < b.vels.length; j++) {
+      b.vels[j].y -= 9.82 * dt * 0.6;
+      pos.array[j * 3] += b.vels[j].x * dt;
+      pos.array[j * 3 + 1] += b.vels[j].y * dt;
+      pos.array[j * 3 + 2] += b.vels[j].z * dt;
+      if (pos.array[j * 3 + 1] < 0.02) { pos.array[j * 3 + 1] = 0.02; b.vels[j].y *= -0.3; b.vels[j].x *= 0.7; b.vels[j].z *= 0.7; }
+    }
+    pos.needsUpdate = true;
+    b.pts.material.opacity = Math.max(0, 1 - b.life / b.maxLife);
+    if (b.life >= b.maxLife) {
+      scene.remove(b.pts); b.pts.geometry.dispose(); b.pts.material.dispose();
+      debrisBursts.splice(i, 1);
+    }
+  }
+}
+
+function resetDestructibles() {
+  for (const pc of PROP_PIECES) { scene.remove(pc.mesh); world.removeBody(pc.body); }
+  PROP_PIECES.length = 0;
+  for (const b of debrisBursts) scene.remove(b.pts);
+  debrisBursts.length = 0;
+  for (const prop of DESTRUCTIBLES) {
+    if (prop.broken) {
+      prop.broken = false;
+      prop.group.visible = true;
+      world.addBody(prop.body);
+    }
+  }
+}
+buildDestructibles();
 
 // --- Ragdoll rig (shape-agnostic: physics bodies only) ---
 // Standing cat height derives from CAT_RING_SCALE; part sizes are fractions
@@ -1355,7 +1748,7 @@ function createRagdollCat({ name, isPlayer = false, spawnIndex = 0, visualMode =
     bodies: { torso, head, foreL, foreR, hindL, hindR },
     constraints,
     visual: null, visualParts: null, visualMode, glb: null,
-    state: 'in', // 'in' | 'out' (counted out) | 'ko' | 'waiting' (KOTR queue)
+    state: 'in', // 'in' | 'ko' | 'waiting' (KOTR queue)
     hp: HP_MAX, maxHp: HP_MAX, koPending: false,
     outTimer: 0, reentryCooldownUntil: 0, ropeBrushUntil: 0,
     aiOverride: false, // test API: let the AI drive the player cat
@@ -2093,7 +2486,7 @@ function updateAI(cat, dt) {
   }
 }
 
-// --- Match engine: pin / KO / count-out / last cat standing / King of the Ring ---
+// --- Match engine: pin / KO / last cat standing / King of the Ring ---
 const Match = {
   type: 'ffa',          // 'ffa' | 'kotR' | 'lcs'
   state: 'setup',       // 'setup' | 'entrances' | 'fighting' | 'over'
@@ -2118,6 +2511,7 @@ function startMatch(type) {
   Match.queue = [];
   Match.message = '';
   for (let i = 0; i < Match.fighters.length; i++) resetCatToSpawn(Match.fighters[i], i);
+  resetDestructibles();
   if (type === 'kotR') {
     Match.champion = Match.fighters[0];
     // Queue = challengers still waiting to enter. fighters[1] is already in
@@ -2173,6 +2567,7 @@ function endMatchToSetup() {
   Match.pin = { target: null, by: null, t: 0 };
   Match.message = '';
   for (const c of cats) if (c.state !== 'waiting') resetCatToSpawn(c, c.spawnIndex);
+  resetDestructibles();
   document.getElementById('setupPanel').hidden = false;
   document.getElementById('winnerPanel').hidden = true;
   document.getElementById('endMatchBtn').style.display = 'none';
@@ -2300,6 +2695,7 @@ function startTraining() {
   Match.message = 'Training — nothing here can hurt you';
   resetCatToSpawn(player, player.spawnIndex);
   resetCatToSpawn(dummy, dummy.spawnIndex);
+  resetDestructibles();
   player.hp = player.maxHp;
   dummy.hp = dummy.maxHp;
   document.getElementById('winnerPanel').hidden = true;
@@ -2779,7 +3175,7 @@ const Net = {
   guestInput: null, guestBlock: false, lastMove: { x: 0, z: 0, mag: 0 },
   prevSnap: null, latestSnap: null, seenEvt: new Set(),
   snapTimer: 0, inputTimer: 0, _lastHow: null,
-  prevHp: {}, prevGrab: {}, prevPounceAt: {}, prevThrownAt: {}, prevState: {}, prevOutFloor: {}, prevPin: null,
+  prevHp: {}, prevGrab: {}, prevPounceAt: {}, prevThrownAt: {}, prevState: {}, prevPin: null,
   leftIntentionally: false, reconnecting: false, reconnectTimer: null, reconnectDeadline: 0,
 };
 function mpIsGuest() { return Net.active && !Net.isHost; }
@@ -3103,7 +3499,7 @@ function startMpMatch() {
   beatStart = performance.now() / 1000;
   playBell('start');
   Net.prevHp = {}; Net.prevGrab = {}; Net.prevPounceAt = {}; Net.prevThrownAt = {};
-  Net.prevState = {}; Net.prevOutFloor = {}; Net.prevPin = null;
+  Net.prevState = {}; Net.prevPin = null;
   Net.prevSnap = null; Net.latestSnap = null; Net.seenEvt = new Set();
   Net.snapTimer = 0; Net.inputTimer = 0; Net.guestInput = null;
   Net._lastHow = null;
@@ -3215,9 +3611,6 @@ function mpCollectEvents() {
       push('throw', { slot: cat.lastHitBy ? mpSlotOf(cat.lastHitBy) : slot, target: slot });
     }
     Net.prevThrownAt[slot] = cat.thrownAt;
-    const outFloor = Math.floor(cat.outTimer);
-    if (cat.outTimer > 0.5 && outFloor > (Net.prevOutFloor[slot] || 0)) push('count', { slot, n: outFloor });
-    Net.prevOutFloor[slot] = outFloor;
     if (cat.state === 'ko' && Net.prevState[slot] === 'in') push('ko', { slot });
     Net.prevState[slot] = cat.state;
   }
@@ -3311,7 +3704,6 @@ function mpPlaySnapEvents(snap) {
       case 'pinStart': playBank('growl', mpCatForSlot(ev.target)); break;
       case 'pinTick': playBell('tick'); break;
       case 'ko': playSfx('slam'); break;
-      case 'count': playBell('tick'); break;
       case 'bell': playBell('start'); break;
       default: break; // kickOut / win: the message + endMatch carry them
     }
@@ -3366,7 +3758,7 @@ document.getElementById('mpReadyBtn').addEventListener('click', () => mpSetReady
 document.getElementById('mpLeaveBtn').addEventListener('click', () => closeLobby());
 
 // Per-frame Training upkeep, called from updateMatch (which returns early
-// for training before any KO / count-out / pin logic runs).
+// for training before any KO / pin logic runs).
 function updateTraining(dt) {
   const player = playerCat();
   const dummy = Training.dummy;
@@ -3418,11 +3810,10 @@ function onFall(winner, loser, how) {
   if (loser.state !== 'in') return;
   if (Net.active && Net.isHost) Net._lastHow = how; // so endMatch can report it to the guest
   Match.falls++;
-  loser.state = how === 'count-out' ? 'out' : 'ko';
+  loser.state = 'ko';
   if (loser.grabbing) releaseGrab(loser);
   if (loser.grabbedBy) releaseGrab(loser.grabbedBy);
   if (how === 'pin') Match.message = `PIN! ${winner ? winner.name : 'Nobody'} beats ${loser.name}`;
-  else if (how === 'count-out') Match.message = `COUNTED OUT — ${loser.name} never made it back!`;
   else Match.message = `${loser.name} is knocked out!`;
   if (how === 'pin') cheerBurst();
   // KO celebration (FFA ends the match right below, and endMatch celebrates there).
@@ -3497,7 +3888,7 @@ function updatePin(dt) {
   }
 }
 
-// Outside the ring, for the count: past the ropes and low, or well clear.
+// Outside the ring, for out-of-ring tracking: past the ropes and low, or well clear.
 function isOutsideRing(cat) {
   const p = cat.bodies.torso.position;
   const r = Math.hypot(p.x, p.z);
@@ -3505,12 +3896,8 @@ function isOutsideRing(cat) {
 }
 
 function updateMatch(dt) {
-  if (Match.type === 'training') { updateTraining(dt); return; } // no KO, count-out, pin or win here
+  if (Match.type === 'training') { updateTraining(dt); return; } // no KO, pin or win here
   if (Match.state !== 'fighting') return;
-  // The count only runs while the fight is inside: if EVERYONE is outside
-  // brawling, the count pauses (it punishes stalling outside, not an
-  // outside brawl — or every spill would end the match in 10 s).
-  const anyInside = Match.fighters.some((c) => c.state === 'in' && !isOutsideRing(c));
   for (const cat of Match.fighters) {
     if (Match.state !== 'fighting') break;
     if (cat.state !== 'in') continue;
@@ -3518,18 +3905,14 @@ function updateMatch(dt) {
     if (cat.koPending) { cat.koPending = false; onFall(cat.lastHitBy, cat, 'ko'); continue; }
     const p = cat.bodies.torso.position;
     const r = Math.hypot(p.x, p.z);
-    // Outside the ring: the 10-count runs. Fighting outside is legal —
-    // only staying out loses the fall.
+    // Outside the ring: extreme rules, no count-out. Fighting outside is
+    // legal and staying out never loses the fall. outTimer still ticks as
+    // a plain "time spent outside" tracker — the AI uses it to head back
+    // in after a while, the anti-stall mechanism now that no count forces
+    // cats back in.
     const outside = isOutsideRing(cat);
-    if (outside) {
-      if (anyInside) {
-        cat.outTimer += dt;
-        if (cat.outTimer >= 10) { onFall(cat.lastHitBy, cat, 'count-out'); continue; }
-      }
-      // else: everyone is outside — the count pauses while the brawl is out here.
-    } else {
-      cat.outTimer = 0;
-    }
+    if (outside) cat.outTimer += dt;
+    else cat.outTimer = 0;
     // Re-entry assist: close to the edge and moving inward, hop the apron.
     updateReentry(cat);
     // Rope brush: shoving past a rope line at speed makes it wobble.
@@ -3553,7 +3936,7 @@ function updateMatch(dt) {
 // pressed against the apron has ~zero velocity (the wall stops it), but its
 // move direction still points in — while a frozen, idle, or merely drifting
 // cat (knocked, jostled, landing) has no fresh intent and must NOT hop,
-// or count-outs break and idle cats bounce themselves back in.
+// or idle cats bounce themselves back in.
 function updateReentry(cat) {
   const now = performance.now() / 1000;
   if (now < cat.reentryCooldownUntil) return;
@@ -4188,6 +4571,82 @@ function synthBellLow(ctx) {
     o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 2.1);
   }
 }
+// Break sounds (synth fallbacks; Kyle can drop real recordings at the file
+// slots in SFX_DEFS below — same path/name, no code change).
+function synthBreakCardboard(ctx) {
+  const t = ctx.currentTime;
+  const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+  n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t); n.stop(t + 0.3);
+  synthThud(ctx, 70, 0.2, 0.35);
+}
+function synthBreakWood(ctx) {
+  const t = ctx.currentTime;
+  for (const [dt, gain] of [[0, 0.5], [0.06, 0.3]]) {
+    const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, t + dt); g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.15);
+    n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t + dt); n.stop(t + dt + 0.2);
+  }
+  synthThud(ctx, 60, 0.3, 0.5);
+}
+function synthBreakCeramic(ctx) {
+  const t = ctx.currentTime;
+  const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
+  const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 3000;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+  n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t); n.stop(t + 0.35);
+  for (const [freq, dt] of [[2200, 0], [2900, 0.04], [1800, 0.09]]) {
+    const o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    og.gain.setValueAtTime(0.12, t + dt); og.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.25);
+    o.connect(og); og.connect(ctx.destination); o.start(t + dt); o.stop(t + dt + 0.3);
+  }
+}
+function synthBreakGlass(ctx) {
+  const t = ctx.currentTime;
+  const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
+  const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 5000;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+  n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t); n.stop(t + 0.45);
+  for (const [freq, dt] of [[3200, 0], [4100, 0.05], [2600, 0.1]]) {
+    const o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    og.gain.setValueAtTime(0.1, t + dt); og.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.3);
+    o.connect(og); og.connect(ctx.destination); o.start(t + dt); o.stop(t + dt + 0.35);
+  }
+}
+function synthBreakMetal(ctx) {
+  const t = ctx.currentTime;
+  for (const freq of [220, 331]) {
+    const o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = 'square'; o.frequency.value = freq;
+    og.gain.setValueAtTime(0.12, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    o.connect(og); og.connect(ctx.destination); o.start(t); o.stop(t + 0.4);
+  }
+  const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2500; f.Q.value = 3;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+  n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t); n.stop(t + 0.25);
+}
+function synthBreakCups(ctx) {
+  const t = ctx.currentTime;
+  for (let i = 0; i < 5; i++) {
+    const dt = i * 0.03;
+    const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.2, t + dt); g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.05);
+    n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t + dt); n.stop(t + dt + 0.06);
+  }
+  synthThud(ctx, 120, 0.12, 0.2);
+}
 const SFX_DEFS = {
   impact: { file: 'assets/sfx/impact.mp3', synth: (ctx) => synthThud(ctx, 90, 0.18, 0.5) },
   whoosh: { file: 'assets/sfx/whoosh.mp3', synth: synthWhoosh },
@@ -4199,6 +4658,12 @@ const SFX_DEFS = {
   pyro:   { file: 'assets/sfx/pyro.mp3', synth: synthPyroBoom },
   'count-beep': { file: 'assets/sfx/count-beep.mp3', synth: synthBellTick },
   fanfare: { file: 'assets/sfx/fanfare.mp3', synth: synthFanfare },
+  'break-cardboard': { file: 'assets/sfx/break-cardboard.mp3', synth: synthBreakCardboard },
+  'break-wood': { file: 'assets/sfx/break-wood.mp3', synth: synthBreakWood },
+  'break-ceramic': { file: 'assets/sfx/break-ceramic.mp3', synth: synthBreakCeramic },
+  'break-glass': { file: 'assets/sfx/break-glass.mp3', synth: synthBreakGlass },
+  'break-metal': { file: 'assets/sfx/break-metal.mp3', synth: synthBreakMetal },
+  'break-cups': { file: 'assets/sfx/break-cups.mp3', synth: synthBreakCups },
 };
 const sfxCache = {}; // name -> AudioBuffer | 'synth'
 async function playSfx(name) {
@@ -5327,9 +5792,9 @@ function updateCatClips() {
     const down = torsoUp(cat).y < 0.25;
     const gy = groundYAt(p.x, p.z);
     const airborne = p.y > gy + 0.51 * CAT_H + 0.12;
-    // 1. KO / out: stay down. Down-stopped: get up through
+    // 1. KO: stay down. Down-stopped: get up through
     // 'from laying to sitting' (once per ~2.5 s) instead of snapping to 'laying'.
-    if (cat.state === 'out' || cat.state === 'ko') {
+    if (cat.state === 'ko') {
       setRagdollMode(cat, false);
       playCatClip(cat, 'laying', true); continue;
     }
@@ -5482,9 +5947,9 @@ function selectPlayer(cat) {
 
 // --- Setup panel + HUD ---
 const MATCH_DESCS = {
-  ffa: 'First pin, KO, or count-out wins. 2–4 cats.',
-  kotR: 'One champion defends the crown. Challengers enter one at a time — pin, KO, or count out the champion to take it.',
-  lcs: 'Pin, KO, or count out your rivals. Last cat in the ring wins.',
+  ffa: 'First pin or KO wins. 2–4 cats. Extreme rules — no count-out.',
+  kotR: 'One champion defends the crown. Challengers enter one at a time — pin or KO the champion to take it. Extreme rules — no count-out.',
+  lcs: 'Pin or KO your rivals. Last cat in the ring wins. Extreme rules — no count-out.',
 };
 let selectedMatchType = 'ffa';
 
@@ -5652,15 +6117,6 @@ function updateHUD() {
   } else {
     pinEl.textContent = '';
   }
-  // Referee count: the cat furthest into an outside 10-count.
-  const countEl = document.getElementById('hudCount');
-  let counting = null;
-  for (const c of Match.fighters) {
-    if (c.state === 'in' && c.outTimer > 0.5 && (!counting || c.outTimer > counting.outTimer)) counting = c;
-  }
-  countEl.textContent = (counting && Match.state === 'fighting')
-    ? `COUNT ${Math.min(10, Math.floor(counting.outTimer) + 1)} — ${counting.name} outside!`
-    : '';
   updateHealthBars();
 }
 
@@ -5778,6 +6234,7 @@ function animate() {
   }
   updateRumble(dt);
   updateRopes(dt);
+  updateDestructibles(dt);
   updateCrowdWave();
   updateSelectPreviews(dt); // character select live previews (setup only)
 
@@ -5853,6 +6310,36 @@ window.__fwfArena = {
       lastBankIdx: () => ({ ...bankLastIdx }),
       vocalAt: (catName) => { const c = findCat(catName); return c ? (c._vocalAt || 0) : null; },
     },
+    // Destructible props (headless probe): list state, fling a cat at one,
+    // or smash one directly (same break path, no physics needed).
+    destructibles: () => DESTRUCTIBLES.map((p) => ({ id: p.id, broken: p.broken, pieces: PROP_PIECES.filter((pc) => pc.prop === p).length, pos: [Math.round(p.pos.x * 100) / 100, Math.round(p.pos.z * 100) / 100] })),
+    propPieces: () => PROP_PIECES.length,
+    flingCatAt: (catName, propId) => {
+      const cat = findCat(catName); const prop = DESTRUCTIBLES.find((p) => p.id === propId);
+      if (!cat || !prop || cat.state !== 'in') return false;
+      const now = performance.now() / 1000;
+      const dx = prop.pos.x - cat.bodies.torso.position.x, dz = prop.pos.z - cat.bodies.torso.position.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const dirX = dx / d, dirZ = dz / d;
+      // Pose OUTSIDE the ring, 2 m short of the prop along the approach line:
+      // the apron is a 1.95 m wall, so a flat fling launched from inside the
+      // ring stops dead against it instead of reaching the prop.
+      let px = prop.pos.x - dirX * 2.0, pz = prop.pos.z - dirZ * 2.0;
+      const pr = Math.hypot(px, pz);
+      if (pr < 5.2) { const k = 5.2 / pr; px *= k; pz *= k; }
+      poseCat(cat, px, Math.max(prop.bodyY, 1.0), pz);
+      const vel = new CANNON.Vec3(dirX * 4.4 * S, 1.5, dirZ * 4.4 * S);
+      for (const part of Object.values(cat.bodies)) { part.wakeUp(); part.velocity.copy(vel); }
+      cat.thrownAt = now; cat.pounceAt = now;
+      return true;
+    },
+    smashProp: (propId) => {
+      const prop = DESTRUCTIBLES.find((p) => p.id === propId);
+      if (!prop) return false;
+      return breakProp(prop, new THREE.Vector3(prop.pos.x, 1, prop.pos.z), new CANNON.Vec3(1, 0, 0));
+    },
+    resetProps: () => { resetDestructibles(); return true; },
+    propLog: () => (window.__propLog || []).slice(),
     spawnDummy: (n) => spawnTestDummies(n),
     removeAllCats: () => [...cats].forEach(removeCat),
     catNames: () => cats.map((c) => c.name),
@@ -5882,7 +6369,6 @@ window.__fwfArena = {
       queue: Match.queue.map((c) => c.name),
       inRing: Match.fighters.filter((c) => c.state === 'in').map((c) => c.name),
       all: Match.fighters.map((c) => ({ name: c.name, state: c.state })),
-      counts: Match.fighters.map((c) => ({ name: c.name, outTimer: Math.round(c.outTimer * 10) / 10 })),
     }),
     // Headless-verification helper: advance the simulation by `seconds` of
     // game time WITHOUT rendering. SwiftShader renders at <1 FPS, so a 3 s
@@ -5927,9 +6413,9 @@ window.__fwfArena = {
         if (Match.state === 'fighting') updateCameraFollow(dt);
         updateHUD();
         updatePyro(dt); // win bursts keep animating after entrances are over
-        updateRumble(dt); updateRopes(dt);
+        updateRumble(dt); updateRopes(dt); updateDestructibles(dt);
       }
-      return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null, entrance: Entrance.active ? { current: Entrance.current ? Entrance.current.name : null, t: Entrance.t } : null, hp: Match.fighters.map((c) => ({ name: c.name, hp: Math.round(c.hp) })), counts: Match.fighters.map((c) => Math.round(c.outTimer * 10) / 10) };
+      return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null, entrance: Entrance.active ? { current: Entrance.current ? Entrance.current.name : null, t: Entrance.t } : null, hp: Match.fighters.map((c) => ({ name: c.name, hp: Math.round(c.hp) })) };
     },
     entrance: () => ({ active: Entrance.active, current: Entrance.current ? Entrance.current.name : null, t: Entrance.t, dur: Entrance.dur, tauntDur: TAUNT_DUR, taunting: Entrance.current ? !!Entrance.current.taunting : false, tauntClip: Entrance.current ? (Entrance.current.tauntClip || null) : null, queue: Entrance.queue.map((c) => c.name), fogPuffs: fogPuffs.length, pyroVisible: pyroPoints.visible, lasersVisible: entranceGroup.visible, lasers: laserCones.length, laserFade: Math.round(Entrance.laserFade * 100) / 100, laserConeVisible: entranceGroup.visible && laserCones.some((cn) => cn.visible), laserSpotIntensity: entranceGroup.visible ? Math.round(Math.max(...laserSpots.map((s) => s.intensity))) : 0, sparklersVisible: sparkPoints.visible, sparklerCount: SPARK_N, pyroN: PYRO_N }),
     // Taunt headshot state: camera-to-head distance, head screen position,
@@ -6012,7 +6498,6 @@ window.__fwfArena = {
     },
     postScreen: () => { const v = new THREE.Vector3(POST_OFFSET, POST_TOP, POST_OFFSET).project(camera); return { x: (v.x + 1) / 2 * window.innerWidth, y: (1 - v.y) / 2 * window.innerHeight, behind: v.z > 1 }; },
     healthBars: () => [...document.querySelectorAll('#healthBars .hb')].map((d) => ({ name: d.querySelector('.hb-name span').textContent, hp: d.querySelector('.hb-hp').textContent, width: d.querySelector('.hb-fill').style.width })),
-    hudCount: () => document.getElementById('hudCount').textContent,
     surfaceY: (x, z) => surfaceYAt(x, z),
     teleport: (name, x, y, z) => { const c = findCat(name); if (c) poseCat(c, x, y, z); },
     setTorsoQuat: (name, x, y, z, w) => { const c = findCat(name); if (c) poseCat(c, c.bodies.torso.position.x, c.bodies.torso.position.y, c.bodies.torso.position.z, new CANNON.Quaternion(x, y, z, w)); },
