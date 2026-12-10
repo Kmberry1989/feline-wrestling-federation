@@ -1,0 +1,1 @@
+{"$schema":"node_modules/wrangler/config-schema.json","compatibility_date":"2025-09-06","compatibility_flags":["nodejs_compat"],"durable_objects":{"bindings":[{"class_name":"FwfRoom","name":"ROOMS"}]},"main":"src/index.ts","migrations":[{"new_sqlite_classes":["FwfRoom"],"tag":"v1"}],"name":"fwf-multiplayer"}

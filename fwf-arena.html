@@ -149,6 +149,32 @@
     border: 1px solid #3a3f4a; background: rgba(8,8,16,0.8); color: #fff; border-radius: 8px;
     padding: 7px 12px; font: 700 13px -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer;
   }
+  /* Online 1v1 lobby — same panel pattern as Belt Studio. */
+  #lobbyPanel { max-height: 92dvh; overflow-y: auto; }
+  .mp-field { margin-bottom: 12px; }
+  .mp-field label { display: block; color: rgba(255,255,255,0.65); font-size: 12px; margin-bottom: 4px; }
+  .mp-field input, .mp-join-row input {
+    width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px;
+    border: 1px solid #3a3f4a; background: #14141c; color: #fff;
+    font: 700 14px -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .mp-cards { display: flex; gap: 10px; margin-bottom: 12px; }
+  .mp-card { flex: 1; min-width: 0; background: #14141c; border: 1px solid #26262e; border-radius: 10px; padding: 10px; }
+  .mp-card-title { font-weight: 800; font-size: 13px; margin-bottom: 6px; }
+  .mp-card canvas { width: 100%; height: auto; display: block; }
+  .mp-card-note { color: rgba(255,255,255,0.6); font-size: 12px; margin-top: 6px; min-height: 15px; }
+  #mpCodeDisplay { text-align: center; margin-bottom: 12px; }
+  .mp-code-label { color: rgba(255,255,255,0.6); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; }
+  .mp-code { font: 900 34px/1.2 -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: 0.3em; color: #f5b301; }
+  .mp-code-hint { color: rgba(255,255,255,0.6); font-size: 12px; }
+  .mp-join-row { display: flex; gap: 8px; margin-bottom: 10px; }
+  .mp-join-row input { flex: 1; text-transform: uppercase; letter-spacing: 0.25em; text-align: center; }
+  /* Opponent-gone / reconnect notice, over the HUD during a match. */
+  #mpWait {
+    position: absolute; top: 110px; left: 50%; transform: translateX(-50%); z-index: 15;
+    background: rgba(8,8,16,0.9); border: 1px solid #f5b301; color: #f5b301; border-radius: 9px;
+    padding: 8px 14px; font: 700 13px -apple-system, "Segoe UI", Roboto, sans-serif; pointer-events: none;
+  }
   #dropOverlay {
     position: absolute; inset: 0; z-index: 30; display: none;
     align-items: center; justify-content: center; pointer-events: none;
@@ -304,6 +330,7 @@
     <button class="type-btn" data-type="kotR">King of the Ring</button>
     <button class="type-btn" data-type="lcs">Last Cat Standing</button>
     <button class="type-btn training-btn" data-type="training">Training</button>
+    <button class="type-btn mp-btn" data-type="multiplayer">Multiplayer</button>
     <button class="type-btn belt-btn" data-type="belt">Belt Studio</button>
   </div>
   <p id="matchTypeDesc">First pin, KO, or count-out wins. 2–4 cats.</p>
@@ -358,6 +385,49 @@
   </div>
   <p class="note" id="beltUnlockNote"></p>
 </div>
+<div id="lobbyPanel" class="panel" hidden>
+  <div class="select-head">
+    <img class="select-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
+    <h2>Online 1v1</h2>
+  </div>
+  <p class="sub">A real-time match against another player. Your belt is your representation — wins count toward belt unlocks.</p>
+  <div class="mp-field">
+    <label for="mpName">Your name</label>
+    <input id="mpName" type="text" maxlength="24" value="Player" autocomplete="off">
+  </div>
+  <div class="mp-cards">
+    <div class="mp-card">
+      <div class="mp-card-title">You — <span id="mpYourName"></span></div>
+      <canvas id="mpYourBelt" width="220" height="64"></canvas>
+      <div class="mp-card-note" id="mpYourCatNote"></div>
+    </div>
+    <div class="mp-card" id="mpOppCard" hidden>
+      <div class="mp-card-title">Opponent — <span id="mpOppName"></span> (<span id="mpOppCat"></span>)</div>
+      <canvas id="mpOppBelt" width="220" height="64"></canvas>
+      <div class="mp-card-note" id="mpOppReady"></div>
+    </div>
+  </div>
+  <div id="mpCodeDisplay" hidden>
+    <div class="mp-code-label">Room code</div>
+    <div class="mp-code" id="mpCodeValue"></div>
+    <div class="mp-code-hint" id="mpCodeHint"></div>
+  </div>
+  <div class="row">
+    <button id="mpCreateBtn" class="primary">Create room</button>
+  </div>
+  <div class="mp-join-row">
+    <input id="mpCodeInput" type="text" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <button id="mpJoinBtn">Join room</button>
+  </div>
+  <p class="err" id="mpError"></p>
+  <p class="note" id="mpStatus"></p>
+  <div class="row">
+    <button id="mpReadyBtn" class="primary" disabled>Ready</button>
+    <button id="mpLeaveBtn">Back to setup</button>
+  </div>
+  <p class="note">Wins count toward belt unlocks (1 win unlocks Silver). Gold stays King of the Ring-only — there is no King of the Ring in 1v1. No late join: if your opponent leaves, you wait up to 30 seconds for them to reconnect.</p>
+</div>
+<div id="mpWait" hidden></div>
 <div id="dropOverlay">Drop a cat GLB to load it</div>
 <script type="module">
 import * as THREE from 'three';
@@ -1954,6 +2024,7 @@ function onTorsoImpact(cat, e) {
 // --- Simple AI: approach, grab, throw, pounce, block ---
 function updateAI(cat, dt) {
   if (cat.trainingDummy) return; // Training dummy: passive, never attacks.
+  if (cat.remote) return; // multiplayer: the remote cat is driven by its player's input packets, never the AI.
   if (!cat || (cat.isPlayer && !cat.aiOverride) || cat.state !== 'in' || Match.state !== 'fighting') return;
   if (cat.grabbedBy) return;
   const now = performance.now() / 1000;
@@ -2062,8 +2133,17 @@ function startMatch(type) {
 }
 
 function endMatch(winner) {
+  if (Match.state === 'over') return; // already ended — never double-credit a belt win
   Match.state = 'over';
   Match.winner = winner;
+  // Multiplayer: the host tells the relay (and the guest) who won — but
+  // first a final snapshot, so the guest sees the KO/pin state and not
+  // just the winner (its cats only ever move via snapshots).
+  if (Net.active && Net.isHost) {
+    Net.snapTimer = 0;
+    mpSend(mpBuildSnap());
+    mpSend({ type: 'end', winner: winner ? mpSlotOf(winner) : null, how: Net._lastHow || 'ko' });
+  }
   celebrateWin(winner); // bell x3 + cheer + pyro + victory meow
   Match.message = winner ? `${winner.name} wins!` : 'Draw — no cat left standing!';
   document.getElementById('winnerTitle').textContent = Match.message;
@@ -2081,6 +2161,8 @@ function endMatch(winner) {
   }
   document.getElementById('winnerPanel').hidden = false;
   document.getElementById('endMatchBtn').style.display = 'none';
+  // No rematch in 1v1 — the winner panel goes back to the lobby instead.
+  document.getElementById('rematchBtn').style.display = Net.active ? 'none' : '';
 }
 
 function endMatchToSetup() {
@@ -2671,6 +2753,618 @@ document.getElementById('beltResetBtn').addEventListener('click', () => {
   buildBeltStudio();
 });
 
+// --- Online 1v1 multiplayer (host-authoritative, relay via Cloudflare Worker) ---
+// Netcode shape: the host runs the normal local sim and is the only
+// authority for falls, pins, KOs and HP. The guest sends input packets
+// (move + one-shot acts); the host applies them to the remote cat with the
+// same action functions the AI uses. The host snapshots both cats at 10 Hz;
+// the guest poses its cats from the snapshot stream (interpolated) and
+// never steps local physics or match rules. Yaw is owned by the host sim
+// (updateFacing runs there); the guest's yaw comes from the snapshots.
+// Belts are the players' representations: each side sends beltToJSON and
+// renders the opponent's belt from the received JSON — ids validated
+// against the BELT_* tables, but NEVER sanitized against local unlocks.
+// Multiplayer cats must be Moxie/Mabel/Margo: only the roster GLBs exist
+// at the same paths on both machines, so a custom file-loaded cat could
+// never render for the opponent.
+const FWF_RELAY_URL = new URLSearchParams(location.search).get('relay') || window.__FWF_RELAY_URL || 'https://fwf-multiplayer.kylematthewberry.workers.dev';
+const MP_CATS = ['Moxie', 'Mabel', 'Margo'];
+const MP_NAME_KEY = 'fwf-mp-name';
+const MP_RECONNECT_SECONDS = 30;
+const Net = {
+  active: false, isHost: false, slot: -1, code: null, token: null,
+  ws: null, players: [null, null], ready: false,
+  localCat: null, remoteCat: null, remoteLoaded: false, remoteBelt: null, parked: [],
+  seq: 0, evtSeq: 0, snapTick: 0, lastSnapTick: -1, lastInputSeq: -1,
+  guestInput: null, guestBlock: false, lastMove: { x: 0, z: 0, mag: 0 },
+  prevSnap: null, latestSnap: null, seenEvt: new Set(),
+  snapTimer: 0, inputTimer: 0, _lastHow: null,
+  prevHp: {}, prevGrab: {}, prevPounceAt: {}, prevThrownAt: {}, prevState: {}, prevOutFloor: {}, prevPin: null,
+  leftIntentionally: false, reconnecting: false, reconnectTimer: null, reconnectDeadline: 0,
+};
+function mpIsGuest() { return Net.active && !Net.isHost; }
+function mpIsGuestFighting() { return mpIsGuest() && Match.state === 'fighting'; }
+function mpSlotOf(cat) {
+  if (!cat) return -1;
+  if (cat === Net.localCat) return Net.slot;
+  if (cat === Net.remoteCat) return 1 - Net.slot;
+  return -1;
+}
+function mpCatForSlot(slot) {
+  if (slot === null || slot === undefined || slot < 0) return null;
+  return slot === Net.slot ? Net.localCat : Net.remoteCat;
+}
+function mpSend(obj) {
+  if (Net.ws && Net.ws.readyState === WebSocket.OPEN) {
+    try { Net.ws.send(JSON.stringify(obj)); } catch (e) { /* socket died mid-send; close handler covers it */ }
+  }
+}
+function mpShowWait(msg) {
+  const el = document.getElementById('mpWait');
+  el.textContent = msg;
+  el.hidden = false;
+}
+function mpHideWait() { document.getElementById('mpWait').hidden = true; }
+function mpLobbyError(msg) {
+  document.getElementById('mpError').textContent = msg || '';
+  if (msg) document.getElementById('mpStatus').textContent = '';
+}
+function mpLobbyStatus(msg) {
+  document.getElementById('mpStatus').textContent = msg || '';
+  if (msg) document.getElementById('mpError').textContent = '';
+}
+function mpSaveName() {
+  const input = document.getElementById('mpName');
+  const name = (input.value || '').trim().slice(0, 24) || 'Player';
+  try { localStorage.setItem(MP_NAME_KEY, name); } catch (e) {}
+  return name;
+}
+// Validate a received belt's ids against the option tables WITHOUT
+// sanitizing against local unlocks — a remote Gold is theirs, fairly
+// earned on their machine; beltFromJSON would strip it.
+function mpBeltConfigFromJSON(json) {
+  let o = null;
+  try { o = typeof json === 'string' ? JSON.parse(json) : json; } catch (e) { return null; }
+  if (!o || o.v !== 1 || !o.cat) return null;
+  const cfg = { ...BELT_DEFAULT };
+  if (BELT_STRAPS.some((x) => x.id === o.strap)) cfg.strap = o.strap;
+  if (BELT_PLATES.some((x) => x.id === o.plate)) cfg.plate = o.plate;
+  if (BELT_FINISHES.some((x) => x.id === o.finish)) cfg.finish = o.finish;
+  if (BELT_GEMS.some((x) => x.id === o.gem)) cfg.gem = o.gem;
+  return { cat: o.cat, config: cfg };
+}
+function mpRenderLobby() {
+  const player = playerCat();
+  const opp = (Net.slot === 0 || Net.slot === 1) ? Net.players[1 - Net.slot] : null;
+  if (player) {
+    document.getElementById('mpYourName').textContent = player.name;
+    drawBeltToCanvas(document.getElementById('mpYourBelt'), beltConfigFor(player), player.name);
+    const okCat = MP_CATS.includes(player.name);
+    document.getElementById('mpYourCatNote').textContent = okCat
+      ? ''
+      : 'Pick Moxie, Mabel, or Margo on the select screen to play online — a custom cat can\'t load on the other player\'s machine.';
+    document.getElementById('mpCreateBtn').disabled = !okCat;
+    document.getElementById('mpJoinBtn').disabled = !okCat;
+  } else {
+    document.getElementById('mpYourName').textContent = '—';
+    document.getElementById('mpCreateBtn').disabled = true;
+    document.getElementById('mpJoinBtn').disabled = true;
+  }
+  const codeEl = document.getElementById('mpCodeDisplay');
+  if (Net.code) {
+    codeEl.hidden = false;
+    document.getElementById('mpCodeValue').textContent = Net.code;
+    document.getElementById('mpCodeHint').textContent = Net.isHost ? 'Share this code — your opponent joins with it.' : `Room ${Net.code}`;
+  } else codeEl.hidden = true;
+  const oppCard = document.getElementById('mpOppCard');
+  if (opp) {
+    oppCard.hidden = false;
+    document.getElementById('mpOppName').textContent = opp.name || 'Opponent';
+    document.getElementById('mpOppCat').textContent = opp.cat || '';
+    const belt = mpBeltConfigFromJSON(opp.belt);
+    drawBeltToCanvas(document.getElementById('mpOppBelt'), belt ? belt.config : { ...BELT_DEFAULT }, belt ? belt.cat : (opp.cat || 'Opponent'));
+    document.getElementById('mpOppReady').textContent = opp.ready ? 'Ready ✓' : 'Not ready yet';
+  } else oppCard.hidden = true;
+  const readyBtn = document.getElementById('mpReadyBtn');
+  const canReady = !!opp && !!Net.remoteCat && Net.remoteLoaded && Net.ws && Net.ws.readyState === WebSocket.OPEN;
+  readyBtn.disabled = !canReady || Net.ready;
+  readyBtn.textContent = Net.ready ? 'Ready ✓ — waiting for opponent…'
+    : (!Net.remoteCat || !Net.remoteLoaded ? 'Loading opponent\'s cat…' : 'Ready');
+  if (!Net.code) mpLobbyStatus('Create a room or join one with a code.');
+  else if (!opp) mpLobbyStatus(`Room ${Net.code} — waiting for an opponent…`);
+  else if (!Net.remoteLoaded) mpLobbyStatus(`Loading ${opp.cat}…`);
+  else if (!Net.ready) mpLobbyStatus(`${opp.name} is here — hit Ready when you are.`);
+  else if (!opp.ready) mpLobbyStatus('You are ready — waiting for your opponent…');
+  else mpLobbyStatus('Both ready — starting…');
+}
+function openLobby() {
+  const input = document.getElementById('mpName');
+  try { input.value = localStorage.getItem(MP_NAME_KEY) || 'Player'; } catch (e) { input.value = 'Player'; }
+  document.getElementById('setupPanel').hidden = true;
+  document.getElementById('winnerPanel').hidden = true;
+  document.getElementById('lobbyPanel').hidden = false;
+  mpLobbyError('');
+  mpRenderLobby();
+}
+function closeLobby() {
+  if (Net.active) return; // in a match — leave via the match controls
+  Net.leftIntentionally = true;
+  if (Net.ws) { try { Net.ws.close(); } catch (e) {} Net.ws = null; }
+  if (Net.reconnectTimer) { clearTimeout(Net.reconnectTimer); Net.reconnectTimer = null; }
+  Net.reconnecting = false;
+  Net.code = null; Net.token = null; Net.slot = -1; Net.isHost = false;
+  Net.players = [null, null]; Net.ready = false;
+  Net.remoteCat = null; Net.remoteLoaded = false; Net.remoteBelt = null;
+  for (const c of cats) c.remote = false;
+  document.getElementById('lobbyPanel').hidden = true;
+  document.getElementById('setupPanel').hidden = false;
+  refreshSetupPanel();
+}
+async function mpCreateRoom() {
+  const player = playerCat();
+  if (!player) { mpLobbyError('Load a cat first.'); return false; }
+  if (!MP_CATS.includes(player.name)) { mpLobbyError('Online 1v1 uses Moxie, Mabel, or Margo only — a custom cat can\'t load on the other player\'s machine. Pick a roster cat on the select screen.'); return false; }
+  const name = mpSaveName();
+  mpLobbyStatus('Creating room…');
+  let res;
+  try {
+    res = await fetch(`${FWF_RELAY_URL}/api/rooms/create`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, cat: player.name, belt: { v: 1, cat: player.name, ...beltConfigFor(player) } }) });
+  } catch (e) { mpLobbyError('Could not reach the relay — check your connection and try again.'); return false; }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { mpLobbyError(data.error || `Create failed (HTTP ${res.status}).`); return false; }
+  Net.leftIntentionally = false;
+  Net.code = data.code; Net.token = data.token; Net.slot = 0; Net.isHost = true;
+  Net.players = [{ slot: 0, name, cat: player.name, belt: beltToJSON(player), ready: false, connected: true }, null];
+  mpConnectWS();
+  mpRenderLobby();
+  return true;
+}
+async function mpJoinRoom() {
+  const player = playerCat();
+  if (!player) { mpLobbyError('Load a cat first.'); return false; }
+  if (!MP_CATS.includes(player.name)) { mpLobbyError('Online 1v1 uses Moxie, Mabel, or Margo only — a custom cat can\'t load on the other player\'s machine. Pick a roster cat on the select screen.'); return false; }
+  const code = (document.getElementById('mpCodeInput').value || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) { mpLobbyError('Enter the 6-character room code.'); return false; }
+  const name = mpSaveName();
+  mpLobbyStatus('Joining room…');
+  let res;
+  try {
+    res = await fetch(`${FWF_RELAY_URL}/api/rooms/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name, cat: player.name, belt: { v: 1, cat: player.name, ...beltConfigFor(player) } }) });
+  } catch (e) { mpLobbyError('Could not reach the relay — check your connection and try again.'); return false; }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { mpLobbyError(data.error || `Join failed (HTTP ${res.status}).`); return false; }
+  Net.leftIntentionally = false;
+  Net.code = data.code; Net.token = data.token; Net.slot = 1; Net.isHost = false;
+  Net.players = [data.host || null, { slot: 1, name, cat: player.name, belt: beltToJSON(player), ready: false, connected: true }];
+  if (data.host) mpEnsureRemoteCat(data.host.cat, data.host.belt);
+  mpConnectWS();
+  mpRenderLobby();
+  return true;
+}
+// The opponent's cat must exist locally before Ready: reuse an already
+// loaded roster cat when possible, otherwise load its GLB from the roster
+// path (both machines serve the same assets/cats/<Name>.glb).
+async function mpEnsureRemoteCat(catName, beltJSON) {
+  if (!catName) return false;
+  if (!MP_CATS.includes(catName)) { mpLobbyError(`Opponent picked “${catName}” — online 1v1 only supports Moxie, Mabel, and Margo.`); return false; }
+  Net.remoteBelt = mpBeltConfigFromJSON(beltJSON);
+  if (Net.remoteCat && Net.remoteCat._mpName === catName) { mpRenderLobby(); return true; }
+  const existing = cats.find((c) => c.name === catName && c !== playerCat());
+  if (existing) {
+    existing._mpName = catName; existing.remote = true;
+    Net.remoteCat = existing; Net.remoteLoaded = true;
+    mpRenderLobby();
+    return true;
+  }
+  Net.remoteLoaded = false;
+  mpRenderLobby();
+  const cat = await loadCatGLBFromURL(`assets/cats/${catName}.glb`, catName);
+  if (!cat) { mpLobbyError(`Could not load ${catName} — try again.`); return false; }
+  cat._mpName = catName; cat.remote = true;
+  Net.remoteCat = cat; Net.remoteLoaded = true;
+  mpRenderLobby();
+  return true;
+}
+function mpSetReady() {
+  if (!Net.ws || Net.ws.readyState !== WebSocket.OPEN) return false;
+  if (!Net.remoteCat || !Net.remoteLoaded) return false;
+  const opp = (Net.slot === 0 || Net.slot === 1) ? Net.players[1 - Net.slot] : null;
+  if (!opp) return false;
+  Net.ready = true;
+  mpSend({ type: 'ready', ready: true });
+  mpRenderLobby();
+  return true;
+}
+function mpConnectWS() {
+  const wsUrl = FWF_RELAY_URL.replace(/^http/, 'ws') + '/room/' + Net.code + '?token=' + encodeURIComponent(Net.token);
+  const ws = new WebSocket(wsUrl);
+  Net.ws = ws;
+  ws.addEventListener('open', () => {
+    Net.reconnecting = false;
+    if (Net.reconnectTimer) { clearTimeout(Net.reconnectTimer); Net.reconnectTimer = null; }
+    mpHideWait();
+    if (Net.ready) mpSend({ type: 'ready', ready: true }); // re-assert after a reconnect
+    mpRenderLobby();
+  });
+  ws.addEventListener('message', (ev) => { try { mpHandleMessage(JSON.parse(ev.data)); } catch (e) {} });
+  ws.addEventListener('close', () => mpOnWsClose());
+  ws.addEventListener('error', () => { /* close follows; handled there */ });
+}
+function mpHandleMessage(msg) {
+  if (!msg || typeof msg.type !== 'string') return;
+  if (msg.type === 'welcome') {
+    if (typeof msg.slot === 'number') Net.slot = msg.slot;
+    if (msg.code) Net.code = msg.code;
+    mpRenderLobby();
+    return;
+  }
+  if (msg.type === 'state') {
+    if (Array.isArray(msg.players)) Net.players = msg.players;
+    const opp = (Net.slot === 0 || Net.slot === 1) ? Net.players[1 - Net.slot] : null;
+    if (Match.state === 'fighting') {
+      if (opp && opp.connected === false) mpShowWait('Opponent left — waiting 30 s…');
+      else if (msg.paused) mpShowWait('Paused — waiting for opponent…');
+      else mpHideWait();
+      if (msg.finished) {
+        const w = mpCatForSlot(msg.winner);
+        if (w && Match.state === 'fighting') { mpApplySnapshots(true); endMatch(w); }
+      }
+    }
+    if (opp && opp.cat) mpEnsureRemoteCat(opp.cat, opp.belt);
+    mpRenderLobby();
+    return;
+  }
+  if (msg.type === 'start') { startMpMatch(); return; }
+  if (msg.type === 'input') {
+    if (!Net.isHost) return;
+    if (msg.act) mpApplyAct(msg.act);
+    Net.guestInput = { move: msg.move || { x: 0, z: 0, mag: 0 }, block: !!msg.block, at: performance.now() / 1000, seq: msg.seq };
+    if (typeof msg.seq === 'number') Net.lastInputSeq = msg.seq;
+    return;
+  }
+  if (msg.type === 'snap') {
+    if (Net.isHost) return;
+    Net.prevSnap = Net.latestSnap;
+    Net.latestSnap = { ...msg, at: performance.now() / 1000 };
+    if (typeof msg.tick === 'number') Net.lastSnapTick = msg.tick;
+    mpPlaySnapEvents(msg);
+    return;
+  }
+  if (msg.type === 'end') {
+    if (Match.state !== 'fighting') return;
+    // Apply the final snapshot first: the host sends it immediately
+    // before 'end', and it carries the KO/pin state + fall count. The
+    // guest's frame loop stops applying snapshots once the match is over,
+    // so without this the winner panel would show the loser still standing.
+    mpApplySnapshots(true);
+    const w = mpCatForSlot(msg.winner);
+    if (w) endMatch(w);
+    else if (msg.winner === null || msg.winner === undefined) endMatch(null);
+    return;
+  }
+}
+// My own socket dropped: try to rejoin the same room with the same token —
+// the relay holds it for 30 s. The opponent's drop arrives as a 'state'
+// message instead (see mpHandleMessage) and never lands here.
+function mpOnWsClose() {
+  Net.ws = null;
+  if (Net.leftIntentionally || !Net.code || Net.reconnecting) return;
+  const inLobby = !document.getElementById('lobbyPanel').hidden;
+  if (Match.state !== 'fighting' && !inLobby) return;
+  Net.reconnecting = true;
+  mpShowWait('Connection lost — reconnecting…');
+  Net.reconnectDeadline = performance.now() + MP_RECONNECT_SECONDS * 1000;
+  const attempt = () => {
+    if (Net.leftIntentionally || !Net.code) { Net.reconnecting = false; return; }
+    if (performance.now() > Net.reconnectDeadline) {
+      Net.reconnecting = false;
+      mpHideWait();
+      mpLobbyError('Connection lost — the match has ended.');
+      if (Match.state === 'fighting') mpExitToSetup();
+      return;
+    }
+    mpConnectWS();
+    Net.reconnectTimer = setTimeout(() => {
+      if (!Net.ws || Net.ws.readyState !== WebSocket.OPEN) attempt();
+    }, 1000);
+  };
+  attempt();
+}
+// Instant start: no entrances (skip beginEntrances entirely for MP).
+// Match.type is 'ffa' — never 'training', never trainingDummy on the remote cat.
+function startMpMatch() {
+  const player = playerCat();
+  const remote = Net.remoteCat;
+  if (!player || !remote || !cats.includes(remote) || Entrance.active) return false;
+  Net.active = true;
+  Net.localCat = player;
+  remote.remote = true;
+  // Park every other loaded cat ringside (Training's pattern) — the 1v1
+  // is exactly two fighters, and nearestOpponent/updateMatch assume it.
+  Net.parked = cats.filter((c) => c !== player && c !== remote);
+  for (const c of Net.parked) parkCat(c);
+  Match.type = 'ffa';
+  Match.fighters = [player, remote];
+  Match.winner = null;
+  Match.falls = 0;
+  Match.pin = { target: null, by: null, t: 0 };
+  Match.champion = null;
+  Match.queue = [];
+  Match.message = 'Fight!';
+  resetCatToSpawn(player, 0);
+  resetCatToSpawn(remote, 1);
+  document.getElementById('lobbyPanel').hidden = true;
+  document.getElementById('setupPanel').hidden = true;
+  document.getElementById('winnerPanel').hidden = true;
+  document.getElementById('endMatchBtn').style.display = 'block';
+  restoreGameCamera();
+  controls.enabled = true;
+  Match.state = 'fighting';
+  beatStart = performance.now() / 1000;
+  playBell('start');
+  Net.prevHp = {}; Net.prevGrab = {}; Net.prevPounceAt = {}; Net.prevThrownAt = {};
+  Net.prevState = {}; Net.prevOutFloor = {}; Net.prevPin = null;
+  Net.prevSnap = null; Net.latestSnap = null; Net.seenEvt = new Set();
+  Net.snapTimer = 0; Net.inputTimer = 0; Net.guestInput = null;
+  Net._lastHow = null;
+  updateBeltStand(player);
+  updateHUD();
+  updateHealthBars();
+  mpHideWait();
+  return true;
+}
+function mpExitToSetup() {
+  // Host quitting mid-fight forfeits: the opponent wins by forfeit.
+  if (Net.active && Net.isHost && Match.state === 'fighting' && Net.remoteCat) {
+    mpSend({ type: 'end', winner: 1 - Net.slot, how: 'forfeit' });
+  }
+  Net.leftIntentionally = true;
+  if (Net.ws) { try { Net.ws.close(); } catch (e) {} Net.ws = null; }
+  if (Net.reconnectTimer) { clearTimeout(Net.reconnectTimer); Net.reconnectTimer = null; }
+  Net.reconnecting = false;
+  Net.active = false; Net.isHost = false; Net.slot = -1; Net.code = null; Net.token = null;
+  Net.players = [null, null]; Net.ready = false;
+  Net.localCat = null; Net.remoteCat = null; Net.remoteLoaded = false; Net.remoteBelt = null;
+  Net.prevSnap = null; Net.latestSnap = null; Net.guestInput = null;
+  Net.guestBlock = false; Net.lastMove = { x: 0, z: 0, mag: 0 };
+  for (const c of cats) c.remote = false;
+  // Unpark first (Training's pattern) so endMatchToSetup resets everyone.
+  for (const c of Net.parked || []) {
+    c.state = 'in';
+    if (c.visual) c.visual.visible = true;
+    resetCatToSpawn(c, c.spawnIndex);
+  }
+  Net.parked = [];
+  mpHideWait();
+  document.getElementById('lobbyPanel').hidden = true;
+  endMatchToSetup();
+}
+// --- Host: apply the guest's input to the remote cat -----------------------
+// One-shot acts arrive in input packets and run at once, through the same
+// action functions the AI uses. Move/block ride the latest packet and are
+// re-applied every frame until they go stale (>250 ms with no packet).
+function mpApplyAct(act) {
+  const remote = Net.remoteCat;
+  if (!remote || Match.state !== 'fighting' || !act || !act.kind) return;
+  const dx = act.dx || 0, dz = act.dz || 0;
+  switch (act.kind) {
+    case 'pounce':
+      if (dx || dz) doPounce(remote, null, { x: dx, z: dz }, act.power || 1);
+      else doPounce(remote);
+      break;
+    case 'grab': tryGrab(remote); break;
+    case 'release': releaseGrab(remote); break;
+    case 'throw': doThrow(remote, (dx || dz) ? { x: dx, z: dz } : null, act.power || 1); break;
+    case 'flick': doFlickFling(remote, dx, dz); break;
+    case 'sling': doSlingshot(remote, dx, dz, act.power || 1); break;
+    case 'toss': doGrabToss(remote, dx, dz, act.power || 1); break;
+    case 'shove': if (Net.localCat) doSwipeShove(remote, Net.localCat, dx, dz); break;
+  }
+}
+function mpApplyRemoteInput() {
+  const remote = Net.remoteCat;
+  if (!remote || Match.state !== 'fighting') return;
+  const now = performance.now() / 1000;
+  // A fresh pounce owns the cat's velocity for its flight — braking here
+  // would kill the leap on the very next frame. updatePlayer has the
+  // same 0.6 s guard for the local cat; without it a guest pounce would
+  // travel a fraction of a host pounce.
+  if (now - remote.pounceAt < 0.6) return;
+  const inp = Net.guestInput;
+  if (!inp || now - inp.at > 0.25) { catStop(remote); return; }
+  if (!!inp.block !== !!remote._mpBlock) { setBlock(remote, !!inp.block); remote._mpBlock = !!inp.block; }
+  const m = inp.move;
+  if (m && m.mag > 0.05 && (m.x || m.z)) catMove(remote, m.x, m.z, m.mag);
+  else catStop(remote);
+}
+// --- Host: 10 Hz snapshots + transient events ------------------------------
+// No event bus exists, so events are collected by diffing observable state
+// between snapshots: HP drops, grab/pounce/throw transitions, pin edges,
+// count ticks, KO transitions.
+function mpSnapCat(cat) {
+  const p = cat.bodies.torso.position, q = cat.bodies.torso.quaternion, v = cat.bodies.torso.velocity;
+  return {
+    slot: mpSlotOf(cat),
+    x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3),
+    q: [+q.x.toFixed(4), +q.y.toFixed(4), +q.z.toFixed(4), +q.w.toFixed(4)],
+    vx: +v.x.toFixed(2), vy: +v.y.toFixed(2), vz: +v.z.toFixed(2),
+    hp: Math.round(cat.hp * 10) / 10, state: cat.state,
+    blocking: isBlocking(cat),
+    grabbing: cat.grabbing ? mpSlotOf(cat.grabbing) : null,
+    grabbedBy: cat.grabbedBy ? mpSlotOf(cat.grabbedBy) : null,
+    down: isDown(cat), downTimer: +cat.downTimer.toFixed(2), outTimer: +cat.outTimer.toFixed(2),
+  };
+}
+function mpCollectEvents() {
+  const evs = [];
+  const push = (kind, extra) => evs.push({ seq: ++Net.evtSeq, kind, ...extra });
+  for (const cat of Match.fighters) {
+    const slot = mpSlotOf(cat);
+    const prevHp = Net.prevHp[slot];
+    if (prevHp !== undefined && cat.hp < prevHp) {
+      const dmg = Math.round((prevHp - cat.hp) * 10) / 10;
+      push(dmg >= 10 ? 'slam' : 'damage', { slot, amount: dmg, src: cat.lastHitBy ? mpSlotOf(cat.lastHitBy) : null });
+    }
+    Net.prevHp[slot] = cat.hp;
+    const grab = cat.grabbing ? mpSlotOf(cat.grabbing) : null;
+    if (grab !== null && Net.prevGrab[slot] !== grab) push('grab', { slot, target: grab });
+    Net.prevGrab[slot] = grab;
+    if (cat.pounceAt > 0 && Net.prevPounceAt[slot] !== cat.pounceAt) push('pounce', { slot });
+    Net.prevPounceAt[slot] = cat.pounceAt;
+    if (cat.thrownAt > 0 && Net.prevThrownAt[slot] !== cat.thrownAt) {
+      push('throw', { slot: cat.lastHitBy ? mpSlotOf(cat.lastHitBy) : slot, target: slot });
+    }
+    Net.prevThrownAt[slot] = cat.thrownAt;
+    const outFloor = Math.floor(cat.outTimer);
+    if (cat.outTimer > 0.5 && outFloor > (Net.prevOutFloor[slot] || 0)) push('count', { slot, n: outFloor });
+    Net.prevOutFloor[slot] = outFloor;
+    if (cat.state === 'ko' && Net.prevState[slot] === 'in') push('ko', { slot });
+    Net.prevState[slot] = cat.state;
+  }
+  const pin = Match.pin.target
+    ? { target: mpSlotOf(Match.pin.target), by: mpSlotOf(Match.pin.by), t: Match.pin.t }
+    : null;
+  const prevPin = Net.prevPin;
+  if (pin && (!prevPin || prevPin.target !== pin.target || prevPin.by !== pin.by)) push('pinStart', { target: pin.target, by: pin.by });
+  else if (pin && prevPin && Math.floor(pin.t) > Math.floor(prevPin.t)) push('pinTick', { target: pin.target, by: pin.by, n: Math.floor(pin.t) });
+  else if (!pin && prevPin && Match.state === 'fighting') push('kickOut', { target: prevPin.target, by: prevPin.by });
+  Net.prevPin = pin;
+  return evs;
+}
+function mpBuildSnap() {
+  return {
+    type: 'snap',
+    tick: ++Net.snapTick,
+    cats: Match.fighters.map(mpSnapCat),
+    pin: Match.pin.target ? { target: mpSlotOf(Match.pin.target), by: mpSlotOf(Match.pin.by), t: +Match.pin.t.toFixed(2) } : null,
+    msg: Match.message,
+    falls: Match.falls,
+    events: mpCollectEvents(),
+  };
+}
+function mpHostTick(dt, force) {
+  if (!Net.active || !Net.isHost || Match.state !== 'fighting') return;
+  Net.snapTimer += dt;
+  if (!force && Net.snapTimer < 0.1) return;
+  Net.snapTimer = 0;
+  mpSend(mpBuildSnap());
+}
+// --- Guest: apply snapshots (interpolated) + play events once -------------
+function mpApplySnapshots(forceLatest) {
+  const latest = Net.latestSnap;
+  if (!latest) return;
+  const now = performance.now() / 1000;
+  const prev = Net.prevSnap;
+  // Interpolate between the last two snaps (100 ms apart); hold the latest
+  // once its interval has elapsed. forceLatest (the 'end' path) poses the
+  // final snapshot exactly — no interpolation back toward the previous one.
+  let a = 1;
+  if (!forceLatest && prev && prev.cats && latest.tick > prev.tick) a = Math.min(1, Math.max(0, (now - latest.at) / 0.1));
+  const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), qI = new THREE.Quaternion();
+  for (const s of latest.cats) {
+    const cat = s.slot === Net.slot ? Net.localCat : Net.remoteCat;
+    if (!cat) continue;
+    let x = s.x, y = s.y, z = s.z, q = s.q, vx = s.vx, vy = s.vy, vz = s.vz;
+    const ps = prev && prev.cats ? prev.cats.find((c) => c.slot === s.slot) : null;
+    if (ps && a < 1) {
+      x = ps.x + (s.x - ps.x) * a; y = ps.y + (s.y - ps.y) * a; z = ps.z + (s.z - ps.z) * a;
+      qA.set(ps.q[0], ps.q[1], ps.q[2], ps.q[3]);
+      qB.set(s.q[0], s.q[1], s.q[2], s.q[3]);
+      qI.slerpQuaternions(qA, qB, a);
+      q = [qI.x, qI.y, qI.z, qI.w];
+      vx = ps.vx + (s.vx - ps.vx) * a; vy = ps.vy + (s.vy - ps.vy) * a; vz = ps.vz + (s.vz - ps.vz) * a;
+    }
+    poseCat(cat, x, y, z, new CANNON.Quaternion(q[0], q[1], q[2], q[3]));
+    // poseCat zeroes velocities — restore the snap velocity so the clip
+    // director (speed-based move clips) reads the fight correctly.
+    cat.bodies.torso.velocity.set(vx, vy, vz);
+    cat.hp = s.hp; cat.state = s.state;
+    cat.blocking = !!s.blocking;
+    if (!s.blocking) cat.blockUntil = 0;
+    cat.grabbing = (s.grabbing === null || s.grabbing === undefined) ? null : mpCatForSlot(s.grabbing);
+    cat.grabbedBy = (s.grabbedBy === null || s.grabbedBy === undefined) ? null : mpCatForSlot(s.grabbedBy);
+    cat.downTimer = s.downTimer || 0; cat.outTimer = s.outTimer || 0;
+  }
+  if (latest.pin) {
+    const t = mpCatForSlot(latest.pin.target), b = mpCatForSlot(latest.pin.by);
+    Match.pin = (t && b) ? { target: t, by: b, t: latest.pin.t } : { target: null, by: null, t: 0 };
+  } else Match.pin = { target: null, by: null, t: 0 };
+  if (latest.msg !== undefined) Match.message = latest.msg;
+  if (latest.falls !== undefined) Match.falls = latest.falls;
+}
+function mpPlaySnapEvents(snap) {
+  if (!snap.events) return;
+  for (const ev of snap.events) {
+    if (Net.seenEvt.has(ev.seq)) continue;
+    Net.seenEvt.add(ev.seq);
+    if (Net.seenEvt.size > 500) {
+      const it = Net.seenEvt.values();
+      for (let i = 0; i < 250; i++) Net.seenEvt.delete(it.next().value);
+    }
+    // Local SFX only — the host owns the sim, the guest only hears it.
+    switch (ev.kind) {
+      case 'pounce': playSfx('whoosh'); break;
+      case 'grab': playBank('hiss', mpCatForSlot(ev.target)); break;
+      case 'throw': playSfx('whoosh'); playBank('yowl', mpCatForSlot(ev.target)); break;
+      case 'slam': playSfx('slam'); break;
+      case 'damage': playSfx('impact'); break;
+      case 'pinStart': playBank('growl', mpCatForSlot(ev.target)); break;
+      case 'pinTick': playBell('tick'); break;
+      case 'ko': playSfx('slam'); break;
+      case 'count': playBell('tick'); break;
+      case 'bell': playBell('start'); break;
+      default: break; // kickOut / win: the message + endMatch carry them
+    }
+  }
+}
+// --- Guest: input packets ---------------------------------------------------
+// Guest action dispatch: in guest mode an action becomes a network packet
+// and the local call is skipped (the host owns the sim). Returns true when
+// the packet was sent, so call sites read `if (!mpAct(...)) localFn(...)`.
+function mpAct(kind, cat, dx = 0, dz = 0, power = 1) {
+  if (!mpIsGuest() || !cat || Match.state !== 'fighting') return false;
+  mpSend({ type: 'input', seq: ++Net.seq, move: Net.lastMove, block: !!Net.guestBlock, act: { kind, dx: +dx.toFixed(3), dz: +dz.toFixed(3), power } });
+  return true;
+}
+// Block is state, not a one-shot: it rides the input packets, and the
+// local setBlock still runs on the guest so the block clip shows.
+function mpBlock(on) {
+  const p = playerCat();
+  if (p) setBlock(p, !!on);
+  if (mpIsGuest()) Net.guestBlock = !!on;
+}
+// Move packets at 20 Hz, same camera-relative math as updatePlayer
+// (WASD + touch joystick). Acts go out at once via mpAct.
+function mpSendGuestInput(dt) {
+  const player = playerCat();
+  if (!player || Match.state !== 'fighting') return;
+  Net.inputTimer += dt;
+  if (Net.inputTimer < 0.05) return;
+  Net.inputTimer = 0;
+  const fwd = new THREE.Vector3();
+  camera.getWorldDirection(fwd);
+  fwd.y = 0; fwd.normalize();
+  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+  let fx = 0, fz = 0;
+  if (keys['KeyW']) { fx += fwd.x; fz += fwd.z; }
+  if (keys['KeyS']) { fx -= fwd.x; fz -= fwd.z; }
+  if (keys['KeyD']) { fx += right.x; fz += right.z; }
+  if (keys['KeyA']) { fx -= right.x; fz -= right.z; }
+  let mag = 0;
+  if (Touch.mode === 'charge') { fx = 0; fz = 0; }
+  else if (Math.hypot(fx, fz) > 0.01) { const l = Math.hypot(fx, fz); fx /= l; fz /= l; mag = isBlocking(player) ? 0.35 : 1; }
+  else if (Touch.mode === 'move' && Touch.moveMag > 0.05) { fx = Touch.moveX; fz = Touch.moveZ; mag = Touch.moveMag * (isBlocking(player) ? 0.35 : 1); }
+  // Hold-to-grab retry while G is held (mirror of updatePlayer).
+  const now = performance.now() / 1000;
+  if (keys['KeyG'] && !player.grabbing && now - player.lastGrabAttempt > 0.3) { player.lastGrabAttempt = now; mpAct('grab', player); }
+  Net.lastMove = { x: +fx.toFixed(3), z: +fz.toFixed(3), mag: +mag.toFixed(3) };
+  mpSend({ type: 'input', seq: ++Net.seq, move: Net.lastMove, block: !!Net.guestBlock, act: null });
+}
+document.getElementById('mpCreateBtn').addEventListener('click', () => mpCreateRoom());
+document.getElementById('mpJoinBtn').addEventListener('click', () => mpJoinRoom());
+document.getElementById('mpReadyBtn').addEventListener('click', () => mpSetReady());
+document.getElementById('mpLeaveBtn').addEventListener('click', () => closeLobby());
+
 // Per-frame Training upkeep, called from updateMatch (which returns early
 // for training before any KO / count-out / pin logic runs).
 function updateTraining(dt) {
@@ -2722,6 +3416,7 @@ function firstAlive() {
 
 function onFall(winner, loser, how) {
   if (loser.state !== 'in') return;
+  if (Net.active && Net.isHost) Net._lastHow = how; // so endMatch can report it to the guest
   Match.falls++;
   loser.state = how === 'count-out' ? 'out' : 'ko';
   if (loser.grabbing) releaseGrab(loser);
@@ -3875,15 +4570,15 @@ const playerCat = () => cats.find((c) => c.isPlayer) || null;
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON')) return;
   keys[e.code] = true;
-  if (e.code === 'Space') { e.preventDefault(); const p = playerCat(); if (p) doPounce(p); }
-  if (e.code === 'KeyG') { const p = playerCat(); if (p) tryGrab(p); }
-  if (e.code === 'KeyT') { const p = playerCat(); if (p) doThrow(p); }
-  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { const p = playerCat(); if (p) setBlock(p, true); }
+  if (e.code === 'Space') { e.preventDefault(); const p = playerCat(); if (p && !mpAct('pounce', p)) doPounce(p); }
+  if (e.code === 'KeyG') { const p = playerCat(); if (p && !mpAct('grab', p)) tryGrab(p); }
+  if (e.code === 'KeyT') { const p = playerCat(); if (p && !mpAct('throw', p)) doThrow(p); }
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { mpBlock(true); }
 });
 window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
-  if (e.code === 'KeyG') { const p = playerCat(); if (p) releaseGrab(p); }
-  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { const p = playerCat(); if (p) setBlock(p, false); }
+  if (e.code === 'KeyG') { const p = playerCat(); if (p && !mpAct('release', p)) releaseGrab(p); }
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { mpBlock(false); }
 });
 
 function updatePlayer(dt) {
@@ -4131,7 +4826,7 @@ function beginCharge() {
   Touch.chargeStart = performance.now();
   Touch.power = 0;
   // Auto-grab a nearby opponent so the throw has someone to throw.
-  if (!p.grabbing) tryGrab(p);
+  if (!p.grabbing && !mpAct('grab', p)) tryGrab(p);
   updatePowerMeter();
 }
 function endCharge(cancelled) {
@@ -4146,16 +4841,16 @@ function endCharge(cancelled) {
   const onBeat = beatOnTime();
   if (power > SWEET_HI) {
     // Over-held past the band: fumble — weak throw + brief stagger.
-    if (p.grabbing) doThrow(p, { x: Touch.aimX, z: Touch.aimZ }, 0.25);
-    else doPounce(p, null, { x: Touch.aimX, z: Touch.aimZ }, 0.25);
+    if (p.grabbing) { if (!mpAct('throw', p, Touch.aimX, Touch.aimZ, 0.25)) doThrow(p, { x: Touch.aimX, z: Touch.aimZ }, 0.25); }
+    else if (!mpAct('pounce', p, Touch.aimX, Touch.aimZ, 0.25)) doPounce(p, null, { x: Touch.aimX, z: Touch.aimZ }, 0.25);
     p.staggerUntil = performance.now() / 1000 + 0.8;
     Match.message = `${p.name} fumbled it!`;
     return;
   }
   let mul = power < SWEET_LO ? 0.3 + 0.7 * (power / SWEET_LO) : 1.0;
   if (onBeat) { mul *= 1.5; flashPerfect(); }
-  if (p.grabbing) doThrow(p, { x: Touch.aimX, z: Touch.aimZ }, mul);
-  else doPounce(p, null, { x: Touch.aimX, z: Touch.aimZ }, mul);
+  if (p.grabbing) { if (!mpAct('throw', p, Touch.aimX, Touch.aimZ, mul)) doThrow(p, { x: Touch.aimX, z: Touch.aimZ }, mul); }
+  else if (!mpAct('pounce', p, Touch.aimX, Touch.aimZ, mul)) doPounce(p, null, { x: Touch.aimX, z: Touch.aimZ }, mul);
 }
 function showJoystick(x, y) {
   const b = document.getElementById('joyBase');
@@ -4187,8 +4882,7 @@ function onCanvasPointerDown(e) {
     hideJoystick();
     aimArrow.visible = false; slingBand.visible = false; updatePowerMeter();
     Touch.secondPointer = true;
-    const p = playerCat();
-    if (p && Match.state === 'fighting') setBlock(p, true);
+    if (Match.state === 'fighting') mpBlock(true);
     return;
   }
   if (Match.state !== 'fighting') return;
@@ -4259,8 +4953,7 @@ function onCanvasPointerUp(e) {
   // primary gesture, so it is handled before the pointerId check.
   if (Touch.secondPointer && e.pointerId !== Touch.pointerId) {
     Touch.secondPointer = false;
-    const p = playerCat();
-    if (p) setBlock(p, false);
+    mpBlock(false);
     return;
   }
   if (e.pointerId !== Touch.pointerId) return;
@@ -4280,7 +4973,7 @@ function onCanvasPointerUp(e) {
     const p = playerCat();
     Touch.mode = 'none';
     updatePowerMeter(); aimArrow.visible = false; slingBand.visible = false;
-    if (p && Touch.power >= 0.15) doSlingshot(p, Touch.aimX, Touch.aimZ, Touch.power);
+    if (p && Touch.power >= 0.15 && !mpAct('sling', p, Touch.aimX, Touch.aimZ, Touch.power)) doSlingshot(p, Touch.aimX, Touch.aimZ, Touch.power);
     return;
   }
   if (mode === 'move') {
@@ -4290,19 +4983,19 @@ function onCanvasPointerUp(e) {
     const w = screenToWorldDir(e.clientX - Touch.startX, e.clientY - Touch.startY);
     // Swipe shove: the swipe started ON an opponent cat.
     if (Touch.startCat && Touch.startCat !== p && dist > SWIPE_PX) {
-      doSwipeShove(p, Touch.startCat, w.x, w.z);
+      if (!mpAct('shove', p, w.x, w.z)) doSwipeShove(p, Touch.startCat, w.x, w.z);
       return;
     }
     // Grab-and-toss: dragging while holding a grabbed opponent flings
     // THEM in the drag direction, with spin.
     if (p.grabbing && dist > 30) {
-      doGrabToss(p, Touch.aimX, Touch.aimZ, Math.min(1, dist / 140));
+      if (!mpAct('toss', p, Touch.aimX, Touch.aimZ, Math.min(1, dist / 140))) doGrabToss(p, Touch.aimX, Touch.aimZ, Math.min(1, dist / 140));
       return;
     }
     // Flick to fling: a fast flick in open space launches your cat
     // toward the nearest cat in that cone (or that way, if none).
     if (!p.grabbing && !Touch.startCat && held < FLICK_MS && dist > FLICK_PX) {
-      doFlickFling(p, w.x, w.z);
+      if (!mpAct('flick', p, w.x, w.z)) doFlickFling(p, w.x, w.z);
       return;
     }
     return;
@@ -4311,7 +5004,7 @@ function onCanvasPointerUp(e) {
   if (held < TAP_MS && dist < TAP_PX) {
     const p = playerCat();
     const target = p && catAtScreen(e.clientX, e.clientY);
-    if (p && target && target !== p) doPounce(p, target);
+    if (p && target && target !== p && !mpAct('pounce', p)) doPounce(p, target);
   }
   Touch.mode = 'none';
   hideJoystick();
@@ -4320,8 +5013,7 @@ function onCanvasPointerCancel(e) {
   // Second finger cancelled: same as lifting it — end the block.
   if (Touch.secondPointer && e.pointerId !== Touch.pointerId) {
     Touch.secondPointer = false;
-    const p = playerCat();
-    if (p) setBlock(p, false);
+    mpBlock(false);
     return;
   }
   if (e.pointerId !== Touch.pointerId) return;
@@ -4875,6 +5567,7 @@ document.getElementById('matchTypeRow').addEventListener('click', (e) => {
   const btn = e.target.closest('.type-btn');
   if (!btn) return;
   if (btn.dataset.type === 'belt') { openBeltStudio(); return; } // Belt Studio is not a match type either.
+  if (btn.dataset.type === 'multiplayer') { openLobby(); return; } // Online 1v1 lobby — not a match type either.
   if (btn.dataset.type === 'training') { startTraining(); return; } // Training is not a match type — it starts at once, no entrances.
   document.querySelectorAll('.type-btn').forEach((b) => b.classList.remove('selected'));
   btn.classList.add('selected');
@@ -4890,9 +5583,9 @@ document.getElementById('glbFile').addEventListener('change', (e) => {
 document.getElementById('removeAllBtn').addEventListener('click', () => { [...cats].forEach(removeCat); });
 document.getElementById('startBtn').addEventListener('click', () => { if (startMatch(selectedMatchType)) refreshSetupPanel(); });
 document.getElementById('skipEntranceBtn').addEventListener('click', () => skipEntrances());
-document.getElementById('endMatchBtn').addEventListener('click', () => endMatchToSetup());
-document.getElementById('rematchBtn').addEventListener('click', () => { startMatch(Match.type); });
-document.getElementById('setupBtn').addEventListener('click', () => endMatchToSetup());
+document.getElementById('endMatchBtn').addEventListener('click', () => { if (Net.active) mpExitToSetup(); else endMatchToSetup(); });
+document.getElementById('rematchBtn').addEventListener('click', () => { if (Net.active) return; startMatch(Match.type); }); // no rematch in 1v1 — back to the lobby instead
+document.getElementById('setupBtn').addEventListener('click', () => { if (Net.active) mpExitToSetup(); else endMatchToSetup(); });
 
 // Drag-and-drop a .glb anywhere on the page.
 const dropOverlay = document.getElementById('dropOverlay');
@@ -5043,6 +5736,17 @@ function animate() {
     updateCatClips();
     for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
     updateHUD();
+  } else if (mpIsGuestFighting()) {
+    // Multiplayer guest: the host owns the sim — pose from the snapshot
+    // stream, never step local physics or match rules.
+    mpApplySnapshots(dt);
+    for (const cat of cats) syncCatVisual(cat);
+    updateCatClips();
+    for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
+    mpSendGuestInput(dt);
+    updateTouch(dt);
+    updateHUD();
+    updatePyro(dt); // win bursts keep animating after entrances are over
   } else {
     for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat); }
     world.step(1 / 60, dt, 3);
@@ -5052,7 +5756,9 @@ function animate() {
     updatePlayer(dt);
     updateTouch(dt);
     for (const cat of cats) if (!cat.isPlayer || cat.aiOverride) updateAI(cat, dt);
+    if (Net.active && Net.isHost) mpApplyRemoteInput();
     updateMatch(dt);
+    if (Net.active && Net.isHost) mpHostTick(dt);
     updateHUD();
     updatePyro(dt); // win bursts keep animating after entrances are over
   }
@@ -5198,15 +5904,26 @@ window.__fwfArena = {
           updateRumble(dt); updateRopes(dt);
           continue;
         }
-        for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat); }
-        world.step(1 / 60, dt, 3);
-        for (const cat of cats) syncCatVisual(cat);
-        updateCatClips();
-        for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
-        updatePlayer(dt);
-        updateTouch(dt);
-        for (const cat of cats) if (!cat.isPlayer || cat.aiOverride) updateAI(cat, dt);
-        updateMatch(dt);
+        if (mpIsGuestFighting()) {
+          mpApplySnapshots(dt);
+          for (const cat of cats) syncCatVisual(cat);
+          updateCatClips();
+          for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
+          mpSendGuestInput(dt);
+          updateTouch(dt);
+        } else {
+          for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat); }
+          world.step(1 / 60, dt, 3);
+          for (const cat of cats) syncCatVisual(cat);
+          updateCatClips();
+          for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
+          updatePlayer(dt);
+          updateTouch(dt);
+          for (const cat of cats) if (!cat.isPlayer || cat.aiOverride) updateAI(cat, dt);
+          if (Net.active && Net.isHost) mpApplyRemoteInput();
+          updateMatch(dt);
+          if (Net.active && Net.isHost) mpHostTick(dt);
+        }
         if (Match.state === 'fighting') updateCameraFollow(dt);
         updateHUD();
         updatePyro(dt); // win bursts keep animating after entrances are over
@@ -5335,6 +6052,47 @@ window.__fwfArena = {
       panelRect: (() => { const r = document.getElementById('trainingPanel').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
     }),
     startTraining: () => startTraining(),
+    // Online 1v1 multiplayer (headless probe).
+    net: () => ({
+      active: Net.active, isHost: Net.isHost, slot: Net.slot, code: Net.code,
+      wsState: Net.ws ? Net.ws.readyState : null,
+      ready: Net.ready, remoteCat: Net.remoteCat ? Net.remoteCat.name : null,
+      remoteLoaded: Net.remoteLoaded, localCat: Net.localCat ? Net.localCat.name : null,
+      parked: (Net.parked || []).map((c) => c.name),
+      players: Net.players,
+      lastSnapTick: Net.lastSnapTick, lastInputSeq: Net.lastInputSeq,
+      snapTick: Net.snapTick, // snapshots the host has sent (guest reads lastSnapTick)
+      snapCats: Net.latestSnap ? Net.latestSnap.cats : null,
+      waitVisible: !document.getElementById('mpWait').hidden,
+      waitText: document.getElementById('mpWait').textContent,
+      lobbyVisible: !document.getElementById('lobbyPanel').hidden,
+      relayUrl: FWF_RELAY_URL,
+    }),
+    mpOpenLobby: () => openLobby(),
+    mpCloseLobby: () => closeLobby(),
+    mpCreate: () => mpCreateRoom(),
+    mpJoin: (code) => { document.getElementById('mpCodeInput').value = code; return mpJoinRoom(); },
+    mpReady: () => mpSetReady(),
+    mpSendInput: (move, block, act) => { mpSend({ type: 'input', seq: ++Net.seq, move: move || { x: 0, z: 0, mag: 0 }, block: !!block, act: act || null }); return Net.seq; },
+    mpApplyAct: (act) => mpApplyAct(act),
+    mpHostTick: () => mpHostTick(0, true),
+    mpBuildSnap: () => mpBuildSnap(),
+    mpStart: () => startMpMatch(),
+    mpLeave: () => mpExitToSetup(),
+    mpDropWs: () => { Net.leftIntentionally = true; if (Net.ws) { try { Net.ws.close(); } catch (e) {} Net.ws = null; } return true; },
+    mpLobby: () => ({
+      yourName: document.getElementById('mpYourName').textContent,
+      code: document.getElementById('mpCodeValue').textContent,
+      codeVisible: !document.getElementById('mpCodeDisplay').hidden,
+      oppVisible: !document.getElementById('mpOppCard').hidden,
+      oppName: document.getElementById('mpOppName').textContent,
+      oppCat: document.getElementById('mpOppCat').textContent,
+      oppReady: document.getElementById('mpOppReady').textContent,
+      readyDisabled: document.getElementById('mpReadyBtn').disabled,
+      readyText: document.getElementById('mpReadyBtn').textContent,
+      status: document.getElementById('mpStatus').textContent,
+      error: document.getElementById('mpError').textContent,
+    }),
     // Belt Studio (Dec 10): layered buildable belts.
     belt: () => ({ stats: beltStats(), unlocks: beltUnlockList(), studioOpen: !document.getElementById('beltPanel').hidden, editing: BeltStudio.editing ? BeltStudio.editing.name : null, layout: BeltStudio._layout || null, standOwner: beltStandOwner ? beltStandOwner.name : null, standCanvas: { w: beltStandCanvas.width, h: beltStandCanvas.height } }),
     beltConfig: (name) => beltConfigFor(name),
