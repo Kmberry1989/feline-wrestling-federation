@@ -252,10 +252,10 @@
 <button id="endMatchBtn">End match</button>
 <div id="trainingPanel" hidden>
   <div class="tr-title">Training — nothing here can hurt you</div>
-  <div class="tr-sub">Try every move on the toys and the dummy. No HP loss, no KO, no winner.</div>
+  <div class="tr-sub">Try every move on the dummy. No HP loss, no KO, no winner.</div>
   <ul id="trainingList"></ul>
   <div class="tr-row">
-    <button id="resetTrainingBtn">Reset toys</button>
+    <button id="resetTrainingBtn">Reset</button>
     <button id="exitTrainingBtn">Exit training</button>
   </div>
 </div>
@@ -1885,17 +1885,15 @@ function endMatchToSetup() {
   refreshSetupPanel();
 }
 
-// --- Training mode: cat toys + a passive dummy, no consequences --------
+// --- Training mode: a passive dummy, no consequences --------------------
 // A safe room to test and demonstrate every combat mechanic: the player
-// cat, six toys, and one passive dummy. No entrances, no opponents, no
-// HP loss, no KO, no pin count, no winner, no timer. Toys and the dummy
+// cat and one passive dummy. No entrances, no opponents, no
+// HP loss, no KO, no pin count, no winner, no timer. The dummy
 // cannot be hurt. Started from the Training button on the select screen.
 const Training = {
   active: false,
   dummy: null,
   spawnedDummy: null,
-  toys: [],          // { kind, body, mesh/group, home, ... }
-  dot: null,         // laser dot { mesh, light, target, nextAt }
   dummyLabel: null,
   done: {},          // checklist key -> true once performed
   pinHold: 0,
@@ -1941,227 +1939,6 @@ function trainingTick(key) {
   if (TRAINING_MOVES.every(([k]) => Training.done[k])) {
     Match.message = 'All moves tried — nice!';
     updateHUD();
-  }
-}
-function makeToyBody(shape, mass, x, y, z) {
-  const b = new CANNON.Body({ mass, shape });
-  b.position.set(x, y, z);
-  world.addBody(b);
-  return b;
-}
-function toyHome(x, z, r) {
-  return { x, y: surfaceYAt(x, z) + r, z };
-}
-// Feather wand: a stick on a weighted base, with a feather ball dangling
-// from the tip on a string (point-to-point constraint) — it swings when
-// swatted and bobs gently on its own.
-function buildWandToy(x, z) {
-  const gy = surfaceYAt(x, z);
-  const base = new THREE.Vector3(x, gy, z);
-  const dir = new THREE.Vector3(0.45, 1, 0.15).normalize();
-  const L = 0.4 * S;
-  const top = base.clone().addScaledVector(dir, L);
-  const baseMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07 * S, 0.09 * S, 0.03 * S, 16), new THREE.MeshStandardMaterial({ color: 0x333344, roughness: 0.5 }));
-  baseMesh.position.set(x, gy + 0.015 * S, z);
-  scene.add(baseMesh);
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.015 * S, 0.015 * S, L, 10), new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.7 }));
-  stick.position.copy(base).addScaledVector(dir, L / 2);
-  stick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  scene.add(stick);
-  const anchor = new CANNON.Body({ mass: 0 });
-  anchor.position.set(top.x, top.y, top.z);
-  world.addBody(anchor);
-  const featherBody = new CANNON.Body({ mass: 0.15, shape: new CANNON.Sphere(0.06 * S) });
-  featherBody.position.set(top.x, top.y - 0.06 * S, top.z);
-  featherBody.allowSleep = false;
-  world.addBody(featherBody);
-  const con = new CANNON.PointToPointConstraint(anchor, new CANNON.Vec3(0, 0, 0), featherBody, new CANNON.Vec3(0, 0.06 * S, 0), 50);
-  world.addConstraint(con);
-  const fg = new THREE.Group();
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.06 * S, 16, 12), new THREE.MeshStandardMaterial({ color: 0xe11d2e, roughness: 0.8 }));
-  fg.add(ball);
-  const string = new THREE.Mesh(new THREE.CylinderGeometry(0.006 * S, 0.006 * S, 0.06 * S, 6), new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.9 }));
-  string.position.y = 0.03 * S;
-  fg.add(string);
-  const vane = new THREE.Mesh(new THREE.ConeGeometry(0.03 * S, 0.12 * S, 6), new THREE.MeshStandardMaterial({ color: 0xffc94d, roughness: 0.8 }));
-  vane.position.y = -0.05 * S;
-  vane.rotation.x = Math.PI;
-  fg.add(vane);
-  fg.position.copy(featherBody.position);
-  scene.add(fg);
-  return { kind: 'wand', body: null, mesh: fg, home: { x, y: gy, z }, anchorBody: anchor, featherBody, featherGroup: fg, featherHome: { x: top.x, y: top.y - 0.06 * S, z: top.z }, constraint: con, staticMeshes: [baseMesh, stick] };
-}
-// Toy mouse: soft grey ball with ears, nose and tail — a grab-and-throw target.
-function buildMouseToy(x, z) {
-  const r = 0.09 * S;
-  const home = toyHome(x, z, r);
-  const body = makeToyBody(new CANNON.Sphere(r), 0.35, home.x, home.y, home.z);
-  body.linearDamping = 0.1;
-  const g = new THREE.Group();
-  const fur = new THREE.MeshStandardMaterial({ color: 0x8a8f98, roughness: 0.9 });
-  const torso = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), fur);
-  torso.scale.set(1.5, 0.8, 0.9);
-  g.add(torso);
-  const earG = new THREE.SphereGeometry(0.035 * S, 10, 8);
-  const earL = new THREE.Mesh(earG, fur);
-  earL.position.set(-0.06 * S, 0.07 * S, 0.05 * S);
-  g.add(earL);
-  const earR = new THREE.Mesh(earG, fur);
-  earR.position.set(0.06 * S, 0.07 * S, 0.05 * S);
-  g.add(earR);
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.02 * S, 8, 6), new THREE.MeshStandardMaterial({ color: 0xff9db1, roughness: 0.6 }));
-  nose.position.set(0.13 * S, 0.01 * S, 0);
-  g.add(nose);
-  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.012 * S, 0.006 * S, 0.28 * S, 6), new THREE.MeshStandardMaterial({ color: 0xff9db1, roughness: 0.7 }));
-  tail.position.set(-0.2 * S, 0.03 * S, 0);
-  tail.rotation.z = Math.PI / 2 - 0.4;
-  g.add(tail);
-  g.position.copy(body.position);
-  scene.add(g);
-  return { kind: 'mouse', body, mesh: g, home };
-}
-const yarnTexture = (() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = '#e8dcc8';
-  g.fillRect(0, 0, 128, 128);
-  g.strokeStyle = '#c0392b';
-  g.lineWidth = 10;
-  for (let y = -16; y < 144; y += 32) {
-    g.beginPath();
-    g.moveTo(0, y);
-    g.lineTo(128, y + 32);
-    g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-})();
-// Yarn ball: rolls when hit.
-function buildYarnToy(x, z) {
-  const r = 0.11 * S;
-  const home = toyHome(x, z, r);
-  const body = makeToyBody(new CANNON.Sphere(r), 0.5, home.x, home.y, home.z);
-  body.linearDamping = 0.05;
-  body.angularDamping = 0.1;
-  const g = new THREE.Group();
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 16), new THREE.MeshStandardMaterial({ map: yarnTexture, roughness: 0.9 }));
-  g.add(ball);
-  const ringMat = new THREE.MeshStandardMaterial({ color: 0xc0392b, roughness: 0.9 });
-  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(r * 1.01, 0.008 * S, 6, 32), ringMat);
-  g.add(ring1);
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(r * 1.01, 0.008 * S, 6, 32), ringMat);
-  ring2.rotation.x = Math.PI / 2.4;
-  g.add(ring2);
-  g.position.copy(body.position);
-  scene.add(g);
-  return { kind: 'yarn', body, mesh: g, home };
-}
-// Crinkle ball: very light faceted gold ball — flicks far when hit.
-function buildCrinkleToy(x, z) {
-  const r = 0.08 * S;
-  const home = toyHome(x, z, r);
-  const body = makeToyBody(new CANNON.Sphere(r), 0.05, home.x, home.y, home.z);
-  body.linearDamping = 0.05;
-  const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), new THREE.MeshStandardMaterial({ color: 0xf5b301, metalness: 0.65, roughness: 0.35, flatShading: true }));
-  mesh.position.copy(body.position);
-  scene.add(mesh);
-  return { kind: 'crinkle', body, mesh, home };
-}
-// Scratching post: static sisal post that wobbles when hit hard. A hard
-// hit by the player also ticks the Scratch checklist item.
-function buildPostToy(x, z) {
-  const gy = surfaceYAt(x, z);
-  const r = 0.09 * S, h = 0.5 * S;
-  const body = new CANNON.Body({ mass: 0, shape: new CANNON.Cylinder(r, r, h, 10) });
-  body.position.set(x, gy + h / 2, z);
-  world.addBody(body);
-  const group = new THREE.Group();
-  group.position.set(x, gy, z);
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.35 * S, 0.03 * S, 0.35 * S), new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.8 }));
-  base.position.y = 0.015 * S;
-  group.add(base);
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 16), new THREE.MeshStandardMaterial({ color: 0xc9a86a, roughness: 0.95 }));
-  post.position.y = 0.03 * S + h / 2;
-  post.castShadow = true;
-  group.add(post);
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * S, 0.14 * S, 0.03 * S, 16), new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.8 }));
-  top.position.y = 0.03 * S + h + 0.015 * S;
-  group.add(top);
-  scene.add(group);
-  const toy = { kind: 'post', body, mesh: group, home: { x, y: gy, z }, wobble: 0 };
-  body.addEventListener('collide', (e) => {
-    if (!Training.active) return;
-    const impact = Math.abs(e.contact ? e.contact.getImpactVelocityAlongNormal() : 0);
-    if (impact < 1.5) return;
-    toy.wobble = 1;
-    const other = bodyToCat.get(e.body.id);
-    if (other && other.cat.isPlayer) trainingTick('scratch');
-    if (impact > 3) playSfx('impact');
-  });
-  return toy;
-}
-// Laser dot: a red dot darting around the floor — chase / pounce target.
-// Non-physical: a light decal + moving target, no physics body.
-function buildLaserDot() {
-  const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.1 * S, 24), new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.95, depthWrite: false }));
-  mesh.rotation.x = -Math.PI / 2;
-  const light = new THREE.PointLight(0xff2222, 6, 2 * S, 2);
-  scene.add(mesh);
-  scene.add(light);
-  const dot = { mesh, light, target: { x: 0, z: 0 }, nextAt: 0 };
-  Training.dot = dot;
-  pickNewDotTarget(false);
-  mesh.position.set(dot.target.x, surfaceYAt(dot.target.x, dot.target.z) + 0.03, dot.target.z);
-  return dot;
-}
-function pickNewDotTarget(farFromPlayer) {
-  const dot = Training.dot;
-  if (!dot) return;
-  const p = playerCat();
-  for (let tries = 0; tries < 12; tries++) {
-    const x = (Math.random() * 2 - 1) * 6, z = (Math.random() * 2 - 1) * 6;
-    if (farFromPlayer && p) {
-      const pp = p.bodies.torso.position;
-      if (Math.hypot(x - pp.x, z - pp.z) < 3) continue;
-    }
-    dot.target = { x, z };
-    break;
-  }
-  dot.nextAt = performance.now() / 1000 + 1.5 + Math.random() * 2;
-}
-function buildTrainingToys() {
-  removeTrainingToys();
-  Training.toys = [
-    buildWandToy(-2.2, -1.6),
-    buildMouseToy(2.0, 1.2),
-    buildYarnToy(0.2, -2.6),
-    buildCrinkleToy(6.5, 2.5),
-    buildPostToy(-5.5, 3.6),
-  ];
-  buildLaserDot();
-}
-function disposeToyMeshes(root) {
-  if (!root) return;
-  root.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
-}
-function removeTrainingToys() {
-  for (const t of Training.toys) {
-    if (t.constraint) world.removeConstraint(t.constraint);
-    if (t.anchorBody) world.removeBody(t.anchorBody);
-    if (t.featherBody) world.removeBody(t.featherBody);
-    if (t.body) world.removeBody(t.body);
-    if (t.mesh) { disposeToyMeshes(t.mesh); scene.remove(t.mesh); }
-    if (t.staticMeshes) for (const m of t.staticMeshes) { disposeToyMeshes(m); scene.remove(m); }
-  }
-  Training.toys = [];
-  if (Training.dot) {
-    scene.remove(Training.dot.mesh);
-    scene.remove(Training.dot.light);
-    Training.dot.mesh.geometry.dispose();
-    Training.dot.mesh.material.dispose();
-    Training.dot = null;
   }
 }
 function buildDummyLabel() {
@@ -2234,7 +2011,6 @@ function startTraining() {
   document.getElementById('setupPanel').hidden = true;
   document.getElementById('skipEntranceBtn').hidden = true;
   document.getElementById('endMatchBtn').style.display = 'none';
-  buildTrainingToys();
   buildDummyLabel();
   restoreGameCamera();
   controls.enabled = true;
@@ -2248,7 +2024,6 @@ function exitTraining() {
   if (!Training.active) return;
   const spawned = Training.spawnedDummy;
   const dummy = Training.dummy;
-  removeTrainingToys();
   removeDummyLabel();
   Training.active = false;
   Training.dummy = null;
@@ -2271,15 +2046,6 @@ function resetTraining() {
   const player = playerCat(), dummy = Training.dummy;
   if (player) resetCatToSpawn(player, player.spawnIndex);
   if (dummy) resetCatToSpawn(dummy, dummy.spawnIndex);
-  for (const t of Training.toys) {
-    if (t.body) placeBody(t.body, t.home.x, t.home.y, t.home.z);
-    if (t.featherBody) placeBody(t.featherBody, t.featherHome.x, t.featherHome.y, t.featherHome.z);
-    if (t.kind === 'post') t.wobble = 0;
-  }
-  if (Training.dot) {
-    pickNewDotTarget(false);
-    Training.dot.mesh.position.set(Training.dot.target.x, surfaceYAt(Training.dot.target.x, Training.dot.target.z) + 0.03, Training.dot.target.z);
-  }
   Training.done = {};
   Training.pinHold = 0;
   buildTrainingList();
@@ -2312,55 +2078,6 @@ function updateTraining(dt) {
       Training.pinHold = 0;
     }
   } else Training.pinHold = 0;
-  // Toy upkeep: sync physics visuals, sway the wand feather, decay the
-  // post wobble, roam the laser dot.
-  for (const t of Training.toys) {
-    // A toy launched clean out of the arena (a hard hit on the 0.05 kg
-    // crinkle ball can send it tens of metres) comes back home instead
-    // of being lost — training toys stay in play.
-    const tb = t.body || t.featherBody;
-    if (tb) {
-      const bp = tb.position;
-      if (Math.hypot(bp.x, bp.z) > 12 || bp.y > 20 || bp.y < -1) {
-        if (t.kind === 'wand' && t.featherBody) placeBody(t.featherBody, t.featherHome.x, t.featherHome.y, t.featherHome.z);
-        else if (t.body) placeBody(t.body, t.home.x, t.home.y, t.home.z);
-      }
-    }
-    if (t.kind === 'wand') {
-      t.featherGroup.position.copy(t.featherBody.position);
-      t.featherGroup.quaternion.copy(t.featherBody.quaternion);
-      t.featherBody.wakeUp();
-      t.featherBody.applyForce(new CANNON.Vec3(Math.sin(now * 1.7) * 0.25, 0, Math.cos(now * 1.3) * 0.2));
-    } else if (t.kind === 'post') {
-      if (t.wobble > 0.001) {
-        t.wobble = Math.max(0, t.wobble - dt * 0.9);
-        t.mesh.rotation.z = Math.sin(now * 11) * 0.09 * t.wobble;
-        t.mesh.rotation.x = Math.sin(now * 9 + 1) * 0.05 * t.wobble;
-      } else t.mesh.rotation.set(0, 0, 0);
-    } else if (t.mesh && t.body) {
-      t.mesh.position.copy(t.body.position);
-      t.mesh.quaternion.copy(t.body.quaternion);
-    }
-  }
-  // Laser dot: drift to its target, dart away when the player pounces on it.
-  const dot = Training.dot;
-  if (dot) {
-    const m = dot.mesh.position;
-    if (player.pounceAt >= 0 && now - player.pounceAt < 0.6) {
-      if (Math.hypot(pp.x - m.x, pp.z - m.z) < 0.9 * S) pickNewDotTarget(true);
-    }
-    const dx = dot.target.x - m.x, dz = dot.target.z - m.z;
-    const dd = Math.hypot(dx, dz);
-    const sp = 0.9 * S;
-    if (dd > 0.05) {
-      const step = Math.min(dd, sp * dt);
-      m.x += (dx / dd) * step;
-      m.z += (dz / dd) * step;
-    }
-    m.y = surfaceYAt(m.x, m.z) + 0.03;
-    dot.light.position.set(m.x, m.y + 0.25, m.z);
-    if (now > dot.nextAt || dd <= 0.05) pickNewDotTarget(false);
-  }
   // Dummy label follows the dummy's head.
   if (Training.dummyLabel) {
     Training.dummyLabel.position.set(dp.x, dp.y + 0.75 * CAT_H, dp.z);
@@ -4971,15 +4688,12 @@ window.__fwfArena = {
       checklist: { ...Training.done },
       doneCount: Object.values(Training.done).filter(Boolean).length,
       pinHold: Math.round(Training.pinHold * 100) / 100,
-      toys: Training.toys.map((t) => ({ kind: t.kind, pos: t.body ? t.body.position.toArray().map((n) => Math.round(n * 100) / 100) : (t.featherBody ? t.featherBody.position.toArray().map((n) => Math.round(n * 100) / 100) : null) })),
-      dot: Training.dot ? { x: Math.round(Training.dot.mesh.position.x * 100) / 100, z: Math.round(Training.dot.mesh.position.z * 100) / 100 } : null,
       panelVisible: !document.getElementById('trainingPanel').hidden,
       panelRect: (() => { const r = document.getElementById('trainingPanel').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
     }),
     startTraining: () => startTraining(),
     exitTraining: () => exitTraining(),
     resetTraining: () => resetTraining(),
-    nudgeToy: (kind, x, y, z) => { const t = Training.toys.find((o) => o.kind === kind); if (!t || !t.body) return false; t.body.wakeUp(); t.body.applyImpulse(new CANNON.Vec3(x, y, z)); return true; },
     stepPreviews: (seconds) => { const n = Math.max(1, Math.round(seconds * 60)); for (let i = 0; i < n; i++) updateSelectPreviews(1 / 60); return [...selectPreviews.entries()].map(([c, pv]) => ({ name: c.name, rotation: Math.round(pv.group.rotation.y * 100) / 100 })); },
     previews: () => [...selectPreviews.entries()].map(([c, pv]) => ({ name: c.name, clip: pv._clip, rotation: Math.round(pv.group.rotation.y * 100) / 100, sized: pv._w > 0 && pv._h > 0 })),
     catClip: (name) => { const c = findCat(name); return c ? (c._curAction || null) : null; },
