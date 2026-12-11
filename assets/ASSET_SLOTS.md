@@ -14,10 +14,13 @@ not the text snapshot push — same as the earlier placeholder batches.
 
 | Path | What it replaces | If missing |
 | --- | --- | --- |
-| `Moxie.glb` | Moxie (permanent roster) | The cat does not load; the game runs with the rest |
-| `Mabel.glb` | Mabel (permanent roster) | Same |
-| `Margo.glb` | Margo (permanent roster) | Same |
+| `Moxie-nicer.glb` | Moxie (permanent roster, nicer Tripo model, Dec 11, 2026) | The cat does not load; the game runs with the rest |
+| `Mabel-nicer.glb` | Mabel (permanent roster, nicer Tripo model) | Same |
+| `Margo-nicer.glb` | Margo (permanent roster, nicer Tripo model) | Same |
 | 4th slot — any `.glb` | A new cat, an addition — never a replacement | Slot stays empty on the select screen |
+
+- **Previous models:** `Moxie.glb` / `Mabel.glb` / `Margo.glb` (the Double
+  Agent cats) stay in the repo but are no longer loaded.
 
 - **In-game, no code:** file picker or drag-and-drop a `.glb` onto the page.
   First cat loaded is the player; a mid-match load waits at ringside and
@@ -26,9 +29,10 @@ not the text snapshot push — same as the earlier placeholder batches.
   add one line to the `PERMANENT_CATS` list in `fwf-arena.html` (that one line
   is the only code touch; it gets a neutral entrance until an entry is added
   to `ENTRANCE_CONFIGS`).
-- **Requirements:** rigged `.glb`, Mixamo-style rig preferred (the game
-  retargets the pooled clips onto it). DRACO-compressed files work — the
-  loader already wires the DRACO decoder.
+- **Requirements:** rigged `.glb` whose bone names match the pooled clip
+  set (metarig names: `spine`, `spine.001` …, `upper_arm.L`, `thigh.L`,
+  `tail.001` …) or the clips will not bind. DRACO-compressed files work —
+  the loader already wires the DRACO decoder.
 - **Do not** put a fake/placeholder cat GLB here — a real cat GLB is either
   Kyle's file or nothing. The cats are his real cats; only their GLBs ever
   depict them.
@@ -37,16 +41,19 @@ not the text snapshot push — same as the earlier placeholder batches.
 
 | Path | What it replaces | If missing |
 | --- | --- | --- |
-| `sketchfab-retargeted.glb` | **The** animation set (Dec 11, 2026): 255 clips, 85 per cat, named `Moxie - Walk-IP`, `Mabel - Attack_Left-IP`, … retargeted from Kyle's Sketchfab cat onto the shared 33-bone rig | Cats hold bind pose; the game still runs |
+| `metarig-retargeted.glb` | **The** animation set (Dec 11, 2026): 255 clips, 85 per cat, named `Moxie - Walk-IP`, `Mabel - Attack_Left-IP`, … the Sketchfab set deformation-matched onto each nicer model's metarig (root bone `spine`) | Cats hold bind pose; the game still runs |
 
 - **New set only (Kyle, Dec 11, 2026):** the original per-cat clips embedded
-  in the cat GLBs and the old `morecatanimations.glb` pool are **no longer
-  loaded**. The files stay in the repo; the game ignores them.
+  in the cat GLBs, the old `morecatanimations.glb` pool, and
+  `sketchfab-retargeted.glb` (the 33-bone version of this set) are **no
+  longer loaded**. The files stay in the repo; the game ignores them.
 - **Replacing the set:** drop a new `.glb` at the same path/name with clips
-  named `<Cat> - <ClipName>-IP` targeting the 33 cat bones (Hips, Spine …
-  Tail6). Each cat uses its own 85; a missing clip falls back to another
-  cat's same clip. Animate in place — the game flattens Hips X/Z travel
-  (physics owns horizontal movement) and clamps Hips Y near standing
+  named `<Cat> - <ClipName>-IP` targeting the metarig bones (`spine`,
+  `spine.001`–`spine.006`, `face`, `jaw`, `shoulder/upper_arm/forearm/hand/
+  f_toe .L/.R`, `thigh/shin/foot/r_toe .L/.R`, `tail.001`–`tail.004`).
+  Each cat uses its own 85; a missing clip falls back to another
+  cat's same clip. Animate in place — the game flattens spine X/Z travel
+  (physics owns horizontal movement) and clamps spine Y near standing
   height. Zero-duration clips are treated as held static poses.
 - **Wired states:** rotating idles, WalkSlow/Walk/Trot/Run/Sprint by speed,
   Sneak stalk, JumpX_Loop pounce glide, Attack_Agressive_Legs landing,

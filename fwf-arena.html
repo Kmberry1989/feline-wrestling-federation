@@ -5721,7 +5721,7 @@ function addCatFromGLTF(gltf, baseName) {
   cat.barColor = entranceConfig(cat).lasers;
   attachGLB(cat, gltf.scene);
   // Animation: mixer on the loaded model; clips come from the pooled
-  // Sketchfab set (own name first, then Moxie/Mabel/Margo — same rig).
+  // metarig set (own name first, then Moxie/Mabel/Margo — same rig names).
   // The GLB's own embedded clips are not used (new set only, Dec 11 2026).
   cat.mixer = new THREE.AnimationMixer(cat.glb);
   cat._curCatClip = null;
@@ -5771,21 +5771,23 @@ function attachGLB(cat, gltfScene) {
   syncCatVisual(cat);
 }
 
-// --- Cat animation: Sketchfab retargeted set (Dec 11, 2026) ---
-// Kyle's call: NEW SET ONLY. One pooled GLB carries 85 in-place clips per
-// cat ('Moxie - Walk-IP' etc.), retargeted from the Sketchfab cat onto the
-// shared 33-bone rig. The original per-cat clips embedded in the cat GLBs
-// and the old morecatanimations.glb pool are no longer loaded (the files
-// stay in the repo). Each cat uses its own 85; a missing clip falls back
-// to another cat's same clip — same rig, plays cleanly. The mixer drives
-// the POSE only; physics drives POSITION (Hips.position X/Z flattened so
-// a clip can never drag the model off its ragdoll torso, Y clamped near
-// standing height so jump clips can't lift it off either).
+// --- Cat animation: Sketchfab set on the nicer Tripo metarigs (Dec 11, 2026) ---
+// Kyle's call: NEW SET ONLY, nicer models. One pooled GLB carries 85
+// in-place clips per cat ('Moxie - Walk-IP' etc.): the Sketchfab set,
+// deformation-matched from the previous build onto each cat's metarig
+// (root bone 'spine'). The previous models (assets/cats/Moxie.glb etc.),
+// their embedded clips, sketchfab-retargeted.glb and morecatanimations.glb
+// are no longer loaded (the files stay in the repo). Each cat uses its own
+// 85; a missing clip falls back to another cat's same clip — same bone
+// names, plays cleanly. The mixer drives the POSE only; physics drives
+// POSITION (spine.position X/Z flattened so a clip can never drag the
+// model off its ragdoll torso, Y clamped near standing height so jump
+// clips can't lift it off either).
 const catClipSources = {}; // source name -> { clipName: clip }
 function stripCatClip(clip, restY) {
   const tracks = clip.tracks.map((t) => {
     const nt = t.clone();
-    if (t.name === 'Hips.position' && nt.values && nt.values.length >= 3) {
+    if (t.name === 'spine.position' && nt.values && nt.values.length >= 3) {
       const x0 = nt.values[0], z0 = nt.values[2];
       const lo = restY * 0.45, hi = restY * 1.25;
       for (let i = 0; i + 2 < nt.values.length; i += 3) {
@@ -5817,11 +5819,11 @@ function registerPooledClips(animations) {
   });
   for (const srcName in bySource) {
     // Standing pelvis height for this rig, from its own Idle_00 — the
-    // reference the Hips Y clamp is measured against.
+    // reference the spine Y clamp is measured against.
     let restY = 0.15;
     const idle = bySource[srcName]['Idle_00'];
     if (idle) {
-      const ht = idle.tracks.find((t) => t.name === 'Hips.position');
+      const ht = idle.tracks.find((t) => t.name === 'spine.position');
       if (ht && ht.values.length >= 3) {
         let sum = 0, n = 0;
         for (let i = 1; i < ht.values.length; i += 3) { sum += ht.values[i]; n++; }
@@ -5834,7 +5836,7 @@ function registerPooledClips(animations) {
   }
   buildCatClipLibraries();
 }
-gltfLoader.loadAsync('assets/animations/sketchfab-retargeted.glb').then((gltf) => {
+gltfLoader.loadAsync('assets/animations/metarig-retargeted.glb').then((gltf) => {
   registerPooledClips(gltf.animations);
   if (Match.state === 'setup') refreshSetupPanel(); // select previews pick up their idle clip
 }).catch(() => { /* no animation pool — cats hold bind pose, game still runs */ });
@@ -6172,12 +6174,13 @@ function refreshSetupPanel() {
       champ.innerHTML = '<img src="assets/textures/fwf-belt.png" alt=""> Champion';
       card.appendChild(champ);
     }
-    // Real info only: same HP for every cat, the shared move set, and the
-    // cat's real GLB bind height (no invented per-cat stats).
+    // Real info only: same HP for every cat and the shared move set
+    // (no invented per-cat stats). Bind height dropped Dec 11 2026: the
+    // nicer models are authored ~3.3x real scale, so file height no
+    // longer reads as cat height; all cats fit to the same in-game size.
     const info = document.createElement('div');
     info.className = 'card-info';
-    const hIn = cat.bindHeight ? Math.round(cat.bindHeight * 39.37) : null;
-    info.innerHTML = `<span class="hp">HP 250</span> &middot; Pounce / Throw / Grab / Block${hIn ? ` &middot; ${hIn} in tall` : ''}${cat.state === 'waiting' ? ' &middot; waiting' : ''}`;
+    info.innerHTML = `<span class="hp">HP 250</span> &middot; Pounce / Throw / Grab / Block${cat.state === 'waiting' ? ' &middot; waiting' : ''}`;
     card.appendChild(info);
     // Profile belt: this cat's belt, drawn by the same renderer the 3D
     // stand uses — the 2D profile and the in-game display can never drift.
@@ -6322,20 +6325,20 @@ function spawnTestDummies(n) {
   if (n >= 2) spawnTestDummies(n);
 }
 
-// --- Stand-in roster: Double Agent cats (Moxie, Mabel, Margo) ---
-// Auto-loaded from the repo so the ring is not empty until Kyle's own cat
-// GLBs arrive. Moxie loads first and is the player (first loaded = player).
-// One slot stays open (MAX_CATS = 4) for Kyle's own GLB via the loader.
-// A failed load shows in the setup panel and the other cats still load.
-// Skipped when ?testdummy=N is used, so the dummy probe stays clean.
+// --- Permanent roster: Moxie, Mabel, Margo (nicer Tripo models) ---
+// Auto-loaded from the repo. Moxie loads first and is the player (first
+// loaded = player). One slot stays open (MAX_CATS = 4) for another cat
+// GLB via the loader. A failed load shows in the setup panel and the
+// other cats still load. Skipped when ?testdummy=N is used, so the
+// dummy probe stays clean. Previous models stay in assets/cats/.
 {
   const autoParams = new URLSearchParams(location.search);
   const dummyCount = parseInt(autoParams.get('testdummy') || '0', 10);
   if (dummyCount < 2) {
     const PERMANENT_CATS = [
-      { url: 'assets/cats/Moxie.glb', name: 'Moxie' },
-      { url: 'assets/cats/Mabel.glb', name: 'Mabel' },
-      { url: 'assets/cats/Margo.glb', name: 'Margo' },
+      { url: 'assets/cats/Moxie-nicer.glb', name: 'Moxie' },
+      { url: 'assets/cats/Mabel-nicer.glb', name: 'Mabel' },
+      { url: 'assets/cats/Margo-nicer.glb', name: 'Margo' },
     ];
     (async () => {
       for (const s of PERMANENT_CATS) {

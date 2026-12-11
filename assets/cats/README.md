@@ -2,12 +2,17 @@
 
 ## The permanent three — they stay, for sure
 
-- `Moxie.glb` — the player (first cat loaded)
-- `Mabel.glb`
-- `Margo.glb`
+- `Moxie-nicer.glb` — the player (first cat loaded); spotty white, black
+  ears and nose
+- `Mabel-nicer.glb` — white with the big black patch over her back
+- `Margo-nicer.glb` — gray
 
-These three are the FWF roster, not stand-ins. They auto-load at startup and
-are never replaced. Future cats are **additions**, not replacements.
+Nicer Tripo models swapped in Dec 11, 2026 at Kyle's pick. These three
+are the FWF roster, not stand-ins. They auto-load at startup. Future cats
+are **additions**, not replacements.
+
+The previous models — `Moxie.glb`, `Mabel.glb`, `Margo.glb` (the Double
+Agent cats) — stay in this folder but are no longer loaded.
 
 ## The 4th slot — how to add a cat
 
@@ -24,6 +29,8 @@ The ring holds max 4 cats. One slot is open:
 Do **not** add a fake/placeholder cat GLB here — placeholders are docs and
 slots only. A real cat GLB is either Kyle's file or nothing.
 
-Cat requirements: a rigged `.glb` (Mixamo-style rig preferred; the game
-retargets the pooled animation clips onto it). DRACO-compressed files work —
-the loader already wires the DRACO decoder.
+Cat requirements: a rigged `.glb` whose bone names match the pooled
+animation set (`assets/animations/metarig-retargeted.glb`, metarig names:
+`spine`, `spine.001` …, `upper_arm.L`, `thigh.L`, `tail.001` …) or the
+clips will not bind. DRACO-compressed files work — the loader already
+wires the DRACO decoder.

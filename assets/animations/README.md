@@ -1,19 +1,23 @@
 # FWF animations
 
-`sketchfab-retargeted.glb` is the game's animation set (Dec 11, 2026):
-255 in-place clips, 85 per cat, retargeted from Kyle's Sketchfab cat onto
-the shared 33-bone rig (Hips, Spine … Tail6). Kyle's call: **new set
-only** — the original per-cat clips embedded in the cat GLBs and the old
-`morecatanimations.glb` pool are no longer loaded. The files stay in the
-repo; the game ignores them.
+`metarig-retargeted.glb` is the game's animation set (Dec 11, 2026):
+255 in-place clips, 85 per cat — Kyle's Sketchfab set, deformation-matched
+from the previous build onto each nicer Tripo model's metarig (root bone
+`spine`, then `spine.001`–`spine.006`, `face`, `jaw`, front legs
+`shoulder/upper_arm/forearm/hand/f_toe .L/.R`, hind legs
+`thigh/shin/foot/r_toe .L/.R`, `tail.001`–`tail.004`). Kyle's call:
+**new set only** — the original per-cat clips embedded in the old cat
+GLBs, the old `morecatanimations.glb` pool, and `sketchfab-retargeted.glb`
+(the same set baked for the previous 33-bone models) are no longer
+loaded. The files stay in the repo; the game ignores them.
 
 ## How clips are named
 
 Clips are named `<Cat> - <ClipName>-IP` (`Moxie - Walk-IP`,
 `Mabel - Attack_Left-IP`, `Margo - Death_01-IP`). The game registers them
 per cat by readable name; each cat uses its own 85, and a missing clip
-falls back to another cat's same clip (same rig). The animation director
-(`updateCatClips`) picks clips by phase:
+falls back to another cat's same clip (same bone names). The animation
+director (`updateCatClips`) picks clips by phase:
 
 - KO → `Death_01`/`Death_02` into the held `Death_01_Pose`/`Death_02_Pose`
 - Down → `Lying_00/01/02`; get-up `Trans_Lying_to_Sitting` then
@@ -30,11 +34,11 @@ falls back to another cat's same clip (same rig). The animation director
 
 ## Replacing the set
 
-Drop a new `.glb` at the same path/name (`sketchfab-retargeted.glb`) with
-clips named `<Cat> - <ClipName>-IP` targeting the 33 cat bones. Animate
-in place — the game flattens Hips X/Z travel (physics owns horizontal
-movement) and clamps Hips Y near standing height. Zero-duration clips
-are held static poses.
+Drop a new `.glb` at the same path/name (`metarig-retargeted.glb`) with
+clips named `<Cat> - <ClipName>-IP` targeting the metarig bones listed
+above. Animate in place — the game flattens spine X/Z travel (physics
+owns horizontal movement) and clamps spine Y near standing height.
+Zero-duration clips are held static poses.
 
 ## Wishlist
 

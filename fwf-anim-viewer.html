@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FWF Animation Viewer</title>
+<style>
+  :root{
+    --bg:#0d0f14; --panel:#161a22; --panel2:#1d222d; --line:#2a3040;
+    --text:#e8ecf4; --muted:#98a2b5; --accent:#f2b134; --accent2:#3d7dd9;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    overflow:hidden;}
+  #app{display:flex;flex-direction:column;height:100dvh;}
+  header{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:10px 14px;
+    background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap;}
+  header h1{font-size:16px;margin:0;letter-spacing:.04em;white-space:nowrap;}
+  header h1 .fwf{color:var(--accent);}
+  #catPicker{display:flex;gap:6px;flex-wrap:wrap;}
+  .pick{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:999px;padding:7px 14px;font-size:14px;cursor:pointer;}
+  .pick.active{background:var(--accent);border-color:var(--accent);color:#1a1405;font-weight:600;}
+  #clipToggle{margin-left:auto;display:none;}
+  main{flex:1 1 auto;display:flex;min-height:0;position:relative;}
+  #stage{flex:1 1 auto;position:relative;min-width:0;}
+  #stage canvas{display:block;width:100%;height:100%;touch-action:none;}
+  #nowPlaying{position:absolute;left:12px;top:10px;background:rgba(13,15,20,.72);
+    border:1px solid var(--line);border-radius:10px;padding:8px 12px;pointer-events:none;max-width:80%;}
+  #nowPlaying .clip{font-size:16px;font-weight:600;word-break:break-word;}
+  #nowPlaying .meta{font-size:12px;color:var(--muted);margin-top:2px;}
+  aside{flex:0 0 320px;display:flex;flex-direction:column;background:var(--panel);
+    border-left:1px solid var(--line);min-height:0;}
+  #searchWrap{padding:10px;border-bottom:1px solid var(--line);}
+  #search{width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--text);font-size:14px;outline:none;}
+  #search:focus{border-color:var(--accent2);}
+  #clipCount{font-size:12px;color:var(--muted);margin-top:6px;}
+  #clipList{flex:1 1 auto;overflow-y:auto;padding:6px 6px 14px;-webkit-overflow-scrolling:touch;}
+  .groupTitle{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
+    padding:12px 8px 5px;}
+  .clipBtn{display:flex;justify-content:space-between;align-items:baseline;gap:8px;width:100%;
+    text-align:left;appearance:none;border:0;background:transparent;color:var(--text);
+    padding:8px;border-radius:8px;font-size:14px;cursor:pointer;}
+  .clipBtn:hover{background:var(--panel2);}
+  .clipBtn.active{background:var(--accent2);color:#fff;}
+  .clipBtn .dur{font-size:12px;color:var(--muted);flex:0 0 auto;font-variant-numeric:tabular-nums;}
+  .clipBtn.active .dur{color:#dbe7fb;}
+  #transport{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:10px 14px;
+    background:var(--panel);border-top:1px solid var(--line);flex-wrap:wrap;}
+  .tbtn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:8px;min-width:42px;height:40px;padding:0 12px;font-size:14px;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;}
+  .tbtn.active{background:var(--accent);border-color:var(--accent);color:#1a1405;font-weight:600;}
+  #playBtn{min-width:52px;}
+  #scrub{flex:1 1 140px;accent-color:var(--accent);height:40px;}
+  #timeLabel{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  #speedGroup{display:flex;gap:4px;}
+  #speedGroup .tbtn{min-width:0;padding:0 9px;height:34px;font-size:13px;}
+  #overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(13,15,20,.82);z-index:5;text-align:center;padding:24px;}
+  #overlay[hidden]{display:none;}
+  #overlay .box{max-width:440px;}
+  #overlay .big{font-size:18px;font-weight:600;margin-bottom:8px;}
+  #overlay .small{font-size:14px;color:var(--muted);line-height:1.5;word-break:break-word;}
+  .spin{width:34px;height:34px;margin:0 auto 14px;border-radius:50%;
+    border:3px solid var(--line);border-top-color:var(--accent);animation:sp 0.9s linear infinite;}
+  @keyframes sp{to{transform:rotate(360deg);}}
+  @media (max-width:760px){
+    header h1{font-size:14px;}
+    #clipToggle{display:inline-flex;margin-left:auto;}
+    aside{position:absolute;right:0;top:0;bottom:0;width:min(320px,86vw);z-index:4;
+      transform:translateX(105%);transition:transform .22s ease;box-shadow:-8px 0 24px rgba(0,0,0,.45);}
+    aside.open{transform:translateX(0);}
+    #transport{gap:7px;padding:8px 10px;}
+    #speedGroup{order:5;width:100%;justify-content:flex-start;}
+    #nowPlaying .clip{font-size:14px;}
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1><span class="fwf">FWF</span> Animation Viewer</h1>
+    <nav id="catPicker" aria-label="Cat picker">
+      <button class="pick active" data-mode="Moxie">Moxie</button>
+      <button class="pick" data-mode="Mabel">Mabel</button>
+      <button class="pick" data-mode="Margo">Margo</button>
+      <button class="pick" data-mode="All">All three</button>
+    </nav>
+    <button id="clipToggle" class="tbtn" aria-label="Toggle clip list">Clips</button>
+  </header>
+  <main>
+    <section id="stage">
+      <div id="nowPlaying">
+        <div class="clip" id="npClip">Loading…</div>
+        <div class="meta" id="npMeta"></div>
+      </div>
+      <div id="overlay">
+        <div class="box">
+          <div class="spin" id="ovSpin"></div>
+          <div class="big" id="ovTitle">Loading cats and animations</div>
+          <div class="small" id="ovText">Fetching models and the 255-clip animation set…</div>
+        </div>
+      </div>
+    </section>
+    <aside id="panel">
+      <div id="searchWrap">
+        <input id="search" type="search" placeholder="Search clips…" autocomplete="off">
+        <div id="clipCount"></div>
+      </div>
+      <div id="clipList"></div>
+    </aside>
+  </main>
+  <footer id="transport">
+    <button id="prevBtn" class="tbtn" title="Previous clip (←)" aria-label="Previous clip">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg>
+    </button>
+    <button id="playBtn" class="tbtn" title="Play / pause (space)" aria-label="Play or pause">
+      <svg id="playIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg>
+    </button>
+    <button id="nextBtn" class="tbtn" title="Next clip (→)" aria-label="Next clip">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z"/></svg>
+    </button>
+    <input id="scrub" type="range" min="0" max="1" step="0.01" value="0" aria-label="Scrub">
+    <span id="timeLabel">0.00 / 0.00s</span>
+    <button id="loopBtn" class="tbtn active" title="Loop">Loop</button>
+    <div id="speedGroup" aria-label="Playback speed"></div>
+  </footer>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+const CATS = ['Moxie', 'Mabel', 'Margo'];
+const MODEL_URLS = {
+  Moxie: 'assets/cats/Moxie-nicer.glb',
+  Mabel: 'assets/cats/Mabel-nicer.glb',
+  Margo: 'assets/cats/Margo-nicer.glb',
+};
+const ANIM_URL = 'assets/animations/metarig-retargeted.glb';
+const TARGET_H = 1.0; // consistent fitted height, world units
+
+const GROUPS = [
+  ['Idle',           (n) => n.startsWith('Idle_')],
+  ['Walk & Run',     (n) => /^(Walk|Trot|Run|Sprint)/.test(n)],
+  ['Sneak & Swim',   (n) => /^(Sneak|Swim)/.test(n)],
+  ['Jumps',          (n) => n.startsWith('Jump')],
+  ['Attacks',        (n) => n.startsWith('Attack') || n === 'Agressive_01'],
+  ['Hit Reactions',  (n) => n.startsWith('Hit_')],
+  ['Sit / Lie / Sleep', (n) => /^(Sitting|Lying|Sleeping)/.test(n)],
+  ['Transitions',    (n) => n.startsWith('Trans_')],
+  ['Death',          (n) => n.startsWith('Death_')],
+  ['Actions',        (n) => /^(Action_|Drinking|Eating)/.test(n)],
+];
+function groupOf(name) {
+  for (const [title, test] of GROUPS) if (test(name)) return title;
+  return 'Actions';
+}
+
+// ---------- renderer / scene ----------
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x11141b);
+scene.fog = new THREE.Fog(0x11141b, 9, 20);
+
+const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 60);
+camera.position.set(2.4, 1.35, 3.1);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.48, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.8;
+controls.maxDistance = 12;
+controls.maxPolarAngle = Math.PI * 0.52;
+
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x2a2118, 0.95));
+const key = new THREE.DirectionalLight(0xffffff, 2.4);
+key.position.set(3.5, 5.5, 3);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -4; key.shadow.camera.right = 4;
+key.shadow.camera.top = 4; key.shadow.camera.bottom = -4;
+key.shadow.bias = -0.0004;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x9db8ff, 0.9);
+rim.position.set(-4, 2.5, -3.5);
+scene.add(rim);
+
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(7, 64),
+  new THREE.MeshStandardMaterial({ color: 0x1a1f29, roughness: 0.95, metalness: 0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+const grid = new THREE.GridHelper(10, 20, 0x39435a, 0x242b3a);
+grid.position.y = 0.002;
+grid.material.transparent = true;
+grid.material.opacity = 0.55;
+scene.add(grid);
+
+// ---------- state ----------
+const state = {
+  ready: false, mode: 'Moxie', clip: null, playing: true,
+  loop: true, speed: 1, clipNames: [], durations: {},
+};
+const cats = {}; // name -> {slot, model, mixer, actions:{clipName:action}, label}
+let orderedClips = []; // [{name, group, duration}] in display order
+
+const $ = (id) => document.getElementById(id);
+const overlay = $('overlay');
+
+function showError(failed) {
+  $('ovSpin').style.display = 'none';
+  $('ovTitle').textContent = 'Could not load everything';
+  $('ovText').textContent =
+    'These files did not load: ' + failed.join(', ') +
+    '. If the model swap has not landed in the repo yet, the nicer-model and metarig animation files will 404 — try again once they are pushed.';
+  overlay.hidden = false;
+}
+
+// ---------- clip prep ----------
+// Play in place like the game: flatten root X/Z travel, keep Y bob clamped
+// so jump clips do not launch the model. The root track is also normalized
+// into the model's bind space: if the clip root rest height already matches
+// the bind bone height it is used as-is; if it is in foreign units (the raw
+// Sketchfab-space export sits near y=-33) deltas are rescaled to bind units.
+function stripRoot(clip, rest, bind) {
+  const modelUnits = Math.abs(rest.y - bind.y) < Math.max(0.5 * Math.abs(bind.y), 0.05);
+  const k = modelUnits ? 1 : Math.abs(bind.y) / Math.max(Math.abs(rest.y), 0.001);
+  const lo = bind.y * 0.45, hi = bind.y * 1.3;
+  const tracks = clip.tracks.map((t) => {
+    const nt = t.clone();
+    if (/\.position$/.test(t.name) && nt.values && nt.values.length >= 3) {
+      for (let i = 0; i + 2 < nt.values.length; i += 3) {
+        nt.values[i] = bind.x;
+        nt.values[i + 2] = bind.z;
+        const y = bind.y + (nt.values[i + 1] - rest.y) * k;
+        nt.values[i + 1] = Math.min(hi, Math.max(lo, y));
+      }
+    }
+    return nt;
+  });
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
+function rootRest(clip) {
+  if (clip) {
+    const t = clip.tracks.find((tr) => /\.position$/.test(tr.name));
+    if (t && t.values.length >= 3)
+      return new THREE.Vector3(t.values[0], t.values[1], t.values[2]);
+  }
+  return new THREE.Vector3(0, 0.5, 0);
+}
+
+function fitModel(gltfScene) {
+  // Fit from bind-pose geometry bbox (skinned rest pose can mislead Box3).
+  const gbb = new THREE.Box3();
+  gltfScene.traverse((o) => {
+    if (o.isMesh) {
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      gbb.union(o.geometry.boundingBox);
+    }
+  });
+  const size = new THREE.Vector3(); gbb.getSize(size);
+  const center = new THREE.Vector3(); gbb.getCenter(center);
+  const s = TARGET_H / (size.y || 1);
+  gltfScene.scale.setScalar(s);
+  gltfScene.position.set(-center.x * s, -gbb.min.y * s, -center.z * s);
+  gltfScene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+  const slot = new THREE.Group();
+  slot.add(gltfScene);
+  return slot;
+}
+
+function makeLabel(text) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 72;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(13,15,20,0.72)';
+  const r = 18;
+  ctx.beginPath();
+  ctx.roundRect(28, 8, 200, 54, r);
+  ctx.fill();
+  ctx.strokeStyle = '#2a3040'; ctx.stroke();
+  ctx.fillStyle = '#e8ecf4';
+  ctx.font = '600 34px -apple-system, "Segoe UI", Roboto, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 37);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  spr.scale.set(0.72, 0.2, 1);
+  spr.position.y = TARGET_H + 0.22;
+  spr.visible = false;
+  return spr;
+}
+
+// ---------- loading ----------
+async function loadAll() {
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader();
+  draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+  loader.setDRACOLoader(draco);
+
+  const jobs = [
+    ...CATS.map((name) => ({ kind: 'model', name, url: MODEL_URLS[name] })),
+    { kind: 'anim', name: 'animations', url: ANIM_URL },
+  ];
+  const results = await Promise.allSettled(jobs.map((j) => loader.loadAsync(j.url)));
+  const failed = [];
+  const models = {};
+  let animGltf = null;
+  results.forEach((r, i) => {
+    if (r.status !== 'fulfilled') { failed.push(jobs[i].url); return; }
+    if (jobs[i].kind === 'model') models[jobs[i].name] = r.value;
+    else animGltf = r.value;
+  });
+  if (failed.length || !animGltf || CATS.some((c) => !models[c])) {
+    showError(failed.length ? failed : ['(incomplete load)']);
+    return;
+  }
+
+  // Index pooled clips per cat: 'Moxie - Walk-IP' -> clipsByCat.Moxie.Walk
+  const clipsByCat = { Moxie: {}, Mabel: {}, Margo: {} };
+  for (const clip of animGltf.animations || []) {
+    const m = /^(Moxie|Mabel|Margo)(?:New)? - (.+)-IP$/.exec(clip.name || '');
+    if (m) clipsByCat[m[1]][m[2]] = clip;
+  }
+
+  for (const name of CATS) {
+    const slot = fitModel(models[name].scene);
+    const label = makeLabel(name);
+    slot.add(label);
+    scene.add(slot);
+    const mixer = new THREE.AnimationMixer(models[name].scene);
+    const rest = rootRest(clipsByCat[name]['Idle_00']);
+    let bind = new THREE.Vector3(0, 0.5, 0);
+    models[name].scene.traverse((o) => {
+      if (o.name === 'spine') bind = o.position.clone();
+    });
+    const actions = {};
+    for (const clipName in clipsByCat[name]) {
+      actions[clipName] = mixer.clipAction(stripRoot(clipsByCat[name][clipName], rest, bind));
+    }
+    cats[name] = { slot, mixer, actions, label };
+  }
+
+  // Ordered clip list from Moxie's set (all three share the same 85).
+  const names = Object.keys(clipsByCat.Moxie);
+  orderedClips = [];
+  for (const [title] of GROUPS) {
+    names.filter((n) => groupOf(n) === title).sort()
+      .forEach((n) => orderedClips.push({
+        name: n, group: title,
+        duration: clipsByCat.Moxie[n].duration || 0,
+      }));
+  }
+  state.clipNames = orderedClips.map((c) => c.name);
+  state.durations = Object.fromEntries(orderedClips.map((c) => [c.name, c.duration]));
+
+  buildClipList('');
+  state.ready = true;
+  overlay.hidden = true;
+  setMode('Moxie');
+  setClip(state.clipNames.includes('Idle_00') ? 'Idle_00' : state.clipNames[0]);
+}
+
+// ---------- UI ----------
+function fmt(t) { return t.toFixed(2) + 's'; }
+
+function buildClipList(filter) {
+  const list = $('clipList');
+  list.innerHTML = '';
+  const q = filter.trim().toLowerCase();
+  let shown = 0;
+  let lastGroup = null;
+  for (const c of orderedClips) {
+    if (q && !c.name.toLowerCase().includes(q)) continue;
+    if (c.group !== lastGroup) {
+      const h = document.createElement('div');
+      h.className = 'groupTitle';
+      h.textContent = c.group;
+      list.appendChild(h);
+      lastGroup = c.group;
+    }
+    const b = document.createElement('button');
+    b.className = 'clipBtn' + (c.name === state.clip ? ' active' : '');
+    b.dataset.clip = c.name;
+    const label = document.createElement('span');
+    label.textContent = c.name;
+    const dur = document.createElement('span');
+    dur.className = 'dur';
+    dur.textContent = c.duration > 0 ? fmt(c.duration) : 'pose';
+    b.append(label, dur);
+    b.addEventListener('click', () => {
+      setClip(c.name);
+      if (window.innerWidth <= 760) $('panel').classList.remove('open');
+    });
+    list.appendChild(b);
+    shown++;
+  }
+  $('clipCount').textContent = shown + ' of ' + orderedClips.length + ' clips';
+}
+
+function visibleCats() {
+  return state.mode === 'All' ? CATS : [state.mode];
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  document.querySelectorAll('#catPicker .pick').forEach((b) =>
+    b.classList.toggle('active', b.dataset.mode === mode));
+  const xs = { Moxie: -1.55, Mabel: 0, Margo: 1.55 };
+  for (const name of CATS) {
+    const show = mode === 'All' || mode === name;
+    cats[name].slot.visible = show;
+    cats[name].label.visible = mode === 'All';
+    cats[name].slot.position.x = mode === 'All' ? xs[name] : 0;
+  }
+  // Reframe: pull back for all three, keep the user's orbit angle.
+  let dist = mode === 'All' ? 4.4 : 2.7;
+  const aspect = stage.clientWidth / Math.max(stage.clientHeight, 1);
+  if (aspect < 1.2) dist *= 1.2 / Math.max(aspect, 0.45);
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  if (dir.lengthSq() < 0.01) dir.set(0.55, 0.32, 0.77).normalize();
+  controls.target.set(0, 0.48, 0);
+  camera.position.copy(controls.target).addScaledVector(dir, dist);
+  if (state.clip) setClip(state.clip, true);
+  updateNowPlaying();
+}
+
+function setClip(name, keepTime = false) {
+  if (!name || !state.durations.hasOwnProperty(name)) return;
+  const prevTime = keepTime ? currentTime() : 0;
+  state.clip = name;
+  for (const catName of CATS) {
+    const cat = cats[catName];
+    for (const key in cat.actions) cat.actions[key].stop();
+    const action = cat.actions[name];
+    if (action) {
+      action.reset();
+      action.setLoop(state.loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+      action.clampWhenFinished = !state.loop;
+      action.timeScale = state.speed;
+      action.time = Math.min(prevTime, Math.max(0, (state.durations[name] || 0) - 0.001));
+      action.play();
+      action.paused = !state.playing;
+    }
+    cat.mixer.update(0);
+  }
+  const dur = state.durations[name] || 0;
+  const scrub = $('scrub');
+  scrub.max = Math.max(dur, 0.01);
+  scrub.value = currentTime();
+  document.querySelectorAll('.clipBtn').forEach((b) =>
+    b.classList.toggle('active', b.dataset.clip === name));
+  updateNowPlaying();
+}
+
+function currentAction() {
+  const name = visibleCats()[0];
+  return cats[name] && cats[name].actions[state.clip];
+}
+function currentTime() {
+  const a = currentAction();
+  return a ? a.time : 0;
+}
+function updateNowPlaying() {
+  $('npClip').textContent = state.clip || '—';
+  const who = state.mode === 'All' ? 'Moxie · Mabel · Margo' : state.mode;
+  $('npMeta').textContent = state.clip
+    ? who + ' — ' + groupOf(state.clip) + ' — ' +
+      (state.durations[state.clip] > 0 ? fmt(state.durations[state.clip]) : 'held pose')
+    : '';
+}
+function setPlaying(playing) {
+  state.playing = playing;
+  $('playIcon').innerHTML = playing
+    ? '<path d="M7 4h4v16H7zM13 4h4v16h-4z"/>'
+    : '<path d="M7 4l13 8-13 8z"/>';
+  for (const name of CATS) {
+    const a = cats[name] && cats[name].actions[state.clip];
+    if (a) a.paused = !playing;
+  }
+}
+function stepClip(dir) {
+  const i = state.clipNames.indexOf(state.clip);
+  const n = state.clipNames.length;
+  if (i < 0 || !n) return;
+  setClip(state.clipNames[(i + dir + n) % n]);
+}
+
+// transport wiring
+$('playBtn').addEventListener('click', () => setPlaying(!state.playing));
+$('prevBtn').addEventListener('click', () => stepClip(-1));
+$('nextBtn').addEventListener('click', () => stepClip(1));
+$('loopBtn').addEventListener('click', () => {
+  state.loop = !state.loop;
+  $('loopBtn').classList.toggle('active', state.loop);
+  if (state.clip) setClip(state.clip, true);
+});
+$('scrub').addEventListener('input', (e) => {
+  const t = parseFloat(e.target.value);
+  for (const name of CATS) {
+    const a = cats[name] && cats[name].actions[state.clip];
+    if (a) { a.time = t; cats[name].mixer.update(0); }
+  }
+});
+const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
+for (const sp of SPEEDS) {
+  const b = document.createElement('button');
+  b.className = 'tbtn' + (sp === 1 ? ' active' : '');
+  b.textContent = sp + 'x';
+  b.addEventListener('click', () => {
+    state.speed = sp;
+    document.querySelectorAll('#speedGroup .tbtn').forEach((x) =>
+      x.classList.toggle('active', x === b));
+    for (const name of CATS) {
+      const a = cats[name] && cats[name].actions[state.clip];
+      if (a) a.timeScale = sp;
+    }
+  });
+  $('speedGroup').appendChild(b);
+}
+document.querySelectorAll('#catPicker .pick').forEach((b) =>
+  b.addEventListener('click', () => { if (state.ready) setMode(b.dataset.mode); }));
+$('search').addEventListener('input', (e) => buildClipList(e.target.value));
+$('clipToggle').addEventListener('click', () => $('panel').classList.toggle('open'));
+window.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.code === 'Space') { e.preventDefault(); setPlaying(!state.playing); }
+  else if (e.key === 'ArrowLeft') stepClip(-1);
+  else if (e.key === 'ArrowRight') stepClip(1);
+});
+
+// ---------- resize + render loop ----------
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (state.ready) {
+    for (const name of visibleCats()) cats[name].mixer.update(dt);
+    const dur = state.durations[state.clip] || 0;
+    const t = currentTime();
+    if (document.activeElement !== $('scrub')) $('scrub').value = t;
+    $('timeLabel').textContent = t.toFixed(2) + ' / ' + dur.toFixed(2) + 's';
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.__fwfViewer = { state, cats, setClip, setMode, setPlaying, stepClip };
+loadAll().catch((err) => {
+  console.error(err);
+  showError([String(err && err.message || err)]);
+});
+</script>
+</body>
+</html>
