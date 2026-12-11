@@ -5900,7 +5900,7 @@ function setRagdollMode(cat, on) {
 function catMoveClip(cat, speed) {
   const s = speed || 0;
   const cands = s > 4 ? ['gallop', 'trot'] : s > 2 ? ['trot', 'gallop']
-    : (cat.name === 'Mabel' ? ['walk', 'slow walk'] : ['slow walk', 'walk']);
+    : ['walk', 'slow walk'];
   for (const c of cands) if (cat.clips && cat.clips[c]) return c;
   return 'slow walk';
 }
