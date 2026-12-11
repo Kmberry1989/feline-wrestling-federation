@@ -43,19 +43,17 @@ not the text snapshot push — same as the earlier placeholder batches.
 
 | Path | What it replaces | If missing |
 | --- | --- | --- |
-| `sketchfab-retargeted.glb` | **The** animation set (Dec 11, 2026): 255 clips, 85 per cat, named `Moxie - Walk-IP`, `Mabel - Attack_Left-IP`, … Kyle's Sketchfab set on the 33-bone rigs | Cats hold bind pose; the game still runs |
+| `morecatanimations.glb` | Shared pool of the original animation set (dodge, paw attacks, rear-up taunt, sneak); per-cat clips are embedded in the cat GLBs | Cats lose the shared combat clips; the game still runs |
 
-- **New set only (Kyle, Dec 11, 2026):** the original per-cat clips embedded
-  in the cat GLBs and the old `morecatanimations.glb` pool are **no longer
-  loaded**. The files stay in the repo; the game ignores them.
-- **Metarig set (not loaded):** `metarig-retargeted.glb`, the same set baked
-  for the nicer models, shipped and reverted Dec 11, 2026 (deformed in
-  motion). Awaiting a proper retarget.
-- **Replacing the set:** drop a new `.glb` at the same path/name with clips
-  named `<Cat> - <ClipName>-IP` targeting the 33-bone rigs (`Hips`,
-  `Spine`–`Spine3`, `Neck`, `Neck1`, `Head`, `Jaw`, `Left/RightShoulder`,
-  `Arm`, `ForeArm`, `FrontFoot`, `FrontToeBase`, `UpLeg`, `Leg`,
-  `HindFoot`, `HindToeBase`, `Tail1`–`Tail6`).
+- **Original animations (Kyle, Dec 11, 2026):** the retargeted Sketchfab
+  sets (`sketchfab-retargeted.glb`, `metarig-retargeted.glb`) shipped and
+  were reverted the same day — twisted in motion. They stay in the repo,
+  not loaded. Do not reintroduce retargeted sets without Kyle's ask.
+- **Replacing clips:** the game maps the embedded/pool clips by label in
+  code; new clips go in the cat GLBs or the pool file targeting the
+  33-bone rigs (`Hips`, `Spine`–`Spine3`, `Neck`, `Neck1`, `Head`, `Jaw`,
+  `Left/RightShoulder`, `Arm`, `ForeArm`, `FrontFoot`, `FrontToeBase`,
+  `UpLeg`, `Leg`, `HindFoot`, `HindToeBase`, `Tail1`–`Tail6`).
   Each cat uses its own 85; a missing clip falls back to another
   cat's same clip. Animate in place — the game flattens spine X/Z travel
   (physics owns horizontal movement) and clamps spine Y near standing
