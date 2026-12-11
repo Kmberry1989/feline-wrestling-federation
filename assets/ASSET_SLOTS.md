@@ -37,15 +37,25 @@ not the text snapshot push — same as the earlier placeholder batches.
 
 | Path | What it replaces | If missing |
 | --- | --- | --- |
-| `morecatanimations.glb` | The pooled animation batch — its clips join the pool for **every** cat | Cats use only their own GLB clips |
+| `sketchfab-retargeted.glb` | **The** animation set (Dec 11, 2026): 255 clips, 85 per cat, named `Moxie - Walk-IP`, `Mabel - Attack_Left-IP`, … retargeted from Kyle's Sketchfab cat onto the shared 33-bone rig | Cats hold bind pose; the game still runs |
 
-- **Adding clips:** drop a new `.glb` (or FBX converted to GLB) here, add its
-  UUID → label entries to `CAT_LABELS` in `fwf-arena.html`, and the pool picks
-  them up. The clip *file* is a slot; wiring a new clip name is one
-  `CAT_LABELS` line.
+- **New set only (Kyle, Dec 11, 2026):** the original per-cat clips embedded
+  in the cat GLBs and the old `morecatanimations.glb` pool are **no longer
+  loaded**. The files stay in the repo; the game ignores them.
+- **Replacing the set:** drop a new `.glb` at the same path/name with clips
+  named `<Cat> - <ClipName>-IP` targeting the 33 cat bones (Hips, Spine …
+  Tail6). Each cat uses its own 85; a missing clip falls back to another
+  cat's same clip. Animate in place — the game flattens Hips X/Z travel
+  (physics owns horizontal movement) and clamps Hips Y near standing
+  height. Zero-duration clips are treated as held static poses.
+- **Wired states:** rotating idles, WalkSlow/Walk/Trot/Run/Sprint by speed,
+  Sneak stalk, JumpX_Loop pounce glide, Attack_Agressive_Legs landing,
+  Attack_Left/Right paw attacks, Agressive_01 taunt/grab/block, Hit_*
+  flinches (Light/Heavy), Lying down + Trans_* get-up, Death_01/02 into
+  held Death poses on KO, Sitting victory sit, JumpX_Start dodge hop.
 - **Wishlist (no real clip yet — the game approximates these):** roll /
   tumble (currently ragdoll mode), bite (and shake), body slam, pin hold,
-  kick-out, victory sit, stalk crouch + butt wiggle. Animate in place in
+  kick-out, stalk crouch + butt wiggle. Animate in place in
   `fwf-cats-animations.blend` and send the clips back.
 
 ## 3. Sound — `assets/sfx/` (all placeholders today)

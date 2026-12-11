@@ -2146,7 +2146,7 @@ function tryGrab(cat) {
   best.grabbedBy = cat;
   cat.grabCooldownUntil = now + 0.5;
   faceBoost(cat);
-  playCatClip(cat, 'left paw attack', false);
+  playCatClip(cat, 'Attack_Left', false);
   playBank('hiss', best); // the grabbed cat hisses
   if (cat.isPlayer) trainingTick('grab');
   return true;
@@ -2178,7 +2178,7 @@ function doThrow(cat, dirOverride = null, powerMul = 1) {
   b.angularVelocity.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
   target.lastHitBy = cat;
   target.thrownAt = performance.now() / 1000;
-  playCatClip(cat, 'attack forward leap', false);
+  playCatClip(cat, 'Attack_Agressive_Legs_01', false);
   playBank('yowl', target); // the thrown cat yowls
   faceBoost(cat);
   if (cat.isPlayer) trainingTick('throw');
@@ -2292,7 +2292,7 @@ function doGrabToss(cat, dirX, dirZ, power) {
   b.angularVelocity.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
   target.lastHitBy = cat;
   target.thrownAt = performance.now() / 1000;
-  playCatClip(cat, 'attack forward leap', false);
+  playCatClip(cat, 'Attack_Agressive_Legs_02', false);
   playSfx('whoosh');
   playBank('yowl', target); // the tossed cat yowls
   faceBoost(cat);
@@ -2367,6 +2367,7 @@ function damageCat(cat, amount, source) {
   updateHUD();
   // Low HP: crossing the 30% line growls once per life (hp only falls
   // during a fight, so a respawn re-arms it naturally).
+  noteHit(cat, amount); // flinch reaction
   if (prevHp > 0.3 * cat.maxHp && cat.hp <= 0.3 * cat.maxHp) playBank('growl', cat);
   if (cat.hp <= 0) cat.koPending = true;
 }
@@ -2388,9 +2389,11 @@ function onTorsoCollide(cat, e) {
   target.bodies.torso.applyImpulse(new CANNON.Vec3(dir.x * 3.6 * S * scale, 1.6 * S * scale, dir.z * 3.6 * S * scale));
   target.lastHitBy = cat;
   damageCat(target, DMG_POUNCE * scale, cat);
+  noteHit(target, DMG_POUNCE * scale); // flinch (also fires in Training, where damageCat no-ops)
   playSfx('impact');
   playBank('yowl', target); // the cat that got landed on yowls
-  playCatClip(cat, 'attack forward leap', false); // pounce landed: keep the leap attack
+  cat._legsSide = cat._legsSide ? 0 : 1;
+  playCatClip(cat, cat._legsSide ? 'Attack_Agressive_Legs_02' : 'Attack_Agressive_Legs_01', false); // pounce landed: legs attack
   wobbleRopesNear(tp.x, tp.z, tp.y, 0.6);
   cat.pounceAt = -1; // one hit per pounce
 }
@@ -2409,6 +2412,7 @@ function onTorsoImpact(cat, e) {
   const dmg = (impact > 6 ? DMG_THROW_HARD : DMG_THROW_SOFT) * (isBlocking(cat) ? 0.5 : 1);
   const p = cat.bodies.torso.position;
   damageCat(cat, dmg, cat.lastHitBy);
+  noteHit(cat, dmg); // flinch on landing (also fires in Training)
   playSfx(impact > 6 ? 'slam' : 'impact');
   if (impact > 6) playBank('yowl', cat); // hard landing: slam + a yowl
   wobbleRopesNear(p.x, p.z, p.y, 1.0);
@@ -3775,6 +3779,7 @@ function mpApplySnapshots(forceLatest) {
     // poseCat zeroes velocities — restore the snap velocity so the clip
     // director (speed-based move clips) reads the fight correctly.
     cat.bodies.torso.velocity.set(vx, vy, vz);
+    if (s.hp < cat.hp) noteHit(cat, cat.hp - s.hp); // guest-side flinch
     cat.hp = s.hp; cat.state = s.state;
     cat.blocking = !!s.blocking;
     if (!s.blocking) cat.blockUntil = 0;
@@ -5020,7 +5025,7 @@ function startNextEntrance() {
 // clips if a cat lacks it. Only pooled clips — nothing invented.
 function tauntClipFor(cat) {
   if (!cat.clips) return null;
-  for (const c of ['stand on hind legs', 'idle, curious', 'excited trot']) if (cat.clips[c]) return c;
+  for (const c of ['Agressive_01', 'Idle_03_LookAround', 'Trot']) if (cat.clips[c]) return c;
   return catMoveClip(cat);
 }
 function arriveCat(cat) {
@@ -5715,13 +5720,14 @@ function addCatFromGLTF(gltf, baseName) {
   const cat = createRagdollCat({ name, isPlayer: cats.length === 0, spawnIndex: cats.length, visualMode: 'glb' });
   cat.barColor = entranceConfig(cat).lasers;
   attachGLB(cat, gltf.scene);
-  // Animation: mixer on the loaded model + this cat's own clips into the
-  // pool (own name first, then Mabel/Margo/Moxie/More — same 33-bone rig).
+  // Animation: mixer on the loaded model; clips come from the pooled
+  // Sketchfab set (own name first, then Moxie/Mabel/Margo — same rig).
+  // The GLB's own embedded clips are not used (new set only, Dec 11 2026).
   cat.mixer = new THREE.AnimationMixer(cat.glb);
   cat._curCatClip = null;
   cat._curAction = null;
   cat.clips = {};
-  registerCatClips(name, gltf.animations);
+  buildCatClipLibraries();
   if (Match.state === 'fighting') {
     // A cat loaded mid-match waits at ringside and joins the next match.
     parkCat(cat);
@@ -5765,112 +5771,83 @@ function attachGLB(cat, gltfScene) {
   syncCatVisual(cat);
 }
 
-// --- Cat animation: real pooled clips (Double Agent ballroom pattern) ---
-// Clips are pooled by canonical label across the three cat GLBs + the
-// More batch, exactly like the ballroom: each cat uses its own clip for an
-// action when it has one, otherwise another cat's clip — same 33-bone rig,
-// so it plays cleanly. The mixer drives the POSE only; the physics drives
-// the POSITION (Hips.position X/Z is stripped from every clip, so the
-// animation can never drag the model away from its ragdoll torso).
-const CAT_LABELS = {
-  Mabel: {
-    '1cf7270f-6184-4446-95fb-65b6e74a7b31': 'walk',
-    '1fe05240-ee28-48bc-8e22-47cf4258a154': 'eat',
-    '67621291-ce2b-4c4d-a1ee-ee78487d16db': 'running leap',
-    'c0c27724-a025-4dfe-a20b-8591afd76fc2': 'trot',
-    'ca2e3dda-fccd-4b09-a631-44ccf0c1f780': 'gallop',
-    'd200fef0-3ff1-4b3e-a7ea-850bbec5ed9d': 'sit',
-    'da96478c-5ab8-4c52-be99-b2e35e4d73db': 'scratch furniture',
-    'f0ae8d58-b419-4d60-9135-c2508b4d5cfe': 'stand',
-    'f7f21fc2-9642-4041-adeb-fab4c47e6e1d': 'start walk',
-    'f849bf50-4d55-47bc-9988-523744d205e1': 'laying'
-  },
-  Margo: {
-    '2f2bdf5a-4a96-4110-b596-cd2c0e1dd9b7': 'from laying to sitting',
-    '1acdce41-81f6-41ca-8592-f8ae3c2023b9': 'slow walk',
-    '3257fce3-6380-453b-8ccd-673700cd6892': 'defensive scared',
-    '3ad68afe-e66c-47e0-995f-56023f277c1c': 'distracted',
-    '703cd6d7-9e07-4ff7-a76d-6f9560e6708c': 'sit',
-    '718dfbcc-f495-4f3b-9742-0b4be26f920c': 'start walk',
-    'c6c3a10d-8b34-495a-b022-2ca3ece6d938': 'running leap',
-    'eae36911-ce00-4c14-8788-203c13f9e9a4': 'eat',
-    'ebc35721-0db8-4541-945b-92dc10289338': 'climb over small obstacle',
-    'f673a63d-42fa-4dec-a26b-1476bbbd1b66': 'stop walk'
-  },
-  Moxie: {
-    '037c9b9a-f766-4261-a518-c9ab8725f4e9': 'from laying to sitting',
-    '24a6632d-93da-4e4d-85d6-f41c145946b8': 'gallop',
-    '2bcac494-fe1d-4be4-b948-b69dff552342': 'idle',
-    '2dcfff75-e05d-4b31-a2a9-98c423315956': 'from sitting to idle',
-    '59d9edbe-6a4a-455d-baeb-285fc9f54679': 'laying, getting comfortable',
-    '66d14cc1-b97e-4c84-9f62-c4cc651c8acb': 'turn left',
-    '79e7714f-38e8-4366-9387-369fc07950f6': 'slow walk',
-    'd220d22d-6ee4-458c-a070-ef9b61901bc5': 'start walk',
-    'dbb539d0-ca9c-41de-b7ac-2e1f6768f58b': 'stop walk',
-    'dbc457af-08b9-49ce-8d9c-fd6b5c200c1a': 'excited trot'
-  },
-  More: {
-    '079d4468-b2c8-4df4-8895-227362325c25': 'idle, curious',
-    '132681f1-e799-4695-b008-c9f1c8f05708': 'sneak',
-    '1aad1a61-9661-4343-97d6-2a438afe1273': 'stand on hind legs',
-    '293527ae-4043-432a-bd9d-4b63c5ea762b': 'eat',
-    '660b1d28-d796-42e0-8adb-ff0aa067edde': 'turn in place',
-    '8fe930ba-1fa5-4476-97f0-451837fee110': 'kick dirt up',
-    'a62e2e95-4b7d-4be7-94d2-31fb07587bb7': 'dodge',
-    'c50e95c1-6c24-4f99-bdaa-a76efdb98cce': 'attack forward leap',
-    'cc9a2fba-3a5c-49ab-b224-317d9111f1b1': 'left paw attack',
-    'f43a965a-34a6-4894-bdc1-5dc73f0b5f97': 'right paw attack'
-  }
-};
-// Canonical merges (user-confirmed in the ballroom): eating -> eat,
-// walk slow -> slow walk, sitting -> sit.
-const CAT_CANON = { 'eating': 'eat', 'walk slow': 'slow walk', 'sitting': 'sit' };
-function catCanon(label) { return CAT_CANON[label] || label; }
-function stripCatClip(clip) {
+// --- Cat animation: Sketchfab retargeted set (Dec 11, 2026) ---
+// Kyle's call: NEW SET ONLY. One pooled GLB carries 85 in-place clips per
+// cat ('Moxie - Walk-IP' etc.), retargeted from the Sketchfab cat onto the
+// shared 33-bone rig. The original per-cat clips embedded in the cat GLBs
+// and the old morecatanimations.glb pool are no longer loaded (the files
+// stay in the repo). Each cat uses its own 85; a missing clip falls back
+// to another cat's same clip — same rig, plays cleanly. The mixer drives
+// the POSE only; physics drives POSITION (Hips.position X/Z flattened so
+// a clip can never drag the model off its ragdoll torso, Y clamped near
+// standing height so jump clips can't lift it off either).
+const catClipSources = {}; // source name -> { clipName: clip }
+function stripCatClip(clip, restY) {
   const tracks = clip.tracks.map((t) => {
     const nt = t.clone();
     if (t.name === 'Hips.position' && nt.values && nt.values.length >= 3) {
       const x0 = nt.values[0], z0 = nt.values[2];
-      for (let i = 0; i + 2 < nt.values.length; i += 3) { nt.values[i] = x0; nt.values[i + 2] = z0; }
+      const lo = restY * 0.45, hi = restY * 1.25;
+      for (let i = 0; i + 2 < nt.values.length; i += 3) {
+        nt.values[i] = x0; nt.values[i + 2] = z0;
+        if (nt.values[i + 1] < lo) nt.values[i + 1] = lo;
+        else if (nt.values[i + 1] > hi) nt.values[i + 1] = hi;
+      }
     }
     return nt;
   });
   return new THREE.AnimationClip(clip.name, clip.duration, tracks);
 }
-const catClipSources = {}; // source name -> { action: clip }
 function buildCatClipLibraries() {
   for (const cat of cats) {
     if (!cat.clips) cat.clips = {};
-    const order = [cat.name, 'Mabel', 'Margo', 'Moxie', 'More'];
+    const order = [cat.name, 'Moxie', 'Mabel', 'Margo'];
     for (const src of order) {
       const srcClips = catClipSources[src]; if (!srcClips) continue;
       for (const action in srcClips) { if (!cat.clips[action]) cat.clips[action] = srcClips[action]; }
     }
   }
 }
-function registerCatClips(name, animations) {
-  const src = {};
+function registerPooledClips(animations) {
+  const bySource = {};
   (animations || []).forEach((clip) => {
-    const label = CAT_LABELS[name] && CAT_LABELS[name][clip.name];
-    if (label) src[catCanon(label)] = stripCatClip(clip);
+    const m = /^(.+?) - (.+)-IP$/.exec(clip.name || '');
+    if (!m) return;
+    (bySource[m[1]] = bySource[m[1]] || {})[m[2]] = clip;
   });
-  catClipSources[name] = src;
+  for (const srcName in bySource) {
+    // Standing pelvis height for this rig, from its own Idle_00 — the
+    // reference the Hips Y clamp is measured against.
+    let restY = 0.15;
+    const idle = bySource[srcName]['Idle_00'];
+    if (idle) {
+      const ht = idle.tracks.find((t) => t.name === 'Hips.position');
+      if (ht && ht.values.length >= 3) {
+        let sum = 0, n = 0;
+        for (let i = 1; i < ht.values.length; i += 3) { sum += ht.values[i]; n++; }
+        if (n) restY = sum / n;
+      }
+    }
+    const out = {};
+    for (const clipName in bySource[srcName]) out[clipName] = stripCatClip(bySource[srcName][clipName], restY);
+    catClipSources[srcName] = out;
+  }
   buildCatClipLibraries();
 }
-// The pooled "More" batch loads once at startup; its clips join the pool
-// for every cat (the permanent three and future user GLBs alike).
-gltfLoader.loadAsync('assets/animations/morecatanimations.glb').then((gltf) => {
-  registerCatClips('More', gltf.animations);
-}).catch(() => { /* no More batch — cats still animate from their own clips */ });
+gltfLoader.loadAsync('assets/animations/sketchfab-retargeted.glb').then((gltf) => {
+  registerPooledClips(gltf.animations);
+  if (Match.state === 'setup') refreshSetupPanel(); // select previews pick up their idle clip
+}).catch(() => { /* no animation pool — cats hold bind pose, game still runs */ });
 
 function playCatClip(cat, action, loop) {
   if (!cat.mixer || !cat.clips || !cat.clips[action]) return false;
   const clip = cat.clips[action];
   const act = cat.mixer.clipAction(clip);
-  if (cat._curCatClip === act && act.isRunning()) return true;
+  if (cat._curCatClip === act && (act.isRunning() || clip.duration <= 0)) return true;
   if (cat._curCatClip && cat._curCatClip !== act) cat._curCatClip.fadeOut(0.15);
   act.reset();
-  if (loop === false) { act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = true; }
+  // Zero-duration clips are static poses (Death poses): play once, clamp.
+  if (loop === false || clip.duration <= 0) { act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = true; }
   else { act.setLoop(THREE.LoopRepeat, Infinity); }
   act.fadeIn(0.15).play();
   cat._curCatClip = act;
@@ -5895,30 +5872,69 @@ function setRagdollMode(cat, on) {
     cat._curAction = null; // updateCatClips picks the landing clip next frame
   }
 }
-// Move clip by speed — slow walk, walk/trot, gallop — instead of one
-// move clip for all speeds. Falls back down the list if a clip is missing.
+// Move clip by speed — WalkSlow / Walk / Trot / Run / Sprint. No speed
+// (entrance walk-in) is a plain Walk. Falls back down the list if a clip
+// is missing.
 function catMoveClip(cat, speed) {
+  if (speed === undefined) return (cat.clips && cat.clips['Walk']) ? 'Walk' : 'WalkSlow';
   const s = speed || 0;
-  const cands = s > 4 ? ['gallop', 'trot'] : s > 2 ? ['trot', 'gallop']
-    : (cat.name === 'Mabel' ? ['walk', 'slow walk'] : ['slow walk', 'walk']);
+  const cands = s > 4.2 ? ['Sprint', 'Run'] : s > 2.8 ? ['Run', 'Trot']
+    : s > 1.8 ? ['Trot', 'Walk'] : s > 0.9 ? ['Walk', 'WalkSlow'] : ['WalkSlow', 'Walk'];
   for (const c of cands) if (cat.clips && cat.clips[c]) return c;
-  return 'slow walk';
+  return 'Walk';
 }
-// Animation director v2 — phase -> clip map (priority order):
-//   KO / out / down-stopped  -> 'laying' (KO/out) or get-up
-//                                ('from laying to sitting' one-shot -> idle)
-//   taunt                   -> taunt clip (rear up on hind legs)
+// Animation director v3 — Sketchfab set (Dec 11, 2026). Priority order:
+//   KO                      -> Death_01/02 one-shot into held Death pose
+//   down-stopped            -> Lying_00/01/02; get-up Trans_Lying_to_Sitting
+//                              then Trans_Sitting_to_Idle
+//   winner (match over)     -> Sitting_00/01/02 victory sit
+//   taunt                   -> Agressive_01 (arched threat display)
 //   ragdoll flight / tumble -> RAGDOLL MODE (mixer faded out, torso spins)
 //   grabbed (limp)          -> RAGDOLL MODE (held limp)
-//   grabbing                -> 'stand on hind legs'
-//   blocking                -> 'defensive scared'
-//   pounce first beat       -> stretched 'running leap' (0.35 s)
-//   close encounter         -> alternating 'left/right paw attack' one-shots
-//   pounce missed           -> 'dodge' once
-//   approach                -> move clip by speed (slow walk / trot / gallop)
-//   idle                    -> 'idle' / 'stand'
-// One-shots (grab = left paw attack, throw = attack forward leap) still
-// fire from the move functions, not here.
+//   hit/flinch              -> Hit_Head/Chest/Pelvis L/R Light, Heavy on big
+//                              hits; brief window, physics untouched
+//   grabbing / blocking     -> Agressive_01
+//   pounce first beat       -> JumpX_Loop stretched glide (0.35 s)
+//   entering                -> Walk
+//   pounce missed           -> JumpX_Start hop once
+//   close encounter         -> alternating Attack_Left/Right one-shots
+//   approach                -> WalkSlow/Walk/Trot/Run/Sprint by speed;
+//                              Sneak stalk when slow with an opponent near
+//   idle                    -> Idle_00/01/02/Idle_03_LookAround rotating
+// One-shots (grab swipe, throw, pounce landing) fire from the move
+// functions, not here.
+const IDLE_CLIPS = ['Idle_00', 'Idle_01', 'Idle_02', 'Idle_03_LookAround'];
+const LYING_CLIPS = ['Lying_00', 'Lying_01', 'Lying_02'];
+const SIT_CLIPS = ['Sitting_00', 'Sitting_01', 'Sitting_02'];
+const ONE_SHOT_CLIPS = ['Attack_Left', 'Attack_Right', 'Attack_Agressive_Legs_01', 'Attack_Agressive_Legs_02', 'JumpX_Start'];
+function catPickClip(cat, list) {
+  const avail = list.filter((c) => cat.clips && cat.clips[c]);
+  if (!avail.length) return list[0];
+  const hash = [...cat.name].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+  return avail[Math.abs(hash) % avail.length];
+}
+function idleClipFor(cat, now) {
+  const avail = IDLE_CLIPS.filter((c) => cat.clips && cat.clips[c]);
+  if (!avail.length) return 'Idle_00';
+  if (!cat._idleClip || now > (cat._idleUntil || 0)) {
+    const hash = [...cat.name].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+    const cur = avail.indexOf(cat._idleClip);
+    cat._idleClip = avail[cur >= 0 ? (cur + 1) % avail.length : Math.abs(hash) % avail.length];
+    cat._idleUntil = now + 6 + Math.random() * 4;
+  }
+  return cat._idleClip;
+}
+// A hit landed: pick the flinch clip (region/side random, Heavy on big
+// hits). The director plays it for a brief window; physics never notices.
+function noteHit(cat, amount) {
+  if (!cat) return;
+  const now = performance.now() / 1000;
+  if (now - (cat._hitAt || -9) < 0.3) return; // don't restart flinch spam
+  const region = ['Head', 'Chest', 'Pelvis'][Math.floor(Math.random() * 3)];
+  const side = Math.random() < 0.5 ? 'L' : 'R';
+  cat._hitClip = `Hit_${region}${side}_${amount >= 8 ? 'Heavy' : 'Light'}`;
+  cat._hitAt = now;
+}
 function updateCatClips() {
   const now = performance.now() / 1000;
   for (const cat of cats) {
@@ -5931,61 +5947,78 @@ function updateCatClips() {
     const down = torsoUp(cat).y < 0.25;
     const gy = groundYAt(p.x, p.z);
     const airborne = p.y > gy + 0.51 * CAT_H + 0.12;
-    // 1. KO: stay down. Down-stopped: get up through
-    // 'from laying to sitting' (once per ~2.5 s) instead of snapping to 'laying'.
+    if (cat.state !== 'ko') cat._deathPose = null;
+    // 1. KO: Death fall one-shot into the held Death pose.
     if (cat.state === 'ko') {
       setRagdollMode(cat, false);
-      playCatClip(cat, 'laying', true); continue;
+      const pose = cat._deathPose || (cat._deathPose = catPickClip(cat, ['Death_01_Pose', 'Death_02_Pose']));
+      const fall = pose === 'Death_02_Pose' ? 'Death_02' : 'Death_01';
+      if (cat._curAction === pose) { playCatClip(cat, pose, true); continue; }
+      if (cat._curAction === fall && cat._curCatClip && cat._curCatClip.isRunning()) continue;
+      if (cat._curAction === fall) { playCatClip(cat, pose, true); continue; }
+      playCatClip(cat, fall, false); continue;
     }
+    // 2. Down-stopped: lie, then get up through sitting to standing
+    // (once per ~2.5 s) instead of snapping upright.
     if (down && spd <= 1.5 && angSpd <= 3) {
       setRagdollMode(cat, false);
-      if (cat._curAction === 'from laying to sitting') {
+      if (cat._curAction === 'Trans_Lying_to_Sitting' || cat._curAction === 'Trans_Sitting_to_Idle') {
         const act = cat._curCatClip;
-        if (!act || !act.isRunning()) playCatClip(cat, cat.clips['idle'] ? 'idle' : 'stand', true);
-        continue;
+        if (act && act.isRunning()) continue;
+        if (cat._curAction === 'Trans_Lying_to_Sitting' && cat.clips['Trans_Sitting_to_Idle']) {
+          playCatClip(cat, 'Trans_Sitting_to_Idle', false); continue;
+        }
+        playCatClip(cat, idleClipFor(cat, now), true); continue;
       }
-      if (cat.clips['from laying to sitting'] && (!cat._getUpAt || now - cat._getUpAt > 2.5)) {
+      if (cat.clips['Trans_Lying_to_Sitting'] && (!cat._getUpAt || now - cat._getUpAt > 2.5)) {
         cat._getUpAt = now;
-        playCatClip(cat, 'from laying to sitting', false);
+        playCatClip(cat, 'Trans_Lying_to_Sitting', false);
       } else {
-        playCatClip(cat, 'laying', true);
+        playCatClip(cat, catPickClip(cat, LYING_CLIPS), true);
       }
       continue;
     }
-    // 2. Taunt (entrance ramp-top beat).
+    // 3. Winner: victory sit once the match is over.
+    if (Match.state === 'over' && Match.winner === cat) {
+      setRagdollMode(cat, false);
+      playCatClip(cat, catPickClip(cat, SIT_CLIPS), true); continue;
+    }
+    // 4. Taunt (entrance ramp-top beat).
     if (cat.taunting) {
       setRagdollMode(cat, false);
       playCatClip(cat, cat.tauntClip || tauntClipFor(cat), true); continue;
     }
-    // 3. Ragdoll flight / tumble. A thrown cat is always limp in flight;
-    // a pouncer keeps the stretched leap for the first 0.35 s only.
+    // 5. Ragdoll flight / tumble. A thrown cat is always limp in flight;
+    // a pouncer keeps the stretched glide for the first 0.35 s only.
     const thrownRecently = cat.thrownAt >= 0 && now - cat.thrownAt < 2.5;
     const pouncedRecently = cat.pounceAt >= 0 && now - cat.pounceAt < 1.0;
     const inFlightRagdoll = airborne && (thrownRecently || (pouncedRecently && now - cat.pounceAt > 0.35)) && (spd > 1.5 || angSpd > 2);
     const tumbling = down && (spd > 1.5 || angSpd > 3);
     if (inFlightRagdoll || tumbling) { setRagdollMode(cat, true); continue; }
-    // 4. Grabbed: held limp.
+    // 6. Grabbed: held limp.
     if (cat.grabbedBy) { setRagdollMode(cat, true); continue; }
     setRagdollMode(cat, false); // landed / stopped: restore clip control
-    // 5. Grabbing: rear up.
-    if (cat.grabbing) { playCatClip(cat, 'stand on hind legs', true); continue; }
-    // 6. Blocking.
-    if (isBlocking(cat)) { playCatClip(cat, 'defensive scared', true); continue; }
-    // Let a running attack/dodge one-shot finish before picking a new clip.
-    if (['left paw attack', 'right paw attack', 'attack forward leap', 'dodge'].includes(cat._curAction)
-      && cat._curCatClip && cat._curCatClip.isRunning()) continue;
-    // 7. Pouncer's first beat: stretched running leap.
-    if (pouncedRecently && now - cat.pounceAt <= 0.35 && airborne) {
-      playCatClip(cat, 'running leap', true); continue;
+    // 7. Hit/flinch: brief reaction window, interrupts attacks.
+    if (cat._hitClip && now - (cat._hitAt || -9) < 0.45) {
+      playCatClip(cat, cat._hitClip, false); continue;
     }
-    // 8. Entering / waiting: walk in.
+    // 8. Grabbing / blocking: arched threat display.
+    if (cat.grabbing || isBlocking(cat)) { playCatClip(cat, 'Agressive_01', true); continue; }
+    // Let a running attack/dodge one-shot finish before picking a new clip.
+    if (ONE_SHOT_CLIPS.includes(cat._curAction)
+      && cat._curCatClip && cat._curCatClip.isRunning()) continue;
+    // 9. Pouncer's first beat: stretched glide.
+    if (pouncedRecently && now - cat.pounceAt <= 0.35 && airborne) {
+      playCatClip(cat, 'JumpX_Loop', true); continue;
+    }
+    // 10. Entering / waiting: walk in.
     if (cat.entering || cat.waitingEntrance) { playCatClip(cat, catMoveClip(cat), true); continue; }
-    // 9. Pounce missed: dodge once as the evade/recover.
+    // 11. Pounce missed: hop once as the evade/recover.
     if (cat.pounceAt >= 0 && now - cat.pounceAt > 0.9) {
       cat.pounceAt = -1; // window expired with no hit (a hit sets -1 too)
-      if (cat.clips['dodge']) { playCatClip(cat, 'dodge', false); continue; }
+      if (cat.clips['JumpX_Start']) { playCatClip(cat, 'JumpX_Start', false); continue; }
     }
-    // 10. Close encounter: alternating paw attacks on a ~0.7 s cooldown
+    // 12. Close encounter: alternating paw attacks on a ~0.7 s cooldown
     // while an upright opponent is within ~0.9*S and closing.
     if (Match.state === 'fighting' && cat.state === 'in') {
       const opp = nearestOpponent(cat);
@@ -6000,18 +6033,24 @@ function updateCatClips() {
             cat._attackAt = now;
             cat._attackSide = cat._attackSide ? 0 : 1;
             faceBoost(cat);
-            playCatClip(cat, cat._attackSide ? 'right paw attack' : 'left paw attack', false);
+            playCatClip(cat, cat._attackSide ? 'Attack_Right' : 'Attack_Left', false);
             if (cat.isPlayer) trainingTick('scratch');
             continue;
           }
         }
       }
     }
-    // 11. Approach: move clip by speed.
+    // 13. Approach by speed; slow with an opponent near is a Sneak stalk.
     const hSpeed = Math.hypot(v.x, v.z);
-    if (hSpeed > 1.5) { playCatClip(cat, catMoveClip(cat, hSpeed), true); continue; }
-    // 12. Idle.
-    playCatClip(cat, cat.clips['idle'] ? 'idle' : 'stand', true);
+    if (hSpeed > 0.35) {
+      const opp = (Match.state === 'fighting' && cat.state === 'in') ? nearestOpponent(cat) : null;
+      const near = opp && Math.hypot(opp.bodies.torso.position.x - p.x, opp.bodies.torso.position.z - p.z) < 2.6 * S;
+      if (near && hSpeed <= 1.5) playCatClip(cat, 'Sneak', true);
+      else playCatClip(cat, catMoveClip(cat, hSpeed), true);
+      continue;
+    }
+    // 14. Idle: rotating idle set.
+    playCatClip(cat, idleClipFor(cat, now), true);
   }
 }
 
@@ -6051,7 +6090,7 @@ function createSelectPreview(cat, canvas) {
   camera.position.set(0, 0.85 * CAT_H, 2.1 * CAT_H);
   camera.lookAt(0, 0.55 * CAT_H, 0);
   const pv = { renderer, scene, camera, mixer: null, group, canvas, _w: 0, _h: 0, _clip: null };
-  const clipName = cat.clips && (cat.clips['idle'] ? 'idle' : cat.clips['stand'] ? 'stand' : cat.clips['sit'] ? 'sit' : null);
+  const clipName = cat.clips && cat.clips['Idle_00'] ? 'Idle_00' : null;
   if (clipName && cat.clips[clipName]) {
     pv.mixer = new THREE.AnimationMixer(model);
     pv.mixer.clipAction(cat.clips[clipName]).play();
