@@ -1,15 +1,15 @@
 # FWF animations
 
-`metarig-retargeted.glb` is the game's animation set (Dec 11, 2026):
-255 in-place clips, 85 per cat — Kyle's Sketchfab set, deformation-matched
-from the previous build onto each nicer Tripo model's metarig (root bone
-`spine`, then `spine.001`–`spine.006`, `face`, `jaw`, front legs
-`shoulder/upper_arm/forearm/hand/f_toe .L/.R`, hind legs
-`thigh/shin/foot/r_toe .L/.R`, `tail.001`–`tail.004`). Kyle's call:
-**new set only** — the original per-cat clips embedded in the old cat
-GLBs, the old `morecatanimations.glb` pool, and `sketchfab-retargeted.glb`
-(the same set baked for the previous 33-bone models) are no longer
-loaded. The files stay in the repo; the game ignores them.
+`sketchfab-retargeted.glb` is the game's animation set (Dec 11, 2026):
+255 in-place clips, 85 per cat — Kyle's Sketchfab set retargeted onto the
+cats' 33-bone rigs. Kyle's call: **new set only** — the original per-cat
+clips embedded in the cat GLBs and the old `morecatanimations.glb` pool
+are no longer loaded. The files stay in the repo; the game ignores them.
+
+`metarig-retargeted.glb` is the same set baked for the nicer Tripo models'
+metarigs. It shipped briefly on Dec 11, 2026 and was reverted the same
+day — the animations deformed in motion. It stays in the repo while the
+retarget is redone properly; the game does not load it.
 
 ## How clips are named
 

@@ -14,13 +14,15 @@ not the text snapshot push — same as the earlier placeholder batches.
 
 | Path | What it replaces | If missing |
 | --- | --- | --- |
-| `Moxie-nicer.glb` | Moxie (permanent roster, nicer Tripo model, Dec 11, 2026) | The cat does not load; the game runs with the rest |
-| `Mabel-nicer.glb` | Mabel (permanent roster, nicer Tripo model) | Same |
-| `Margo-nicer.glb` | Margo (permanent roster, nicer Tripo model) | Same |
+| `Moxie.glb` | Moxie (permanent roster) | The cat does not load; the game runs with the rest |
+| `Mabel.glb` | Mabel (permanent roster) | Same |
+| `Margo.glb` | Margo (permanent roster) | Same |
 | 4th slot — any `.glb` | A new cat, an addition — never a replacement | Slot stays empty on the select screen |
 
-- **Previous models:** `Moxie.glb` / `Mabel.glb` / `Margo.glb` (the Double
-  Agent cats) stay in the repo but are no longer loaded.
+- **Nicer models (not in game yet):** `Moxie-nicer.glb` /
+  `Mabel-nicer.glb` / `Margo-nicer.glb` (Tripo) stay in the repo. Swapped
+  in Dec 11, 2026, reverted the same day — retargeted animations deformed
+  in motion. They return once the retarget is redone and Kyle approves.
 
 - **In-game, no code:** file picker or drag-and-drop a `.glb` onto the page.
   First cat loaded is the player; a mid-match load waits at ringside and
@@ -41,16 +43,19 @@ not the text snapshot push — same as the earlier placeholder batches.
 
 | Path | What it replaces | If missing |
 | --- | --- | --- |
-| `metarig-retargeted.glb` | **The** animation set (Dec 11, 2026): 255 clips, 85 per cat, named `Moxie - Walk-IP`, `Mabel - Attack_Left-IP`, … the Sketchfab set deformation-matched onto each nicer model's metarig (root bone `spine`) | Cats hold bind pose; the game still runs |
+| `sketchfab-retargeted.glb` | **The** animation set (Dec 11, 2026): 255 clips, 85 per cat, named `Moxie - Walk-IP`, `Mabel - Attack_Left-IP`, … Kyle's Sketchfab set on the 33-bone rigs | Cats hold bind pose; the game still runs |
 
 - **New set only (Kyle, Dec 11, 2026):** the original per-cat clips embedded
-  in the cat GLBs, the old `morecatanimations.glb` pool, and
-  `sketchfab-retargeted.glb` (the 33-bone version of this set) are **no
-  longer loaded**. The files stay in the repo; the game ignores them.
+  in the cat GLBs and the old `morecatanimations.glb` pool are **no longer
+  loaded**. The files stay in the repo; the game ignores them.
+- **Metarig set (not loaded):** `metarig-retargeted.glb`, the same set baked
+  for the nicer models, shipped and reverted Dec 11, 2026 (deformed in
+  motion). Awaiting a proper retarget.
 - **Replacing the set:** drop a new `.glb` at the same path/name with clips
-  named `<Cat> - <ClipName>-IP` targeting the metarig bones (`spine`,
-  `spine.001`–`spine.006`, `face`, `jaw`, `shoulder/upper_arm/forearm/hand/
-  f_toe .L/.R`, `thigh/shin/foot/r_toe .L/.R`, `tail.001`–`tail.004`).
+  named `<Cat> - <ClipName>-IP` targeting the 33-bone rigs (`Hips`,
+  `Spine`–`Spine3`, `Neck`, `Neck1`, `Head`, `Jaw`, `Left/RightShoulder`,
+  `Arm`, `ForeArm`, `FrontFoot`, `FrontToeBase`, `UpLeg`, `Leg`,
+  `HindFoot`, `HindToeBase`, `Tail1`–`Tail6`).
   Each cat uses its own 85; a missing clip falls back to another
   cat's same clip. Animate in place — the game flattens spine X/Z travel
   (physics owns horizontal movement) and clamps spine Y near standing

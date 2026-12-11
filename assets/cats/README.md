@@ -2,17 +2,19 @@
 
 ## The permanent three — they stay, for sure
 
-- `Moxie-nicer.glb` — the player (first cat loaded); spotty white, black
-  ears and nose
-- `Mabel-nicer.glb` — white with the big black patch over her back
-- `Margo-nicer.glb` — gray
+- `Moxie.glb` — the player (first cat loaded)
+- `Mabel.glb`
+- `Margo.glb`
 
-Nicer Tripo models swapped in Dec 11, 2026 at Kyle's pick. These three
-are the FWF roster, not stand-ins. They auto-load at startup. Future cats
-are **additions**, not replacements.
+These three are the FWF roster, not stand-ins. They auto-load at startup.
+Future cats are **additions**, not replacements.
 
-The previous models — `Moxie.glb`, `Mabel.glb`, `Margo.glb` (the Double
-Agent cats) — stay in this folder but are no longer loaded.
+The nicer Tripo models — `Moxie-nicer.glb` (spotty white, black ears and
+nose), `Mabel-nicer.glb` (white with the big black patch over her back),
+`Margo-nicer.glb` (gray) — are in this folder but NOT in the game yet:
+swapped in Dec 11, 2026, then reverted the same day because the retargeted
+animations deformed in motion. They go back in once the retarget is redone
+properly and Kyle approves the result in the animation viewer.
 
 ## The 4th slot — how to add a cat
 
