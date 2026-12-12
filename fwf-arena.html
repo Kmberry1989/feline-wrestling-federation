@@ -1108,6 +1108,294 @@ for (let i = 0; i < 14; i++) {
   crowdFlashes.push({ light, timer: 0 });
 }
 
+// ---------------------------------------------------------------------------
+// Cutout crowd (Kyle, Dec 12, 2026) — WWF Attitude-style flat transparent
+// cutout people + hand-held signs in the front rows, generic canvas-drawn
+// placeholders for now. Real photo cutouts of Kyle and his people swap in
+// later: drop transparent PNGs in assets/textures/crowd/ and list them in
+// CROWD_PHOTO_CUTOUTS below (one line each, no other code change) — each
+// photo takes a reserved front-row slot and bobs with the crowd. See
+// assets/ASSET_SLOTS.md. Back rows keep the dots + flashes for depth.
+// One InstancedMesh for all cutouts (canvas atlas, per-instance UV offset),
+// one for all signs — 2 draw calls total, phone-friendly.
+// ---------------------------------------------------------------------------
+const CROWD_PHOTO_CUTOUTS = [
+  // 'assets/textures/crowd/kyle.png',   // <- add photo cutouts here
+];
+const CROWD_SIGN_PHRASES = [
+  'MOXIE RULES', 'MABEL IS MY CHAMPION', 'MARGO 4 LIFE', 'CAT FIGHT!',
+  'KOKOMO LOVES CATS', 'PIN HER!', 'THIS IS AWESOME',
+]; // placeholder phrases — Kyle replaces with his own words
+const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: null };
+{
+  // Seeded RNG so the crowd layout is stable between loads.
+  let seed = 20261212;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+
+  // --- Canvas atlas: 12 generic people x 2 animation frames (arm swap). ---
+  const SKIN = ['#f2c79b', '#e0ac7e', '#c68642', '#8d5524', '#ffdbb4', '#6b4226'];
+  const HAIR = ['#1a1a1a', '#4a2c14', '#8a5a2b', '#d9b36c', '#b03a2e', '#9a9a9a', '#e8e8e8', '#2e5aa8'];
+  const SHIRT = ['#c0392b', '#2471a3', '#229954', '#f39c12', '#8e44ad', '#ecf0f1', '#2c3e50', '#e67e22', '#16a085', '#d6336c', '#f1c40f', '#7d3c98'];
+  const CELL_W = 256, CELL_H = 384, COLS = 6, ROWS = 4; // 24 cells = 12 people x 2 frames
+  const atlas = document.createElement('canvas');
+  atlas.width = COLS * CELL_W; atlas.height = ROWS * CELL_H;
+  const actx = atlas.getContext('2d');
+  const variants = [];
+  for (let v = 0; v < 12; v++) {
+    variants.push({
+      pose: v % 4, // 0 arms up, 1 one arm up, 2 clap, 3 sign holder (arms up)
+      skin: pick(SKIN), hair: pick(HAIR), shirt: pick(SHIRT),
+      hairStyle: Math.floor(rnd() * 6), // short/long/bald/cap/mohawk/bun
+      emblem: Math.floor(rnd() * 3),    // none/stripe/circle
+    });
+  }
+  function drawPerson(ctx, ox, oy, va, frame) {
+    const cx = ox + 128;
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const handY = frame ? 34 : 52;
+    const hands = va.pose === 0 ? [[36, handY], [220, handY]]
+      : va.pose === 1 ? [[42, 298], [220, handY]]
+      : va.pose === 2 ? (frame ? [[110, 218], [146, 218]] : [[50, 292], [206, 292]])
+      : [[68, frame ? 30 : 42], [188, frame ? 30 : 42]]; // sign grip
+    const shoulders = [[60, 170], [196, 170]];
+    // Long hair behind the torso.
+    if (va.hairStyle === 1) {
+      ctx.fillStyle = va.hair;
+      ctx.beginPath(); ctx.ellipse(128, 150, 58, 105, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    // Arms (sleeve then forearm then hand), behind torso edge.
+    for (let s = 0; s < 2; s++) {
+      const [sx, sy] = shoulders[s], [hx, hy] = hands[s];
+      const mx = sx + (hx - sx) * 0.45, my = sy + (hy - sy) * 0.45;
+      ctx.strokeStyle = va.shirt; ctx.lineWidth = 36;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(mx, my); ctx.stroke();
+      ctx.strokeStyle = va.skin; ctx.lineWidth = 26;
+      ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(hx, hy); ctx.stroke();
+      ctx.fillStyle = va.skin;
+      ctx.beginPath(); ctx.arc(hx, hy, 16, 0, Math.PI * 2); ctx.fill();
+    }
+    // Torso.
+    ctx.fillStyle = va.shirt;
+    ctx.beginPath();
+    ctx.moveTo(54, 158); ctx.quadraticCurveTo(128, 138, 202, 158);
+    ctx.lineTo(192, 384); ctx.lineTo(64, 384); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 3; ctx.stroke();
+    if (va.emblem === 1) { ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(60, 238, 136, 26); }
+    if (va.emblem === 2) {
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath(); ctx.arc(128, 252, 34, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = va.shirt;
+      ctx.beginPath(); ctx.arc(128, 252, 24, 0, Math.PI * 2); ctx.fill();
+    }
+    // Neck + collar.
+    ctx.fillStyle = va.skin; ctx.fillRect(112, 124, 32, 40);
+    ctx.beginPath(); ctx.moveTo(104, 152); ctx.lineTo(152, 152); ctx.lineTo(128, 182); ctx.closePath(); ctx.fill();
+    // Head.
+    const headY = 92 + (frame ? -3 : 0);
+    ctx.fillStyle = va.skin;
+    ctx.beginPath(); ctx.ellipse(128, headY, 45, 52, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(83, headY + 4, 9, 0, Math.PI * 2); ctx.arc(173, headY + 4, 9, 0, Math.PI * 2); ctx.fill();
+    // Hair.
+    ctx.fillStyle = va.hair;
+    if (va.hairStyle === 0 || va.hairStyle === 1) { // short / long top
+      ctx.beginPath(); ctx.ellipse(128, headY - 26, 47, 32, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.fillRect(81, headY - 30, 10, 34); ctx.fillRect(165, headY - 30, 10, 34);
+    } else if (va.hairStyle === 3) { // cap
+      ctx.fillStyle = va.shirt;
+      ctx.beginPath(); ctx.ellipse(128, headY - 24, 48, 30, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.fillRect(74, headY - 28, 108, 10);
+    } else if (va.hairStyle === 4) { // mohawk
+      ctx.fillRect(116, headY - 78, 24, 52);
+    } else if (va.hairStyle === 5) { // bun
+      ctx.beginPath(); ctx.ellipse(128, headY - 28, 47, 30, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(128, headY - 62, 17, 0, Math.PI * 2); ctx.fill();
+    } // 2 = bald, nothing
+    // Face — simple Attitude-sprite features.
+    ctx.fillStyle = '#222';
+    ctx.beginPath(); ctx.arc(111, headY + 2, 4.5, 0, Math.PI * 2); ctx.arc(145, headY + 2, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#222'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(101, headY - 12); ctx.lineTo(120, headY - 15); ctx.moveTo(136, headY - 15); ctx.lineTo(155, headY - 12); ctx.stroke();
+    if (va.pose === 2 && !frame) { // closed smile
+      ctx.beginPath(); ctx.arc(128, headY + 20, 14, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    } else { // open cheer mouth
+      ctx.fillStyle = '#7a2e22';
+      ctx.beginPath(); ctx.ellipse(128, headY + 26, 13, 16, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillRect(117, headY + 13, 22, 7);
+    }
+    ctx.restore();
+  }
+  for (let v = 0; v < 12; v++) for (let f = 0; f < 2; f++) {
+    const idx = v * 2 + f;
+    drawPerson(actx, (idx % COLS) * CELL_W, Math.floor(idx / COLS) * CELL_H, variants[v], f);
+  }
+  const atlasTex = new THREE.CanvasTexture(atlas);
+  atlasTex.colorSpace = THREE.SRGBColorSpace;
+  atlasTex.anisotropy = 4;
+
+  // --- Sign atlas: one cell per phrase. ---
+  const SIGN_W = 512, SIGN_H = 256, SIGN_COLS = 2;
+  const signRows = Math.ceil(CROWD_SIGN_PHRASES.length / SIGN_COLS);
+  const signAtlas = document.createElement('canvas');
+  signAtlas.width = SIGN_COLS * SIGN_W; signAtlas.height = signRows * SIGN_H;
+  const sctx = signAtlas.getContext('2d');
+  const MARKER = ['#1a1a1a', '#c0392b', '#1f4e9c'];
+  CROWD_SIGN_PHRASES.forEach((phrase, i) => {
+    const ox = (i % SIGN_COLS) * SIGN_W, oy = Math.floor(i / SIGN_COLS) * SIGN_H;
+    sctx.save(); sctx.translate(ox, oy);
+    sctx.fillStyle = i % 2 ? '#d9b380' : '#f7f3e8'; // cardboard / white board
+    sctx.beginPath(); sctx.roundRect(10, 10, SIGN_W - 20, SIGN_H - 20, 14); sctx.fill();
+    sctx.strokeStyle = 'rgba(0,0,0,0.45)'; sctx.lineWidth = 5; sctx.stroke();
+    const words = phrase.split(' ');
+    const lines = words.length <= 2 ? words : [words.slice(0, Math.ceil(words.length / 2)).join(' '), words.slice(Math.ceil(words.length / 2)).join(' ')];
+    sctx.translate(SIGN_W / 2, SIGN_H / 2); sctx.rotate((rnd() - 0.5) * 0.05);
+    sctx.fillStyle = MARKER[i % MARKER.length];
+    sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
+    let size = 92;
+    sctx.font = `900 ${size}px "Arial Black", Arial, sans-serif`;
+    while (size > 30 && lines.some((l) => sctx.measureText(l).width > SIGN_W - 70)) {
+      size -= 6; sctx.font = `900 ${size}px "Arial Black", Arial, sans-serif`;
+    }
+    lines.forEach((l, li) => sctx.fillText(l, 0, (li - (lines.length - 1) / 2) * (size * 1.08)));
+    sctx.restore();
+  });
+  const signTex = new THREE.CanvasTexture(signAtlas);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+  signTex.anisotropy = 4;
+
+  // Material with per-instance atlas-cell UV offset (shared by both meshes).
+  function atlasMaterial(tex, cols, rows) {
+    const m = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.45, side: THREE.DoubleSide, toneMapped: false });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uCell = { value: new THREE.Vector2(1 / cols, 1 / rows) };
+      sh.vertexShader = 'attribute vec2 aUvOffset;\nuniform vec2 uCell;\n' + sh.vertexShader.replace(
+        '#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = vMapUv * uCell + aUvOffset;');
+    };
+    return m;
+  }
+  const cellOffset = (idx, cols, rows) => [(idx % cols) / cols, 1 - (Math.floor(idx / cols) + 1) / rows];
+
+  // --- Placement: 3 rows outside the barricades, west gap for the ramp. ---
+  const ROW_DEFS = [
+    { r: 13.8, y: 0.0 }, { r: 16.3, y: 1.15 }, { r: 18.8, y: 2.3 },
+  ];
+  const people = [];
+  ROW_DEFS.forEach((row, ri) => {
+    const count = Math.floor((2 * Math.PI * row.r) / 1.7);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + ri * 0.11 + (rnd() - 0.5) * 0.03;
+      let da = Math.abs(((a - Math.PI) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+      if (da < 0.40) continue; // entrance ramp / stage gap (west)
+      people.push({
+        a, r: row.r + (rnd() - 0.5) * 0.3, baseY: row.y, row: ri,
+        variant: Math.floor(rnd() * 12), phase: rnd() * Math.PI * 2,
+        scale: 0.92 + rnd() * 0.16, hidden: false, frame: 0,
+      });
+    }
+  });
+  // Signs: front two rows, spaced out, holders switch to the sign pose.
+  const signHolders = people.filter((p) => p.row < 2 && rnd() < 0.14);
+  signHolders.forEach((p, i) => {
+    p.variant = 3 + Math.floor(rnd() * 3) * 4; // variants 3/7/11 are sign pose
+    cutoutCrowd.signs.push({ person: p, phrase: i % CROWD_SIGN_PHRASES.length, phase: rnd() * Math.PI * 2 });
+  });
+  cutoutCrowd.people = people;
+
+  const personGeo = new THREE.PlaneGeometry(1.5, 2.4);
+  personGeo.translate(0, 1.2, 0); // pivot at the waist/base for bob + tilt
+  const uvOff = new Float32Array(people.length * 2);
+  people.forEach((p, i) => { const [u, v] = cellOffset(p.variant * 2, COLS, ROWS); uvOff[i * 2] = u; uvOff[i * 2 + 1] = v; });
+  personGeo.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(uvOff, 2));
+  const mesh = new THREE.InstancedMesh(personGeo, atlasMaterial(atlasTex, COLS, ROWS), people.length);
+  mesh.name = 'crowdCutouts';
+  mesh.frustumCulled = false;
+  const tint = new THREE.Color();
+  people.forEach((p, i) => { const b = 0.72 + rnd() * 0.28; mesh.setColorAt(i, tint.setRGB(b, b, b)); });
+  crowdGroup.add(mesh);
+  cutoutCrowd.mesh = mesh;
+  cutoutCrowd._uvOff = uvOff; cutoutCrowd._cols = COLS; cutoutCrowd._rows = ROWS;
+
+  const signGeo = new THREE.PlaneGeometry(2.3, 1.15);
+  const sUvOff = new Float32Array(cutoutCrowd.signs.length * 2);
+  cutoutCrowd.signs.forEach((s, i) => { const [u, v] = cellOffset(s.phrase, SIGN_COLS, signRows); sUvOff[i * 2] = u; sUvOff[i * 2 + 1] = v; });
+  signGeo.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(sUvOff, 2));
+  const signMesh = new THREE.InstancedMesh(signGeo, atlasMaterial(signTex, SIGN_COLS, signRows), Math.max(cutoutCrowd.signs.length, 1));
+  signMesh.name = 'crowdSigns';
+  signMesh.frustumCulled = false;
+  crowdGroup.add(signMesh);
+  cutoutCrowd.signMesh = signMesh;
+
+  // --- Photo easter eggs: reserved front-row slots, filled when listed. ---
+  const frontRow = people.filter((p) => p.row === 0);
+  const slots = frontRow.filter((_, i) => i % 6 === 2);
+  CROWD_PHOTO_CUTOUTS.forEach((src, i) => {
+    const slot = slots[i % slots.length];
+    new THREE.TextureLoader().load(src, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.5, 2.4).translate(0, 1.2, 0),
+        new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, toneMapped: false }));
+      m.name = 'crowdPhotoCutout';
+      slot.hidden = true; // generic cutout steps aside for the real person
+      crowdGroup.add(m);
+      cutoutCrowd.photos.push({ mesh: m, person: slot });
+    });
+  });
+}
+const _cutoutDummy = new THREE.Object3D();
+_cutoutDummy.rotation.order = 'YZX';
+let _cutoutFrameAt = 0;
+function updateCutoutCrowd(now, cheering) {
+  const { people, signs, photos, mesh, signMesh } = cutoutCrowd;
+  if (!mesh) return;
+  // 2-frame arm swap at a stiff retro rate (faster while cheering).
+  if (now - _cutoutFrameAt > (cheering ? 0.16 : 0.28)) {
+    _cutoutFrameAt = now;
+    const uvOff = cutoutCrowd._uvOff;
+    people.forEach((p, i) => {
+      p.frame ^= 1;
+      const idx = p.variant * 2 + p.frame;
+      uvOff[i * 2] = (idx % cutoutCrowd._cols) / cutoutCrowd._cols;
+      uvOff[i * 2 + 1] = 1 - (Math.floor(idx / cutoutCrowd._cols) + 1) / cutoutCrowd._rows;
+    });
+    mesh.geometry.attributes.aUvOffset.needsUpdate = true;
+  }
+  const bobAmp = cheering ? 0.20 : 0.045;
+  const bobSpeed = cheering ? 7 : 2.2;
+  const bobOf = (p) => {
+    const wave = Math.max(0, Math.sin(now * (cheering ? 7 : 2) + p.a * 3)); // joins the bowl wave
+    return Math.abs(Math.sin(now * bobSpeed + p.phase)) * bobAmp * (0.55 + wave * (cheering ? 0.9 : 0.45));
+  };
+  people.forEach((p, i) => {
+    _cutoutDummy.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p), Math.sin(p.a) * p.r);
+    _cutoutDummy.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (cheering ? 3.4 : 1.4) + p.phase) * (cheering ? 0.09 : 0.035));
+    const s = p.hidden ? 0.0001 : p.scale;
+    _cutoutDummy.scale.set(s, s, s);
+    _cutoutDummy.updateMatrix();
+    mesh.setMatrixAt(i, _cutoutDummy.matrix);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  signs.forEach((s, i) => {
+    const p = s.person;
+    _cutoutDummy.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p) + 2.95 * p.scale, Math.sin(p.a) * p.r);
+    _cutoutDummy.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * 3 + s.phase) * 0.16);
+    _cutoutDummy.scale.set(1, 1, 1);
+    _cutoutDummy.updateMatrix();
+    signMesh.setMatrixAt(i, _cutoutDummy.matrix);
+  });
+  signMesh.instanceMatrix.needsUpdate = true;
+  for (const ph of photos) {
+    const p = ph.person;
+    ph.mesh.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p), Math.sin(p.a) * p.r);
+    ph.mesh.rotation.order = 'YZX';
+    ph.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * 2 + p.phase) * 0.04);
+    ph.mesh.scale.setScalar(p.scale);
+  }
+}
+
 // Crowd wave: a travelling swell around the bowl — gentle sway normally,
 // big and fast during entrances and cheer bursts (see cheerBurst).
 function updateCrowdWave() {
@@ -1121,6 +1409,7 @@ function updateCrowdWave() {
     arr[i * 3 + 1] = crowdBaseY[i] + Math.sin(now * speed + crowdWavePhase[i]) * amp;
   }
   crowdPoints.geometry.attributes.position.needsUpdate = true;
+  updateCutoutCrowd(now, cheering); // front-row cutouts + signs ride the same wave
 }
 
 // ---------------------------------------------------------------------------
@@ -6426,6 +6715,7 @@ window.__fwfArena = {
   physicsReady: true,
   scene, camera, renderer, controls,
   groups: { ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, crowdGroup, beltStandGroup },
+  crowd: { cutouts: cutoutCrowd.people.length, signs: cutoutCrowd.signs.length, photos: cutoutCrowd.photos },
   scale: { RING_MAT_M, CAT_RING_SCALE, RING, MAT_TOP, ROPE_Y, POST_TOP, BARRICADE_DIST, CAM_HOME: CAM_HOME.toArray(), MOVE_SPEED },
   physics: { world, cats, Match, CAT_H, RAG },
   counts: {

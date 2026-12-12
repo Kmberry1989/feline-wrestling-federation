@@ -184,11 +184,33 @@ Colours multiply over the file, so cups keep their red/blue/yellow and dark
 wood stays dark. These are full textures (not grayscale) — match the current
 procedural colours (see the placeholders) and the props look the same.
 
+### Crowd cutouts — `assets/textures/crowd/` (NEW, Dec 12, 2026)
+
+The front three crowd rows are flat WWF Attitude-style cutout people with
+hand-held signs (generic canvas-drawn placeholders today, 2-frame arm-swap
+cheer, bobbing with the crowd wave). Real people — Kyle and folks he
+knows, as easter eggs — swap in from photos:
+
+1. Drop a **transparent PNG** cutout in this folder: upper body, front
+   facing, head near the top, roughly **512×768** (any size works; it is
+   drawn on a 1.5×2.4 m plane, waist at the bottom edge).
+2. Add one line to `CROWD_PHOTO_CUTOUTS` in `fwf-arena.html`, e.g.
+   `'assets/textures/crowd/kyle.png',` — that one line is the only code
+   touch. Each listed photo takes a reserved front-row slot (the generic
+   cutout there steps aside) and bobs/tilts with the crowd.
+3. Sign phrases are the `CROWD_SIGN_PHRASES` list in `fwf-arena.html` —
+   edit the words there; boards redraw themselves.
+
+Heads-up: the live site is public, so photo faces are visible to anyone
+with the link. If a listed file is missing, that slot just keeps its
+generic cutout — the game never breaks.
+
 ## 5. What is NOT a file slot
 
-- **Arena geometry** — ring, ropes, apron, stage, ramp, barricades, crowd,
-  lighting, sky: procedural code in `fwf-arena.html`. Environment GLBs
-  (kitchen, garden) are a future build, not a slot yet.
+- **Arena geometry** — ring, ropes, apron, stage, ramp, barricades, crowd
+  layout (rows, dots, flashes), lighting, sky: procedural code in
+  `fwf-arena.html`. Crowd *faces* are a slot (see §4, crowd cutouts).
+  Environment GLBs (kitchen, garden) are a future build, not a slot yet.
 - **Belt structure** — plate positions, symmetry, unlock rules, the layer
   order: code. Only the artwork layers above are slots.
 - **Match rules, physics constants, unlock thresholds** — code.
