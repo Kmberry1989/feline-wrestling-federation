@@ -248,7 +248,8 @@ centerplate,gems}.webp` (strap tint / finish / gem variants overlay so
 unlocks stay distinct; centre plate banner carries the cat name), arena
 `assets/textures/{ringmat,apron}.webp` (mat markings redrawn over the
 canvas texture), segment sets `assets/textures/{interview-backdrop,
-locker-wall,corridor-wall,asphalt}.webp`, destructibles
+locker-wall,corridor-wall,corridor-floor,asphalt}.webp` (corridor floor:
+dark 6x6 tile grid, cable border cropped, 1 tile = 1 m), destructibles
 `assets/textures/props/{cardboard,cratewood}.webp` (whole + pieces share
 the material). Texture pass 2 (same day): `assets/textures/{ring-logo,
 turnbuckle,ramp,stage-screen}.webp` — ring centre logo composited over

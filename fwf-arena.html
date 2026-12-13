@@ -8646,8 +8646,10 @@ function hubDoorFrame(x, z, ry) {
   segBox(grp, 3.8, 0.32, 0.42, 0, 3.85, 0, frameM);
   hubGroup.add(grp);
 }
+const hubFloorMats = []; // {mat, w, d} — corridor-floor texture upgrade
 function hubFloor(x1, z1, x2, z2, color = 0x23232c) {
   const f = new THREE.Mesh(new THREE.PlaneGeometry(Math.abs(x2 - x1), Math.abs(z2 - z1)), segMat(color));
+  hubFloorMats.push({ mat: f.material, w: Math.abs(x2 - x1), d: Math.abs(z2 - z1) });
   f.rotation.x = -Math.PI / 2;
   f.position.set((x1 + x2) / 2, 0.015, (z1 + z2) / 2);
   f.receiveShadow = true;
@@ -8877,8 +8879,21 @@ function _setTexUpgrade(path, mats, rx, ry) {
     for (const m of mats) { if (m) { m.map = tex; m.color.set(0xffffff); m.needsUpdate = true; } }
   });
 }
-_setTexUpgrade('assets/textures/asphalt.webp', [
-  SEGMENT_SETS.corridor.group.userData.floorMat], 3, 2);
+// Corridor floor redo (Kyle, Dec 13): dark tile grid, cable border
+// cropped out at generation time so it tiles clean. Texture holds
+// 6x6 tiles; repeat is set per floor so one tile = 1 m at cat scale.
+upgradeTexture('assets/textures/corridor-floor.webp', (tex) => {
+  const apply = (mat, w, d) => {
+    const t = tex.clone();
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(w / 6, d / 6);
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    t.needsUpdate = true;
+    mat.map = t; mat.color.set(0xffffff); mat.needsUpdate = true;
+  };
+  apply(SEGMENT_SETS.corridor.group.userData.floorMat, 24, 8);
+  for (const h of hubFloorMats) apply(h.mat, h.w, h.d);
+});
 // Interview/locker floors: ring-mat canvas tinted dark (not parking asphalt).
 upgradeTexture('assets/textures/ringmat.webp', (tex) => {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(3, 2);
