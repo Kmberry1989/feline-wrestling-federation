@@ -68,63 +68,39 @@ not the text snapshot push — same as the earlier placeholder batches.
   kick-out, stalk crouch + butt wiggle. Animate in place in
   `fwf-cats-animations.blend` and send the clips back.
 
-## 3. Sound — `assets/sfx/` (all placeholders today)
+## 3. Sound — Sound Lab synth picks (2026-12-13)
 
-Every `.mp3` here is a procedurally generated placeholder. Replace with a
-real recording at the **same path and name** — no code change. Missing file
-→ WebAudio synth version of the same sound. Prefer mono.
+Kyle picked variants in the FWF Sound Lab and those exact WebAudio synth
+recipes now play in game — no `.mp3` files for these categories:
 
-### Cat vocal banks (random variant per action, no immediate repeat)
+| Category | Pick | Trigger |
+| --- | --- | --- |
+| Bell | C (bright ding) | ×1 match start, ×3 finish |
+| Meow | B (chirpy) | Taunt / victory / pounce |
+| Hiss | C (spitty) | Grab / block |
+| Yowl | A (rising wail) | Thrown / hard landing |
+| Growl | A (low rumble) | Pinned / low HP |
+| Whoosh | A (fast throw) | Pounce / throw |
+| Impact | B (slam + spring rattle) | Hits; heavier for slams |
+| Breaks | A (realistic debris) | Destructibles (wood/glass/cardboard; ceramic = glass, cups = quiet crumple) |
+| Crowd | A (warm swell) | Big moments |
+| Pin count | A (referee mat slaps) | Each count tick |
+| Moxie theme | A (punk rock riff, 178 BPM) | Entrance loop |
+| Mabel theme | A (glam metal, 126 BPM) | Entrance loop |
+| Margo theme | C (orchestral hits, 100 BPM) | Entrance loop |
 
-| Bank | Files |
-| --- | --- |
-| Bell | `bell/bell-start.mp3`, `bell/bell-end.mp3` |
-| Meow | `cats/meow-1.mp3`, `cats/meow-2.mp3`, `cats/meow-3.mp3` |
-| Hiss | `cats/hiss-1.mp3`, `cats/hiss-2.mp3`, `cats/hiss-3.mp3` |
-| Yowl | `cats/yowl-1.mp3`, `cats/yowl-2.mp3` |
-| Growl | `cats/growl-1.mp3`, `cats/growl-2.mp3` |
+Fourth-slot / unknown cats get Moxie's punk theme as the neutral default.
+Vocals get a subtle ±3% detune per play so repeats don't sound identical.
+Old placeholder `.mp3` files under `assets/sfx/` are no longer loaded for
+the categories above (kept in the repo, unused).
 
-To add a 4th variant: drop the file in and add one line to `SFX_BANKS` in
-`fwf-arena.html` — nothing else changes.
-
-### One-shot effects
+Still file-first with synth fallback (replace at same path/name, mono):
 
 | File | Used for |
 | --- | --- |
-| `impact.mp3` | Pounce / throw impact thud |
-| `whoosh.mp3` | Pounce / throw whoosh |
-| `slam.mp3` | Hard slam (big throw impacts) |
-| `bell.mp3` | Ring bell (legacy single file) |
-| `crowd-cheer.mp3` | Crowd cheer swell (taunts, pins, wins) |
 | `pyro.mp3` | Pyro boom |
-| `count-beep.mp3` | Referee beep on each pin-count tick |
 | `fanfare.mp3` | Victory fanfare on the win |
-
-### Break sounds (destructibles) — **no files yet, synth only**
-
-| File | Used for |
-| --- | --- |
-| `break-cardboard.mp3` | Cardboard boxes breaking |
-| `break-wood.mp3` | Wooden crate / table breaking |
-| `break-ceramic.mp3` | Potted plant pot shattering |
-| `break-glass.mp3` | Trophy case glass shattering |
-| `break-metal.mp3` | Folding chair breaking |
-| `break-cups.mp3` | Cup pyramid scattering |
-
-These slots exist in code (`SFX_DEFS`) with synth fallbacks, but no `.mp3`
-has been recorded yet. Drop a recording at the path and it takes over.
-
-### Entrance themes — `assets/sfx/themes/`
-
-| File | Used for |
-| --- | --- |
-| `moxie.mp3` | Moxie's entrance theme (loops) |
-| `mabel.mp3` | Mabel's entrance theme (loops) |
-| `margo.mp3` | Margo's entrance theme (loops) |
-
-Loaded by cat name (`themes/<lowercase-name>.mp3`), so a new cat's theme
-needs no code change — just drop `themes/<name>.mp3` in. Keep replacements
-loop-clean (exact bars) or the loop seam will click.
+| `break-metal.mp3` | Folding chair breaking (no file yet — synth only) |
 
 ## 4. Textures — `assets/textures/`
 
