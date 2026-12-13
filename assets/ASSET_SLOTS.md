@@ -213,6 +213,18 @@ Heads-up: the live site is public, so photo faces are visible to anyone
 with the link. If a listed file is missing, that slot just keeps its
 generic cutout — the game never breaks.
 
+4. **Real people — `assets/textures/crowd-people/`** (Dec 13, 2026): Kyle
+   and 11 of his people sit in front-row seats as easter eggs. Each person
+   is one WebP atlas (`<slug>-atlas.webp`, 5×3 grid of 384×512 cells, 11
+   poses: cheer ×3, sign ×2, boo ×2, shock ×2, sad ×2) listed in
+   `people-manifest.json` (pose categories, atlas cells, blank-board
+   rects). Expressions react to the match — shock at near-falls and big
+   throws, boo/sad/cheer split on a fall — and a rotating few hold signs
+   with the handwritten boards composited onto their blank boards at load.
+   To swap a person's poses, replace their atlas at the same path/name
+   (same grid) — no code change. A missing atlas/manifest just leaves the
+   generic cutouts in those seats.
+
 ## 5. What is NOT a file slot
 
 - **Arena geometry** — ring, ropes, apron, stage, ramp, barricades, crowd

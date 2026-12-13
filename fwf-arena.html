@@ -1148,7 +1148,8 @@ const CROWD_SIGNS = [
   { phrase: 'SCRATCH THAT!', src: 'assets/textures/signs/sign-scratch-that.jpg' },
   { phrase: 'TUNA FOR THE WINNER', src: 'assets/textures/signs/sign-tuna-for-the-winner.jpg' },
 ];
-const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: null };
+const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: null,
+  realPeople: [], peopleLoaded: 0, mood: { kind: 'cheer', until: 0 } };
 {
   // Seeded RNG so the crowd layout is stable between loads.
   let seed = 20261212;
@@ -1391,6 +1392,69 @@ const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: n
       cutoutCrowd.photos.push({ mesh: m, person: slot });
     });
   });
+
+  // --- Real people (Kyle, Dec 13, 2026): Kyle + 11 of his people as
+  // front-row easter eggs. Each has an 11-pose atlas (cheer/sign/boo/
+  // shock/sad) in assets/textures/crowd-people/; the handwritten sign
+  // assigned to them is composited onto their blank boards at load.
+  // Expressions react to the match (see crowdReact). Missing files just
+  // leave the generic cutout in that seat — the game never breaks.
+  const signHolderSet = new Set(cutoutCrowd.signs.map((sg) => sg.person));
+  const seatCandidates = frontRow.filter((pp) => !signHolderSet.has(pp))
+    .sort((x, y) => x.a - y.a);
+  fetch('assets/textures/crowd-people/people-manifest.json')
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('manifest ' + r.status))))
+    .then((man) => {
+      const n = man.people.length;
+      man.people.forEach((person, i) => {
+        const slot = seatCandidates[Math.floor((i + 0.5) * seatCandidates.length / n)];
+        if (!slot) return;
+        const img = new Image();
+        img.onload = () => {
+          const cv = document.createElement('canvas');
+          cv.width = man.cols * man.cell[0]; cv.height = man.rows * man.cell[1];
+          const cx2 = cv.getContext('2d');
+          cx2.drawImage(img, 0, 0);
+          const tex = new THREE.CanvasTexture(cv);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          tex.repeat.set(1 / man.cols, 1 / man.rows);
+          // Composite this person's handwritten sign onto both boards.
+          const signImg = new Image();
+          signImg.onload = () => {
+            for (const pose of person.poses) {
+              if (pose.cat !== 'sign' || !pose.sign_rect) continue;
+              const [x0, y0, x1, y1] = pose.sign_rect;
+              const inset = 4;
+              cx2.drawImage(signImg,
+                pose.cell[0] * man.cell[0] + x0 + inset,
+                pose.cell[1] * man.cell[1] + y0 + inset,
+                (x1 - x0) - inset * 2, (y1 - y0) - inset * 2);
+            }
+            tex.needsUpdate = true;
+          };
+          signImg.src = CROWD_SIGNS[i % CROWD_SIGNS.length].src;
+          const w = person.wide ? 3.1 : 2.4, h = person.wide ? 3.4 : 3.2; // full-body vs waist-up generics
+          const m = new THREE.Mesh(
+            new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0),
+            new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, toneMapped: false }));
+          m.name = 'crowdPerson-' + person.slug;
+          m.frustumCulled = false;
+          slot.hidden = true; // generic cutout steps aside
+          crowdGroup.add(m);
+          const byCat = {};
+          for (const pose of person.poses) (byCat[pose.cat] = byCat[pose.cat] || []).push(pose.cell);
+          cutoutCrowd.realPeople.push({
+            slug: person.slug, name: person.name, mesh: m, tex, slot, byCat,
+            cols: man.cols, rows: man.rows, expr: 'cheer', frame: i % 3,
+            phase: rnd() * Math.PI * 2, signOffset: i / n, index: i,
+          });
+          cutoutCrowd.peopleLoaded++;
+        };
+        img.src = 'assets/textures/crowd-people/' + person.atlas;
+      });
+    })
+    .catch(() => { /* no people manifest: generic crowd stays */ });
 }
 const _cutoutDummy = new THREE.Object3D();
 _cutoutDummy.rotation.order = 'YZX';
@@ -1429,11 +1493,37 @@ function updateCutoutCrowd(now, cheering) {
     const p = s.person;
     _cutoutDummy.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p) + 3.12 * p.scale, Math.sin(p.a) * p.r);
     _cutoutDummy.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * 3 + s.phase) * 0.16);
-    _cutoutDummy.scale.set(1, 1, 1);
+    const ss = p.hidden ? 0.0001 : 1;
+    _cutoutDummy.scale.set(ss, ss, ss);
     _cutoutDummy.updateMatrix();
     signMesh.setMatrixAt(i, _cutoutDummy.matrix);
   });
   signMesh.instanceMatrix.needsUpdate = true;
+  // Real people: expression from the crowd mood (match reactions), else
+  // a rotating sign pose (~3 of 12 holding signs at once), else cheer.
+  // Poses flip at the same retro rate as the generic crowd.
+  const mood = cutoutCrowd.mood;
+  const moodActive = now < mood.until;
+  for (const rp of cutoutCrowd.realPeople) {
+    let expr = 'cheer';
+    if (moodActive && mood.kind === 'shock') expr = 'shock';
+    else if (moodActive && mood.kind === 'fall') expr = ['boo', 'sad', 'cheer'][rp.index % 3];
+    else if (((now / 9 + rp.signOffset) % 1) < 0.25) expr = 'sign';
+    if (expr !== rp.expr) { rp.expr = expr; rp.frame = 0; rp.poseAt = 0; }
+    if (!rp.poseAt || now - rp.poseAt > (cheering ? 0.16 : 0.28)) {
+      rp.poseAt = now;
+      rp.frame++;
+      const cells = rp.byCat[rp.expr] || rp.byCat.cheer;
+      const cell = cells[rp.frame % cells.length];
+      rp.tex.offset.set(cell[0] / rp.cols, 1 - (cell[1] + 1) / rp.rows);
+    }
+    const p = rp.slot;
+    const excited = cheering || rp.expr === 'cheer' || rp.expr === 'sign';
+    rp.mesh.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p) * (excited ? 1 : 0.3), Math.sin(p.a) * p.r);
+    rp.mesh.rotation.order = 'YZX';
+    rp.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (excited ? 3.4 : 1.2) + rp.phase) * (excited ? 0.07 : 0.02));
+    rp.mesh.scale.setScalar(p.scale);
+  }
   for (const ph of photos) {
     const p = ph.person;
     ph.mesh.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p), Math.sin(p.a) * p.r);
@@ -1441,6 +1531,13 @@ function updateCutoutCrowd(now, cheering) {
     ph.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * 2 + p.phase) * 0.04);
     ph.mesh.scale.setScalar(p.scale);
   }
+}
+
+// Match reactions for the real crowd people: 'shock' (near-fall, big
+// throw), 'fall' (KO/pin — split boo/sad/cheer), 'cheer' (win). The mood
+// holds for `dur` seconds, then everyone drifts back to cheer/sign.
+function crowdReact(kind, dur = 3) {
+  cutoutCrowd.mood = { kind, until: performance.now() / 1000 + dur };
 }
 
 // Crowd wave: a travelling swell around the bowl — gentle sway normally,
@@ -2518,6 +2615,7 @@ function doThrow(cat, dirOverride = null, powerMul = 1) {
   playBank('yowl', target); // the thrown cat yowls
   faceBoost(cat);
   if (cat.isPlayer) trainingTick('throw');
+  if (scale >= 0.9) crowdReact('shock', 1.4); // big throw — crowd gasps
   return true;
 }
 
@@ -4255,6 +4353,7 @@ function onFall(winner, loser, how) {
   if (loser.grabbedBy) releaseGrab(loser.grabbedBy);
   if (how === 'pin') Match.message = `PIN! ${winner ? winner.name : 'Nobody'} beats ${loser.name}`;
   else Match.message = `${loser.name} is knocked out!`;
+  crowdReact('fall', 4); // boo/sad/cheer split for the fall
   if (how === 'pin') cheerBurst();
   // KO celebration (FFA ends the match right below, and endMatch celebrates there).
   if (how === 'ko' && Match.type !== 'ffa') celebrateWin(winner);
@@ -4312,6 +4411,7 @@ function updatePin(dt) {
     if (Math.floor(Match.pin.t) > Math.floor(prevT)) playBell('tick');
     // The 2-count: a cat with fight left (HP > 30% of max) kicks out and
     // the pin resets. At 30% or below there is no kick-out — the count goes on.
+    if (prevT < 2 && Match.pin.t >= 2) crowdReact('shock', 2.2); // near-fall
     if (prevT < 2 && Match.pin.t >= 2 && target.hp > 0.3 * target.maxHp) {
       kickOut(target);
       Match.message = `${target.name} kicks out at two!`;
@@ -4820,6 +4920,7 @@ function updatePyro(dt) {
 // the winner's entrance colours (white/gold on a draw), plus cheer + boom,
 // the end-of-match bell x3, and a victory meow from the winner.
 function celebrateWin(winner) {
+  crowdReact('cheer', 4);
   const cfg = winner ? entranceConfig(winner) : FWF_ENTRANCE;
   const origins = [new THREE.Vector3(0, MAT_TOP + 1.5 * S, 0)];
   for (const p of POST_TOPS) origins.push(new THREE.Vector3(p.x, p.y + 0.5 * S, p.z));
@@ -6764,6 +6865,9 @@ window.__fwfArena = {
   groups: { ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, crowdGroup, beltStandGroup },
   crowd: { cutouts: cutoutCrowd.people.length, signs: cutoutCrowd.signs.length, photos: cutoutCrowd.photos,
     get signsLoaded() { return cutoutCrowd.signsLoaded || 0; },
+    get peopleLoaded() { return cutoutCrowd.peopleLoaded; },
+    get expressions() { return Object.fromEntries(cutoutCrowd.realPeople.map((rp) => [rp.slug, rp.expr])); },
+    react: (kind, dur) => { crowdReact(kind, dur || 3); return true; },
     signIndices: cutoutCrowd.signs.map((s) => s.sign) },
   scale: { RING_MAT_M, CAT_RING_SCALE, RING, MAT_TOP, ROPE_Y, POST_TOP, BARRICADE_DIST, CAM_HOME: CAM_HOME.toArray(), MOVE_SPEED },
   physics: { world, cats, Match, CAT_H, RAG },
