@@ -1841,7 +1841,8 @@ function breakProp(prop, hitPos, hitDir) {
   for (const def of prop.pieces) _spawnPiece(prop, def, dir);
   playSfx(prop.sound);
   spawnDebrisBurst(hitPos || prop.pos, prop.burst, prop.burstN || 22);
-  dynCamTrigger('break', null, null, 1.0, new THREE.Vector3(prop.pos.x, 1, prop.pos.z));
+  if (prop.onBreak) prop.onBreak();
+  if (!prop.set) dynCamTrigger('break', null, null, 1.0, new THREE.Vector3(prop.pos.x, 1, prop.pos.z));
   return true;
 }
 
@@ -1910,6 +1911,7 @@ function resetDestructibles() {
       prop.broken = false;
       prop.group.visible = true;
       world.addBody(prop.body);
+      if (prop.onReset) prop.onReset();
     }
   }
 }
@@ -2826,6 +2828,8 @@ function startMatch(type, opts = {}) {
   }
   document.getElementById('winnerPanel').hidden = true;
   updateBeltStand(type === 'kotR' ? Match.champion : playerCat());
+  // Champion wears the belt for entrances/taunt; everyone else bare.
+  { const champ = beltChampionCat(); for (const c of cats) setWearingBelt(c, c === champ); }
   // Backstage interview slot between cat pick and entrances (not in
   // multiplayer; story mode scripts its own beats via opts.segment).
   const seg = opts.segment !== undefined ? opts.segment
@@ -2852,6 +2856,10 @@ function endMatch(winner) {
     mpSend({ type: 'end', winner: winner ? mpSlotOf(winner) : null, how: Net._lastHow || 'ko' });
   }
   celebrateWin(winner); // bell x3 + cheer + pyro + victory meow
+  // Belt win: winner stands on hind legs wearing the belt (celebration +
+  // victory interview). Director plays the stand clip while state is over.
+  for (const c of cats) setWearingBelt(c, c === winner);
+  if (winner) winner.celebrateUntil = performance.now() / 1000 + 30;
   Match.message = winner ? `${winner.name} wins!` : 'Draw — no cat left standing!';
   document.getElementById('winnerTitle').textContent = Match.message;
   document.getElementById('winnerSub').textContent =
@@ -3168,6 +3176,15 @@ function beltRedrawAll() {
   }
   // 3D stand: redraw from its owner (or the player if none is set).
   try { updateBeltStand(beltStandOwner || null); } catch (e) {}
+  // Locker-room belt-on-stand: same generated-texture render; refresh the
+  // canvas texture so a late texture load replaces the procedural belt.
+  try {
+    const lk = SEGMENT_SETS.locker.group.userData;
+    if (lk.beltCv && lk.beltCat) {
+      drawBeltToCanvas(lk.beltCv, beltConfigFor(lk.beltCat), lk.beltCat.name);
+      lk.beltTex.needsUpdate = true;
+    }
+  } catch (e) {}
 }
 beltLoadImages();
 
@@ -7314,6 +7331,69 @@ function attachGLB(cat, gltfScene) {
   syncCatVisual(cat);
 }
 
+
+// --- Worn belt (Kyle, Dec 13): curved strap + gold centre plate + gems
+// from the generated belt textures, riding the torso visual. Shown when
+// a cat wins the belt (celebration + victory interview, standing on hind
+// legs) and on the champion during entrances/taunt.
+const _beltTexLoader = new THREE.TextureLoader();
+function _beltMat(path, color, opts = {}) {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.35, ...opts });
+  _beltTexLoader.load(path, (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    m.map = tex; m.color.set(0xffffff); m.needsUpdate = true;
+  }, undefined, () => {});
+  return m;
+}
+function buildWornBelt(cat) {
+  if (cat.wornBelt || !cat.visual) return cat.wornBelt;
+  const g = new THREE.Group();
+  g.name = 'wornBelt';
+  const leather = _beltMat('assets/textures/belt/leather.webp', 0x3a2415, { roughness: 0.8, metalness: 0.05 });
+  const gold = _beltMat('assets/textures/belt/goldplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85 });
+  const plate = _beltMat('assets/textures/belt/centerplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85 });
+  const gems = _beltMat('assets/textures/belt/gems.webp', 0xe11d2e, { roughness: 0.2, metalness: 0.4 });
+  // Strap: flattened elliptical torus around the waist.
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.11, 10, 28), leather);
+  strap.rotation.x = Math.PI / 2;
+  strap.scale.set(1.0, 1.0, 0.62);
+  g.add(strap);
+  // Centre plate at the front (+Z), side plates, gem studs.
+  const centre = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.06, 20), plate);
+  centre.rotation.x = Math.PI / 2;
+  centre.position.set(0, 0.02, 0.54);
+  g.add(centre);
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.15, 0.04), gold);
+    side.position.set(sx * 0.40, 0, 0.30);
+    side.rotation.y = sx * 0.75;
+    g.add(side);
+    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), gems);
+    gem.position.set(sx * 0.24, 0.04, 0.50);
+    g.add(gem);
+  }
+  g.position.set(0, -0.04, 0.08);
+  g.rotation.x = 0.32; // sit on the belly, clear of the chest in stand pose
+  g.visible = false;
+  cat.visual.add(g);
+  cat.wornBelt = g;
+  return g;
+}
+function setWearingBelt(cat, on) {
+  if (!cat) return;
+  cat.wearingBelt = !!on;
+  const b = buildWornBelt(cat);
+  if (b) b.visible = !!on;
+}
+function beltChampionCat() {
+  if (Match.champion) return Match.champion;
+  try {
+    const save = typeof storySave === 'function' ? storySave() : null;
+    if (save && save.chapter > 3) return findCat(save.cat);
+  } catch (e) {}
+  return null;
+}
+
 // --- Cat animation: real pooled clips (Double Agent ballroom pattern) ---
 // Clips are pooled by canonical label across the three cat GLBs + the
 // More batch, exactly like the ballroom: each cat uses its own clip for an
@@ -7544,6 +7624,13 @@ function updateCatClips() {
     // 4. Grabbed: held limp.
     if (cat.grabbedBy) { setRagdollMode(cat, true); continue; }
     setRagdollMode(cat, false); // landed / stopped: restore clip control
+    // 4b. Belt celebration: winner stands on hind legs wearing the belt.
+    if (Match.state === 'over' && Match.winner === cat) {
+      playCatClip(cat, 'stand on hind legs', true); continue;
+    }
+    if (cat.segmentClip === 'stand on hind legs' && cat.wearingBelt) {
+      playCatClip(cat, 'stand on hind legs', true); continue;
+    }
     // 5. Grabbing: rear up.
     if (cat.grabbing) { playCatClip(cat, 'stand on hind legs', true); continue; }
     // 6. Blocking.
@@ -7976,8 +8063,10 @@ function buildInterviewSet() {
   g.userData.backdropMat = backdrop.material;
   segBox(g, 15.4, 0.25, 0.25, 0, 6.7, -2.6, segMat(0x2a2a34));
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 12), segMat(0x1a1a22));
+  g.userData.floorMat = floor.material;
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; g.add(floor);
   const platform = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.5, 0.4, 28), segMat(0x8c1220));
+  g.userData.platformMat = platform.material;
   platform.position.y = 0.2; g.add(platform);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.06, 8, 40), segMat(0xf5b301, { emissive: 0x664d00 }));
   ring.rotation.x = Math.PI / 2; ring.position.y = 0.42; g.add(ring);
@@ -8014,6 +8103,7 @@ function buildCorridorSet() {
   const g = new THREE.Group(); g.position.set(70, 0, 70);
   const wall = segMat(0x3d4148), wallLow = segMat(0x274b63), floorM = segMat(0x2b2b31);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 8), floorM);
+  g.userData.floorMat = floorM;
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; g.add(floor);
   segBox(g, 24, 0.06, 0.5, 0, 0.04, 0, segMat(0xf5b301)); // centre stripe
   g.userData.wallMat = wall;
@@ -8022,6 +8112,7 @@ function buildCorridorSet() {
   segBox(g, 0.3, 5.2, 8, -11, 2.6, 0, wall);
   segBox(g, 0.3, 5.2, 8, 11, 2.6, 0, wall);
   const doorM = segMat(0x5a4632);
+  g.userData.doorMat = doorM;
   for (const dx of [-7.5, -2.5, 6.5]) {
     segBox(g, 1.7, 3.6, 0.14, dx, 1.8, -3.4, doorM);
     segBox(g, 0.5, 0.7, 0.16, dx, 2.7, -3.4, segMat(0xbfd9e8, { emissive: 0x223a44 }));
@@ -8044,9 +8135,6 @@ function buildCorridorSet() {
   const crateM = segMat(0x8a6b42), boxM = segMat(0xb08d5a);
   segBox(g, 1.8, 1.8, 1.8, 2.6, 0.9, -2.3, crateM);
   segBox(g, 1.5, 1.5, 1.5, 2.5, 2.55, -2.4, crateM, 0.3);
-  segBox(g, 1.4, 1.4, 1.4, 4.5, 0.7, -2.5, boxM, -0.2);
-  segBox(g, 1.1, 1.1, 1.1, 4.4, 1.95, -2.5, boxM, 0.4);
-  segBox(g, 1.3, 1.3, 1.3, -5.5, 0.65, -2.6, boxM, 0.15);
   segBox(g, 1.6, 1.0, 1.0, 8.2, 0.5, -2.7, crateM);
   for (const lx of [-6, 0, 6]) { // hanging lights
     segBox(g, 0.05, 1.0, 0.05, lx, 5.4, 0, segMat(0x22222c));
@@ -8064,6 +8152,7 @@ function buildCorridorSet() {
 function buildLockerSet() {
   const g = new THREE.Group(); g.position.set(-70, 0, 70);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 13), segMat(0x35383f));
+  g.userData.floorMat = floor.material;
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; g.add(floor);
   g.userData.wallMat = segMat(0x444a54);
   segBox(g, 20, 6, 0.3, 0, 3, -4.2, g.userData.wallMat);
@@ -8085,14 +8174,10 @@ function buildLockerSet() {
     door.position.set(lx, 2.2, -3.13); g.add(door);
   }
   // Bench + folding chairs + belt on a stand.
-  segBox(g, 7, 0.18, 0.9, 0, 0.85, -1.7, segMat(0x8a6b42));
+  g.userData.benchMat = segMat(0x8a6b42);
+  segBox(g, 7, 0.18, 0.9, 0, 0.85, -1.7, g.userData.benchMat);
   for (const bx of [-3, 0, 3]) segBox(g, 0.16, 0.85, 0.8, bx, 0.42, -1.7, segMat(0x22222c));
-  for (const cx of [-4.6, 4.6]) {
-    segBox(g, 0.95, 0.1, 0.95, cx, 0.95, 0.6, segMat(0x9aa0a8, { metalness: 0.6, roughness: 0.35 }), cx < 0 ? 0.4 : -0.4);
-    segBox(g, 0.95, 1.0, 0.1, cx, 1.75, 0.15, segMat(0x9aa0a8, { metalness: 0.6, roughness: 0.35 }), cx < 0 ? 0.4 : -0.4);
-    for (const [ox, oz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]])
-      segBox(g, 0.08, 0.95, 0.08, cx + ox, 0.47, 0.6 + oz, segMat(0x555b63));
-  }
+  // Folding chairs are destructible set props now (see buildSetProps).
   const posterTex = segCanvasTex(384, 512, (x, w, h) => {
     x.fillStyle = '#f2ead8'; x.fillRect(0, 0, w, h);
     x.fillStyle = '#e11d2e'; x.font = '900 92px Arial'; x.textAlign = 'center';
@@ -8139,10 +8224,9 @@ function buildParkingSet() {
     new THREE.MeshBasicMaterial({ map: dumpTex, transparent: true }));
   dumpSign.position.set(4.2, 1.25, -2.18); g.add(dumpSign);
   const crateM = segMat(0x8a6b42), boxM = segMat(0xb08d5a);
+  g.userData.crateMat = crateM; g.userData.boxMat = boxM;
   segBox(g, 1.7, 1.7, 1.7, -3.4, 0.85, -3.2, crateM, 0.2);
   segBox(g, 1.3, 1.3, 1.3, -3.3, 2.35, -3.3, boxM, -0.3);
-  segBox(g, 1.5, 1.5, 1.5, -5.4, 0.75, -2.6, boxM, 0.5);
-  segBox(g, 1.4, 1.4, 1.4, 8.6, 0.7, -2.4, crateM, -0.15);
   // Lamp post + fence + arena wall behind.
   segBox(g, 0.16, 6.4, 0.16, -7.5, 3.2, 1.5, segMat(0x2c2c34, { metalness: 0.5 }));
   segBox(g, 1.6, 0.14, 0.14, -6.8, 6.35, 1.5, segMat(0x2c2c34));
@@ -8170,6 +8254,192 @@ SEGMENT_SETS.interview = buildInterviewSet();
 SEGMENT_SETS.corridor = buildCorridorSet();
 SEGMENT_SETS.locker = buildLockerSet();
 SEGMENT_SETS.parking = buildParkingSet();
+
+// --- Set destructibles (Kyle, Dec 13): arena props distributed into the
+// backstage sets + new cone/trash-can/floor-lamp props. Arena keeps its
+// own set; these are extra copies. Same break system (whole hides,
+// pieces launch + fade, round-2 break sounds via playSfx slots).
+function setProp(set, id, name, x, y, z, rotY, group, pieces, bodyH, bodyY, sound, burst, extra = {}) {
+  const prop = { id, name, set, broken: false, pieces, sound, burst, burstN: 18,
+    threshold: 2.5, hard: 5, rotY, group,
+    pos: new THREE.Vector3(set.origin.x + x, y, set.origin.z + z), ...extra };
+  prop.quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+  group.position.set(x, y, z); group.rotation.y = rotY;
+  set.group.add(group);
+  const body = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(bodyH[0], bodyH[1], bodyH[2])) });
+  body.position.set(prop.pos.x, y + bodyY, prop.pos.z);
+  body.updateAABB();
+  body.addEventListener('collide', _propCollide(prop));
+  world.addBody(body);
+  prop.body = body;
+  DESTRUCTIBLES.push(prop);
+  return prop;
+}
+function _setBoxes(n, b) {
+  const g = new THREE.Group(), pieces = [];
+  for (let i = 0; i < n; i++) {
+    g.add(_mesh(new THREE.BoxGeometry(b, b, b), PROP_MATS.cardboard, 0, b / 2 + i * b, 0, [0, 0.18, -0.12][i % 3]));
+    pieces.push(_boxPiece(b * 0.98, b * 0.98, b * 0.98, PROP_MATS.cardboard, [0, b / 2 + i * b, 0], 0.4));
+    pieces.push(_boxPiece(b * 0.8, 0.03, b * 0.3, PROP_MATS.cardboard, [0, b + i * b, 0], 0.05, 0.4, 0.8));
+  }
+  return { g, pieces, bodyH: [b / 2, n * b / 2, b / 2], bodyY: n * b / 2 };
+}
+function _setCrate(c) {
+  const g = new THREE.Group();
+  g.add(_mesh(new THREE.BoxGeometry(c, c, c), PROP_MATS.wood, 0, c / 2, 0));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    g.add(_mesh(new THREE.BoxGeometry(0.1, c, 0.1), PROP_MATS.darkWood, sx * (c / 2 - 0.05), c / 2, sz * (c / 2 - 0.05)));
+  const pieces = [
+    _boxPiece(c * 0.96, c * 0.96, 0.06, PROP_MATS.wood, [0, c / 2, c / 2 - 0.03], 0.5),
+    _boxPiece(c * 0.96, c * 0.96, 0.06, PROP_MATS.wood, [0, c / 2, -(c / 2 - 0.03)], 0.5),
+    _boxPiece(0.06, c * 0.96, c * 0.96, PROP_MATS.wood, [c / 2 - 0.03, c / 2, 0], 0.5),
+    _boxPiece(0.06, c * 0.96, c * 0.96, PROP_MATS.wood, [-(c / 2 - 0.03), c / 2, 0], 0.5),
+    _boxPiece(c * 0.96, 0.06, c * 0.96, PROP_MATS.wood, [0, c - 0.03, 0], 0.5),
+    _boxPiece(0.1, c, 0.1, PROP_MATS.darkWood, [c / 2 - 0.05, c / 2, c / 2 - 0.05], 0.3),
+  ];
+  return { g, pieces, bodyH: [c / 2, c / 2, c / 2], bodyY: c / 2 };
+}
+function _setChair() {
+  const w = 0.95, seatY = 0.95, g = new THREE.Group();
+  const steel = segMat(0x9aa0a8, { metalness: 0.6, roughness: 0.35 });
+  g.add(_mesh(new THREE.BoxGeometry(w, 0.1, w), steel, 0, seatY, 0));
+  const back = _mesh(new THREE.BoxGeometry(w, 1.0, 0.1), steel, 0, seatY + 0.8, -w / 2 + 0.05);
+  back.rotation.x = -0.12; g.add(back);
+  for (const [ox, oz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]])
+    g.add(_mesh(new THREE.BoxGeometry(0.08, seatY, 0.08), PROP_MATS.steel, ox, seatY / 2, oz));
+  const pieces = [
+    _boxPiece(w, 0.1, w, steel, [0, seatY, 0], 0.5),
+    _boxPiece(w, 1.0, 0.1, steel, [0, seatY + 0.8, -w / 2 + 0.05], 0.5),
+    _boxPiece(w * 0.95, seatY, 0.08, PROP_MATS.steel, [0, seatY / 2, w / 2 - 0.04], 0.5),
+    _boxPiece(w * 0.95, seatY, 0.08, PROP_MATS.steel, [0, seatY / 2, -(w / 2 - 0.04)], 0.5),
+  ];
+  return { g, pieces, bodyH: [w / 2, 0.9, w / 2], bodyY: 0.9 };
+}
+function _setPlant() {
+  const r = 0.5, h = 0.65, g = new THREE.Group();
+  g.add(_mesh(new THREE.CylinderGeometry(r, r * 0.78, h, 12), PROP_MATS.terra, 0, h / 2, 0));
+  g.add(_mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.06, 12), PROP_MATS.soil, 0, h - 0.03, 0));
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.1;
+    const leaf = _mesh(new THREE.ConeGeometry(0.42, 1.3, 6), PROP_MATS.leaf, Math.cos(a) * 0.4, h + 0.75, Math.sin(a) * 0.4);
+    leaf.rotation.z = Math.cos(a) * 0.45; leaf.rotation.x = -Math.sin(a) * 0.45; g.add(leaf);
+  }
+  const pieces = [];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    pieces.push(_boxPiece(0.45, 0.55, 0.08, PROP_MATS.terra, [Math.cos(a) * 0.42, h / 2, Math.sin(a) * 0.42], 0.3));
+  }
+  for (let i = 0; i < 3; i++) pieces.push(_boxPiece(0.8, 0.03, 0.4, PROP_MATS.leaf, [0, h + 0.6 + i * 0.25, 0], 0.05, 0.6, 0.9));
+  return { g, pieces, bodyH: [r, h / 2, r], bodyY: h / 2 };
+}
+function _setTrophy() {
+  const W = 2.2, D = 1.0, baseH = 0.22, glassH = 1.15, g = new THREE.Group();
+  g.add(_mesh(new THREE.BoxGeometry(W, baseH, D), PROP_MATS.darkWood, 0, baseH / 2, 0));
+  g.add(_mesh(new THREE.BoxGeometry(W, glassH, 0.04), PROP_MATS.glass, 0, baseH + glassH / 2, D / 2 - 0.02));
+  g.add(_mesh(new THREE.BoxGeometry(W, glassH, 0.04), PROP_MATS.glass, 0, baseH + glassH / 2, -(D / 2 - 0.02)));
+  g.add(_mesh(new THREE.BoxGeometry(0.04, glassH, D), PROP_MATS.glass, W / 2 - 0.02, baseH + glassH / 2, 0));
+  g.add(_mesh(new THREE.BoxGeometry(0.04, glassH, D), PROP_MATS.glass, -(W / 2 - 0.02), baseH + glassH / 2, 0));
+  g.add(_mesh(new THREE.BoxGeometry(W, 0.1, D), PROP_MATS.darkWood, 0, baseH + glassH + 0.05, 0));
+  g.add(_mesh(new THREE.CylinderGeometry(0.34, 0.16, 0.55, 12), PROP_MATS.gold, 0, baseH + 0.55, 0));
+  g.add(_mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.35, 8), PROP_MATS.gold, 0, baseH + 0.18, 0));
+  const topY = baseH + glassH + 0.1;
+  const pieces = [
+    _boxPiece(W, glassH, 0.04, PROP_MATS.glass, [0, baseH + glassH / 2, D / 2 - 0.02], 0.2),
+    _boxPiece(W, glassH, 0.04, PROP_MATS.glass, [0, baseH + glassH / 2, -(D / 2 - 0.02)], 0.2),
+    _boxPiece(0.04, glassH, D, PROP_MATS.glass, [W / 2 - 0.02, baseH + glassH / 2, 0], 0.2),
+    _boxPiece(W, 0.1, D, PROP_MATS.darkWood, [0, topY - 0.05, 0], 0.5),
+    _boxPiece(W, baseH, D, PROP_MATS.darkWood, [0, baseH / 2, 0], 0.8),
+    _cylPiece(0.34, 0.2, 0.8, PROP_MATS.gold, [0, baseH + 0.45, 0], 0.8),
+  ];
+  return { g, pieces, bodyH: [W / 2, topY / 2, D / 2], bodyY: topY / 2 };
+}
+function _setCups() {
+  const g = new THREE.Group();
+  const mats = [PROP_MATS.cupRed, PROP_MATS.cupBlue, PROP_MATS.cupYellow];
+  const spots = [[-0.3, 0.11, 0], [0, 0.11, 1], [0.3, 0.11, 2], [-0.15, 0.33, 1], [0.15, 0.33, 0], [0, 0.55, 2]];
+  for (const [x, y, ci] of spots) g.add(_mesh(new THREE.CylinderGeometry(0.11, 0.085, 0.22, 12), mats[ci], x, y, 0));
+  const pieces = spots.map(([x, y, ci]) => _cylPiece(0.11, 0.085, 0.22, mats[ci], [x, y, 0], 0.05, 0.15, 0.3));
+  return { g, pieces, bodyH: [0.45, 0.33, 0.15], bodyY: 0.33 };
+}
+function _setCone() {
+  const g = new THREE.Group();
+  const orange = _pm(0xe8641b, 0.7), white = _pm(0xf2f2f2, 0.7);
+  g.add(_mesh(new THREE.BoxGeometry(0.72, 0.08, 0.72), orange, 0, 0.04, 0));
+  g.add(_mesh(new THREE.ConeGeometry(0.34, 0.95, 14), orange, 0, 0.55, 0));
+  g.add(_mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.22, 14), white, 0, 0.55, 0));
+  const pieces = [
+    _boxPiece(0.72, 0.08, 0.72, orange, [0, 0.04, 0], 0.3),
+    _cylPiece(0.05, 0.34, 0.95, orange, [0, 0.55, 0], 0.35),
+    _cylPiece(0.2, 0.26, 0.22, white, [0, 0.55, 0], 0.1),
+  ];
+  return { g, pieces, bodyH: [0.36, 0.5, 0.36], bodyY: 0.5 };
+}
+function _setTrashCan() {
+  const g = new THREE.Group();
+  const metal = segMat(0x7d8590, { metalness: 0.75, roughness: 0.35 });
+  g.add(_mesh(new THREE.CylinderGeometry(0.55, 0.46, 1.35, 16), metal, 0, 0.675, 0));
+  g.add(_mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.1, 16), metal, 0, 1.38, 0));
+  g.add(_mesh(new THREE.SphereGeometry(0.12, 10, 8), PROP_MATS.black, 0, 1.5, 0));
+  const pieces = [
+    _cylPiece(0.55, 0.46, 1.35, metal, [0, 0.675, 0], 0.9),
+    _cylPiece(0.58, 0.58, 0.1, metal, [0, 1.42, 0], 0.4), // lid flies
+    _boxPiece(0.3, 0.4, 0.05, PROP_MATS.paper, [0.2, 1.2, 0.2], 0.03, 0.5, 0.8),
+  ];
+  return { g, pieces, bodyH: [0.55, 0.72, 0.55], bodyY: 0.72 };
+}
+function _setLamp() {
+  const g = new THREE.Group();
+  const dark = segMat(0x2c2c34, { metalness: 0.5, roughness: 0.4 });
+  const shadeMat = new THREE.MeshStandardMaterial({ color: 0xffe9b8, emissive: 0xffca66, emissiveIntensity: 0.9, roughness: 0.8 });
+  g.add(_mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.1, 14), dark, 0, 0.05, 0));
+  g.add(_mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.5, 8), dark, 0, 1.3, 0));
+  g.add(_mesh(new THREE.CylinderGeometry(0.42, 0.62, 0.8, 14, 1, true), shadeMat, 0, 2.75, 0));
+  const light = new THREE.PointLight(0xffdf9e, 60, 14, 1.8);
+  light.position.set(0, 2.6, 0); g.add(light);
+  const pieces = [
+    _cylPiece(0.45, 0.48, 0.1, dark, [0, 0.05, 0], 0.6),
+    _cylPiece(0.05, 0.05, 2.5, dark, [0, 1.3, 0], 0.4),
+    _cylPiece(0.42, 0.62, 0.8, shadeMat, [0, 2.75, 0], 0.25),
+  ];
+  const extra = {
+    onBreak: () => { // flicker, then out
+      let n = 0;
+      const iv = setInterval(() => {
+        n++;
+        light.intensity = n % 2 ? 8 : 45;
+        shadeMat.emissiveIntensity = n % 2 ? 0.1 : 0.7;
+        if (n > 6) { clearInterval(iv); light.intensity = 0; shadeMat.emissiveIntensity = 0.02; }
+      }, 90);
+    },
+    onReset: () => { light.intensity = 60; shadeMat.emissiveIntensity = 0.9; },
+  };
+  return { g, pieces, bodyH: [0.45, 1.5, 0.45], bodyY: 1.5, extra };
+}
+function buildSetProps() {
+  const I = SEGMENT_SETS.interview, C = SEGMENT_SETS.corridor,
+        L = SEGMENT_SETS.locker, P = SEGMENT_SETS.parking;
+  let d;
+  d = _setTrophy(); setProp(I, 'set-interview-trophy', 'Trophy case', -3.9, 0, -1.1, 0.25, d.g, d.pieces, d.bodyH, d.bodyY, 'break-glass', 0xbfe8ff);
+  d = _setPlant(); setProp(I, 'set-interview-plant', 'Potted plant', 3.9, 0, -1.1, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-ceramic', 0x6b4a2f);
+  d = _setLamp(); setProp(I, 'set-interview-lamp', 'Floor lamp', -5.6, 0, 0.9, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0xffe9b8, d.extra);
+  d = _setBoxes(2, 1.35); setProp(C, 'set-corridor-boxes', 'Cardboard boxes', 4.5, 0, -2.5, -0.2, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
+  d = _setBoxes(1, 1.3); setProp(C, 'set-corridor-box', 'Cardboard box', -5.5, 0, -2.6, 0.15, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
+  d = _setChair(); setProp(C, 'set-corridor-chair', 'Folding chair', -8.6, 0, -2.9, 0.5, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+  d = _setTrashCan(); setProp(C, 'set-corridor-trash', 'Trash can', 9.6, 0, -2.6, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+  d = _setChair(); setProp(L, 'set-locker-chair-l', 'Folding chair', -4.6, 0, 0.6, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+  d = _setChair(); setProp(L, 'set-locker-chair-r', 'Folding chair', 4.6, 0, 0.6, -0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+  d = _setCups(); setProp(L, 'set-locker-cups', 'Cup pyramid', 2.3, 0.94, -1.7, -0.3, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cups', 0xffffff);
+  d = _setPlant(); setProp(L, 'set-locker-plant', 'Potted plant', -7.9, 0, -2.7, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-ceramic', 0x6b4a2f);
+  d = _setLamp(); setProp(L, 'set-locker-lamp', 'Floor lamp', 7.9, 0, 0.9, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0xffe9b8, d.extra);
+  d = _setCrate(1.5); setProp(P, 'set-parking-crate', 'Wooden crate', 8.6, 0, -2.4, -0.15, d.g, d.pieces, d.bodyH, d.bodyY, 'break-wood', 0xa9803e);
+  d = _setBoxes(2, 1.4); setProp(P, 'set-parking-boxes', 'Cardboard boxes', -5.4, 0, -2.6, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
+  [[-2.2, 2.6], [0.4, 3.4], [3.1, 2.3]].forEach(([x, z], i) => {
+    d = _setCone(); setProp(P, 'set-parking-cone-' + (i + 1), 'Traffic cone', x, 0, z, i * 0.7, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cups', 0xe8641b);
+  });
+  d = _setTrashCan(); setProp(P, 'set-parking-trash', 'Trash can', 7.3, 0, -0.9, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+}
+buildSetProps();
+
 // Generated set textures (Kyle, Dec 13); missing files keep procedural.
 upgradeTexture('assets/textures/interview-backdrop.webp', (tex) => {
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -8191,6 +8461,33 @@ upgradeTexture('assets/textures/asphalt.webp', (tex) => {
   const m = SEGMENT_SETS.parking.group.userData.floorMat;
   m.map = tex; m.color.set(0xffffff); m.needsUpdate = true;
 });
+// Set surfaces with generated equivalents (Kyle: "sets are using old
+// textures, especially that belt" — Dec 13 audit).
+function _setTexUpgrade(path, mats, rx, ry) {
+  upgradeTexture(path, (tex) => {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(rx, ry);
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    for (const m of mats) { if (m) { m.map = tex; m.color.set(0xffffff); m.needsUpdate = true; } }
+  });
+}
+_setTexUpgrade('assets/textures/asphalt.webp', [
+  SEGMENT_SETS.corridor.group.userData.floorMat], 3, 2);
+// Interview/locker floors: ring-mat canvas tinted dark (not parking asphalt).
+upgradeTexture('assets/textures/ringmat.webp', (tex) => {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(3, 2);
+  for (const m of [SEGMENT_SETS.interview.group.userData.floorMat,
+                   SEGMENT_SETS.locker.group.userData.floorMat]) {
+    m.map = tex; m.color.set(0x555a66); m.needsUpdate = true;
+  }
+});
+_setTexUpgrade('assets/textures/apron.webp', [
+  SEGMENT_SETS.interview.group.userData.platformMat], 2, 1);
+_setTexUpgrade('assets/textures/props/cratewood.webp', [
+  SEGMENT_SETS.corridor.group.userData.doorMat,
+  SEGMENT_SETS.locker.group.userData.benchMat,
+  SEGMENT_SETS.parking.group.userData.crateMat], 1, 1);
+_setTexUpgrade('assets/textures/props/cardboard.webp', [
+  SEGMENT_SETS.parking.group.userData.boxMat], 1, 1);
 
 // --- Funny caption pools (always funny — Kyle, Dec 13). {cat} = featured
 // cat, {opp} = opponent. Rotated without repeats until the pool is used up.
@@ -8320,9 +8617,11 @@ function runSegment(kind, ctx = {}, onDone = null) {
   Segment.stamp = !!script.stamp; Segment.title = script.title || '';
   Segment.camPush = script.camPush || 0;
   script.set.group.visible = true;
+  resetDestructibles(); // set props fresh every segment
   if (script.set === SEGMENT_SETS.locker) {
     const beltCat = ctx.beltCat || playerCat() || cats[0];
     if (beltCat) {
+      script.set.group.userData.beltCat = beltCat;
       drawBeltToCanvas(script.set.group.userData.beltCv, beltConfigFor(beltCat), beltCat.name);
       script.set.group.userData.beltTex.needsUpdate = true;
     }
@@ -8376,6 +8675,27 @@ function segmentUpdate(dt) {
     if (beat.react) crowdReact(beat.react, 3);
   }
   segPoseActors(Segment, t);
+  // Set destructibles: segment cats are ghost-posed, so break by
+  // proximity + actor speed (pounce/ambush beats smash props they pass).
+  for (const actor of Segment.actors) {
+    if (!actor.cat) continue;
+    const p = actor.cat.bodies.torso.position;
+    const prev = actor._prevPos;
+    const spd = prev && dt > 0 ? Math.hypot(p.x - prev.x, p.z - prev.z) / dt : 0;
+    if (prev && spd > 1.1) {
+      for (const prop of DESTRUCTIBLES) {
+        if (prop.set !== Segment.set || prop.broken) continue;
+        const d = Math.hypot(p.x - prop.pos.x, p.z - prop.pos.z);
+        if (d < 1.15) {
+          const dir = new CANNON.Vec3(p.x - prev.x, 0, p.z - prev.z);
+          if (dir.lengthSquared() < 0.001) dir.set(1, 0, 0);
+          dir.normalize();
+          breakProp(prop, new THREE.Vector3(p.x, p.y, p.z), dir);
+        }
+      }
+    }
+    actor._prevPos = { x: p.x, z: p.z };
+  }
   const set = Segment.set;
   const push = Segment.camPush * Math.min(1, t / Segment.dur);
   camera.position.copy(set.origin).add(set.cam).lerp(
@@ -8821,6 +9141,11 @@ window.__fwfArena = {
       caption: document.getElementById('segmentCaption').textContent }),
     segmentSets: () => Object.keys(SEGMENT_SETS),
     wizard: () => ({ ...Wizard }),
+    wearingBelt: (name, on) => {
+      const c = name ? findCat(name) : playerCat();
+      if (on !== undefined) setWearingBelt(c, on);
+      return c ? { name: c.name, wearing: !!c.wearingBelt, visible: !!(c.wornBelt && c.wornBelt.visible) } : null;
+    },
     dynCam: (kind) => {
       if (kind) { const a = Match.fighters[0], b = Match.fighters[1]; dynCamTrigger(kind, a, b, 1.5); }
       return { enabled: DynCam.enabled, kind: DynCam.kind, t: Math.round(DynCam.t * 100) / 100 };
