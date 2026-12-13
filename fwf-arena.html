@@ -1575,6 +1575,13 @@ const PROP_MATS = {
   cupRed: new THREE.MeshStandardMaterial({ color: 0xe11d2e, roughness: 0.5 }),
   cupBlue: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 }),
   cupYellow: new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.5 }),
+  // Generated destructible textures (Kyle, Dec 13): table / trophy case /
+  // chair / plant foliage. Colour fallbacks until the WebP loads.
+  table: new THREE.MeshStandardMaterial({ color: 0x4a2c1c, roughness: 0.55 }),
+  trophyCase: new THREE.MeshStandardMaterial({ color: 0x6b4a1f, roughness: 0.35, metalness: 0.3 }),
+  trophyCaseArena: new THREE.MeshStandardMaterial({ color: 0x6b4a1f, roughness: 0.35, metalness: 0.3 }),
+  chairMetal: new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.45, metalness: 0.6 }),
+  foliage: new THREE.MeshStandardMaterial({ color: 0x3d7a2e, roughness: 0.9 }),
 };
 function _pm(color, roughness = 0.85, metalness = 0.05) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -1638,8 +1645,8 @@ function buildDestructibles() {
   {
     const W = 1.2 * S, D = 0.5 * S, topY = 0.35 * S;
     const g = new THREE.Group();
-    g.add(_mesh(new THREE.BoxGeometry(W, 0.06, D), PROP_MATS.cloth, 0, topY, 0));
-    g.add(_mesh(new THREE.BoxGeometry(W, 0.3, 0.05), PROP_MATS.cloth, 0, topY - 0.2, -D / 2 + 0.025));
+    g.add(_mesh(new THREE.BoxGeometry(W, 0.06, D), PROP_MATS.table, 0, topY, 0));
+    g.add(_mesh(new THREE.BoxGeometry(W, 0.3, 0.05), PROP_MATS.table, 0, topY - 0.2, -D / 2 + 0.025));
     for (const sx of [-1, 1]) for (const sz of [-1, 1])
       g.add(_mesh(new THREE.BoxGeometry(0.12, topY, 0.12), PROP_MATS.darkWood, sx * (W / 2 - 0.15), topY / 2, sz * (D / 2 - 0.15)));
     g.add(_mesh(new THREE.BoxGeometry(0.5, 0.012, 0.35), PROP_MATS.paper, -1.0, topY + 0.04, 0.2));
@@ -1651,8 +1658,8 @@ function buildDestructibles() {
     g.add(_mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.22, 12), PROP_MATS.cupRed, -0.5, topY + 0.14, -0.45));
     g.add(_mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.22, 12), PROP_MATS.paper, 1.4, topY + 0.14, -0.4));
     const pieces = [
-      _boxPiece(W / 2, 0.06, D, PROP_MATS.cloth, [-W / 4, topY, 0], 1.2),
-      _boxPiece(W / 2, 0.06, D, PROP_MATS.cloth, [W / 4, topY, 0], 1.2),
+      _boxPiece(W / 2, 0.06, D, PROP_MATS.table, [-W / 4, topY, 0], 1.2),
+      _boxPiece(W / 2, 0.06, D, PROP_MATS.table, [W / 4, topY, 0], 1.2),
       _boxPiece(0.12, topY, 0.12, PROP_MATS.darkWood, [-(W / 2 - 0.15), topY / 2, D / 2 - 0.15], 0.4),
       _boxPiece(0.12, topY, 0.12, PROP_MATS.darkWood, [W / 2 - 0.15, topY / 2, D / 2 - 0.15], 0.4),
       _boxPiece(0.12, topY, 0.12, PROP_MATS.darkWood, [-(W / 2 - 0.15), topY / 2, -(D / 2 - 0.15)], 0.4),
@@ -1679,7 +1686,7 @@ function buildDestructibles() {
       const stem = _mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 6), PROP_MATS.leaf, Math.cos(a) * 0.15, h + 0.4, Math.sin(a) * 0.15);
       stem.rotation.z = Math.cos(a) * 0.35; stem.rotation.x = -Math.sin(a) * 0.35;
       g.add(stem);
-      const leaf = _mesh(new THREE.ConeGeometry(0.28, 0.8, 6), PROP_MATS.leaf, Math.cos(a) * 0.35, h + 0.85, Math.sin(a) * 0.35);
+      const leaf = _mesh(new THREE.ConeGeometry(0.28, 0.8, 6), PROP_MATS.foliage, Math.cos(a) * 0.35, h + 0.85, Math.sin(a) * 0.35);
       leaf.rotation.z = Math.cos(a) * 0.5; leaf.rotation.x = -Math.sin(a) * 0.5;
       g.add(leaf);
     }
@@ -1690,7 +1697,7 @@ function buildDestructibles() {
     }
     for (let i = 0; i < 4; i++) {
       const a = i * 1.7 + 0.5;
-      pieces.push(_boxPiece(0.55, 0.02, 0.28, PROP_MATS.leaf, [Math.cos(a) * 0.4, h + 0.7 + i * 0.1, Math.sin(a) * 0.4], 0.05, 0.6, 0.9));
+      pieces.push(_boxPiece(0.55, 0.02, 0.28, PROP_MATS.foliage, [Math.cos(a) * 0.4, h + 0.7 + i * 0.1, Math.sin(a) * 0.4], 0.05, 0.6, 0.9));
     }
     defs.push({ id: 'plant', name: 'Potted plant', pos: [-8.5, 0, -4.2], rotY: 0.8, group: g,
       bodyShape: 'cyl', bodyR: [r, r * 0.78], bodyH: [0, h / 2, 0], bodyY: h / 2, pieces,
@@ -1701,7 +1708,7 @@ function buildDestructibles() {
     const W = 0.8 * S, D = 0.35 * S, baseH = 0.08 * S, glassH = 0.183 * S;
     const g = new THREE.Group();
     g.add(_mesh(new THREE.BoxGeometry(W, baseH, D), PROP_MATS.darkWood, 0, baseH / 2, 0));
-    g.add(_mesh(new THREE.BoxGeometry(W, glassH, 0.03), PROP_MATS.glass, 0, baseH + glassH / 2, D / 2 - 0.015));
+    g.add(_mesh(new THREE.BoxGeometry(W, glassH, 0.03), PROP_MATS.trophyCaseArena, 0, baseH + glassH / 2, D / 2 - 0.015));
     g.add(_mesh(new THREE.BoxGeometry(W, glassH, 0.03), PROP_MATS.glass, 0, baseH + glassH / 2, -(D / 2 - 0.015)));
     g.add(_mesh(new THREE.BoxGeometry(0.03, glassH, D), PROP_MATS.glass, W / 2 - 0.015, baseH + glassH / 2, 0));
     g.add(_mesh(new THREE.BoxGeometry(0.03, glassH, D), PROP_MATS.glass, -(W / 2 - 0.015), baseH + glassH / 2, 0));
@@ -1711,7 +1718,7 @@ function buildDestructibles() {
     g.add(_mesh(new THREE.CylinderGeometry(0.16, 0.08, 0.25, 12), PROP_MATS.gold, 0, baseH + 0.38, 0));
     const topY = baseH + glassH + 0.06;
     const pieces = [
-      _boxPiece(W, glassH, 0.03, PROP_MATS.glass, [0, baseH + glassH / 2, D / 2 - 0.015], 0.2),
+      _boxPiece(W, glassH, 0.03, PROP_MATS.trophyCaseArena, [0, baseH + glassH / 2, D / 2 - 0.015], 0.2),
       _boxPiece(W, glassH, 0.03, PROP_MATS.glass, [0, baseH + glassH / 2, -(D / 2 - 0.015)], 0.2),
       _boxPiece(0.03, glassH, D, PROP_MATS.glass, [W / 2 - 0.015, baseH + glassH / 2, 0], 0.2),
       _boxPiece(0.03, glassH, D, PROP_MATS.glass, [-(W / 2 - 0.015), baseH + glassH / 2, 0], 0.2),
@@ -1729,14 +1736,14 @@ function buildDestructibles() {
   {
     const w = 0.28 * S, seatY = 0.16 * S;
     const g = new THREE.Group();
-    g.add(_mesh(new THREE.BoxGeometry(w, 0.05, w), PROP_MATS.chairBlue, 0, seatY, 0));
-    const back = _mesh(new THREE.BoxGeometry(w, 0.3 * S, 0.05), PROP_MATS.chairBlue, 0, seatY + 0.48, -w / 2 + 0.02);
+    g.add(_mesh(new THREE.BoxGeometry(w, 0.05, w), PROP_MATS.chairMetal, 0, seatY, 0));
+    const back = _mesh(new THREE.BoxGeometry(w, 0.3 * S, 0.05), PROP_MATS.chairMetal, 0, seatY + 0.48, -w / 2 + 0.02);
     back.rotation.x = -0.12; g.add(back);
     g.add(_mesh(new THREE.BoxGeometry(w * 0.95, seatY, 0.06), PROP_MATS.steel, 0, seatY / 2, w / 2 - 0.03));
     g.add(_mesh(new THREE.BoxGeometry(w * 0.95, seatY, 0.06), PROP_MATS.steel, 0, seatY / 2, -(w / 2 - 0.03)));
     const pieces = [
-      _boxPiece(w, 0.05, w, PROP_MATS.chairBlue, [0, seatY, 0], 0.5),
-      _boxPiece(w, 0.3 * S, 0.05, PROP_MATS.chairBlue, [0, seatY + 0.48, -w / 2 + 0.02], 0.5),
+      _boxPiece(w, 0.05, w, PROP_MATS.chairMetal, [0, seatY, 0], 0.5),
+      _boxPiece(w, 0.3 * S, 0.05, PROP_MATS.chairMetal, [0, seatY + 0.48, -w / 2 + 0.02], 0.5),
       _boxPiece(w * 0.95, seatY, 0.06, PROP_MATS.steel, [0, seatY / 2, w / 2 - 0.03], 0.5),
       _boxPiece(w * 0.95, seatY, 0.06, PROP_MATS.steel, [0, seatY / 2, -(w / 2 - 0.03)], 0.5),
     ];
@@ -5112,6 +5119,37 @@ upgradeTexture('assets/textures/props/plastic.png', (tex) => {
   }
   PROP_TEX_LOADED.plastic = true;
 });
+// Generated destructible textures (Kyle, Dec 13): broadcast table, trophy
+// case, folding chair, plant foliage. Missing files keep colour fallbacks.
+upgradeTexture('assets/textures/props/table.webp', (tex) => {
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  PROP_MATS.table.map = tex; PROP_MATS.table.color.set(0xffffff); PROP_MATS.table.needsUpdate = true;
+  PROP_TEX_LOADED.table = true;
+});
+upgradeTexture('assets/textures/props/trophycase.webp', (tex) => {
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  PROP_MATS.trophyCase.map = tex; PROP_MATS.trophyCase.color.set(0xffffff); PROP_MATS.trophyCase.needsUpdate = true;
+  PROP_TEX_LOADED.trophycase = true;
+});
+upgradeTexture('assets/textures/props/trophycase.webp', (tex) => {
+  // Arena case is wide + short: crop a centre band of the portrait image
+  // instead of squashing the whole trophy cabinet.
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 0.42); tex.offset.set(0, 0.29);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  PROP_MATS.trophyCaseArena.map = tex; PROP_MATS.trophyCaseArena.color.set(0xffffff); PROP_MATS.trophyCaseArena.needsUpdate = true;
+});
+upgradeTexture('assets/textures/props/chair.webp', (tex) => {
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  PROP_MATS.chairMetal.map = tex; PROP_MATS.chairMetal.color.set(0xffffff); PROP_MATS.chairMetal.needsUpdate = true;
+  PROP_TEX_LOADED.chair = true;
+});
+upgradeTexture('assets/textures/props/plant.webp', (tex) => {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 1);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  PROP_MATS.foliage.map = tex; PROP_MATS.foliage.color.set(0xffffff); PROP_MATS.foliage.needsUpdate = true;
+  PROP_TEX_LOADED.plant = true;
+});
 
 // Generated arena textures (Kyle, Dec 13): ring-mat canvas + apron banner.
 // Missing files keep the procedural canvas versions.
@@ -5174,13 +5212,16 @@ upgradeTexture('assets/textures/stage-screen.webp', (tex) => {
   titantronTexture.offset.set(0, 0);
   stageScreenUpgraded = true;
 });
+let apronUpgraded = false;
 upgradeTexture('assets/textures/apron.webp', (tex) => {
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 1);
+  // Kyle, Dec 13: "ring apron repeats ugly" — the generated banner is a
+  // framed panel, so tiling it (repeat 2 + scroll) showed the gold frame
+  // mid-side. One banner stretched per side, no repeat, no scroll.
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.repeat.set(1, 1);
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   M.apron.map = tex; M.apron.emissiveMap = tex; M.apron.emissiveIntensity = 0.32;
   M.apron.needsUpdate = true;
-  apronTexture.image = tex.image; // keep the scroll-offset handle in sync
-  Object.assign(apronTexture, { offset: tex.offset });
+  apronUpgraded = true;
 });
 
 function aimCone(cone, origin, target) {
@@ -7341,7 +7382,9 @@ function _beltMat(path, color, opts = {}) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.35, ...opts });
   _beltTexLoader.load(path, (tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
-    m.map = tex; m.color.set(0xffffff); m.needsUpdate = true;
+    m.map = tex; m.color.set(0xffffff);
+    if (opts.glow) { m.emissiveMap = tex; m.emissive.set(0xffffff); m.emissiveIntensity = 0.45; }
+    m.needsUpdate = true;
   }, undefined, () => {});
   return m;
 }
@@ -7351,28 +7394,34 @@ function buildWornBelt(cat) {
   g.name = 'wornBelt';
   const leather = _beltMat('assets/textures/belt/leather.webp', 0x3a2415, { roughness: 0.8, metalness: 0.05 });
   const gold = _beltMat('assets/textures/belt/goldplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85 });
-  const plate = _beltMat('assets/textures/belt/centerplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85 });
+  const plate = _beltMat('assets/textures/belt/centerplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85, glow: true });
   const gems = _beltMat('assets/textures/belt/gems.webp', 0xe11d2e, { roughness: 0.2, metalness: 0.4 });
-  // Strap: flattened elliptical torus around the waist.
-  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.11, 10, 28), leather);
+  // Strap: flattened elliptical torus around the waist. Sized up
+  // (Kyle, Dec 13: "the belt is too small") so the strap wraps visibly
+  // and the centre plate reads at broadcast distance.
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.135, 12, 32), leather);
   strap.rotation.x = Math.PI / 2;
-  strap.scale.set(1.0, 1.0, 0.62);
+  strap.scale.set(1.0, 1.0, 0.70);
   g.add(strap);
-  // Centre plate at the front (+Z), side plates, gem studs.
-  const centre = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.06, 20), plate);
-  centre.rotation.x = Math.PI / 2;
-  centre.position.set(0, 0.02, 0.54);
+  // Centre plate at the front (+Z): gold backing + textured face plane
+  // (the old cylinder cap smeared the plate art into a dark disc).
+  const centreBack = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.07), gold);
+  centreBack.position.set(0, 0.02, 0.60);
+  g.add(centreBack);
+  const centre = new THREE.Mesh(new THREE.PlaneGeometry(0.51, 0.41), plate);
+  centre.position.set(0, 0.02, 0.645);
   g.add(centre);
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.15, 0.04), gold);
-    side.position.set(sx * 0.40, 0, 0.30);
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.05), gold);
+    side.position.set(sx * 0.48, 0, 0.34);
     side.rotation.y = sx * 0.75;
     g.add(side);
-    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), gems);
-    gem.position.set(sx * 0.24, 0.04, 0.50);
+    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), gems);
+    gem.position.set(sx * 0.34, 0.05, 0.56);
     g.add(gem);
   }
-  g.position.set(0, -0.04, 0.08);
+  g.scale.setScalar(1.08);
+  g.position.set(0, -0.02, 0.10);
   g.rotation.x = 0.32; // sit on the belly, clear of the chest in stand pose
   g.visible = false;
   cat.visual.add(g);
@@ -8301,7 +8350,7 @@ function _setCrate(c) {
 }
 function _setChair() {
   const w = 0.95, seatY = 0.95, g = new THREE.Group();
-  const steel = segMat(0x9aa0a8, { metalness: 0.6, roughness: 0.35 });
+  const steel = PROP_MATS.chairMetal; // generated chair texture (Kyle, Dec 13)
   g.add(_mesh(new THREE.BoxGeometry(w, 0.1, w), steel, 0, seatY, 0));
   const back = _mesh(new THREE.BoxGeometry(w, 1.0, 0.1), steel, 0, seatY + 0.8, -w / 2 + 0.05);
   back.rotation.x = -0.12; g.add(back);
@@ -8321,7 +8370,7 @@ function _setPlant() {
   g.add(_mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.06, 12), PROP_MATS.soil, 0, h - 0.03, 0));
   for (let i = 0; i < 3; i++) {
     const a = i * 2.1;
-    const leaf = _mesh(new THREE.ConeGeometry(0.42, 1.3, 6), PROP_MATS.leaf, Math.cos(a) * 0.4, h + 0.75, Math.sin(a) * 0.4);
+    const leaf = _mesh(new THREE.ConeGeometry(0.42, 1.3, 6), PROP_MATS.foliage, Math.cos(a) * 0.4, h + 0.75, Math.sin(a) * 0.4);
     leaf.rotation.z = Math.cos(a) * 0.45; leaf.rotation.x = -Math.sin(a) * 0.45; g.add(leaf);
   }
   const pieces = [];
@@ -8329,13 +8378,13 @@ function _setPlant() {
     const a = (i / 5) * Math.PI * 2;
     pieces.push(_boxPiece(0.45, 0.55, 0.08, PROP_MATS.terra, [Math.cos(a) * 0.42, h / 2, Math.sin(a) * 0.42], 0.3));
   }
-  for (let i = 0; i < 3; i++) pieces.push(_boxPiece(0.8, 0.03, 0.4, PROP_MATS.leaf, [0, h + 0.6 + i * 0.25, 0], 0.05, 0.6, 0.9));
+  for (let i = 0; i < 3; i++) pieces.push(_boxPiece(0.8, 0.03, 0.4, PROP_MATS.foliage, [0, h + 0.6 + i * 0.25, 0], 0.05, 0.6, 0.9));
   return { g, pieces, bodyH: [r, h / 2, r], bodyY: h / 2 };
 }
 function _setTrophy() {
   const W = 2.2, D = 1.0, baseH = 0.22, glassH = 1.15, g = new THREE.Group();
   g.add(_mesh(new THREE.BoxGeometry(W, baseH, D), PROP_MATS.darkWood, 0, baseH / 2, 0));
-  g.add(_mesh(new THREE.BoxGeometry(W, glassH, 0.04), PROP_MATS.glass, 0, baseH + glassH / 2, D / 2 - 0.02));
+  g.add(_mesh(new THREE.BoxGeometry(W, glassH, 0.04), PROP_MATS.trophyCase, 0, baseH + glassH / 2, D / 2 - 0.02));
   g.add(_mesh(new THREE.BoxGeometry(W, glassH, 0.04), PROP_MATS.glass, 0, baseH + glassH / 2, -(D / 2 - 0.02)));
   g.add(_mesh(new THREE.BoxGeometry(0.04, glassH, D), PROP_MATS.glass, W / 2 - 0.02, baseH + glassH / 2, 0));
   g.add(_mesh(new THREE.BoxGeometry(0.04, glassH, D), PROP_MATS.glass, -(W / 2 - 0.02), baseH + glassH / 2, 0));
@@ -8344,7 +8393,7 @@ function _setTrophy() {
   g.add(_mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.35, 8), PROP_MATS.gold, 0, baseH + 0.18, 0));
   const topY = baseH + glassH + 0.1;
   const pieces = [
-    _boxPiece(W, glassH, 0.04, PROP_MATS.glass, [0, baseH + glassH / 2, D / 2 - 0.02], 0.2),
+    _boxPiece(W, glassH, 0.04, PROP_MATS.trophyCase, [0, baseH + glassH / 2, D / 2 - 0.02], 0.2),
     _boxPiece(W, glassH, 0.04, PROP_MATS.glass, [0, baseH + glassH / 2, -(D / 2 - 0.02)], 0.2),
     _boxPiece(0.04, glassH, D, PROP_MATS.glass, [W / 2 - 0.02, baseH + glassH / 2, 0], 0.2),
     _boxPiece(W, 0.1, D, PROP_MATS.darkWood, [0, topY - 0.05, 0], 0.5),
@@ -8481,7 +8530,7 @@ upgradeTexture('assets/textures/ringmat.webp', (tex) => {
   }
 });
 _setTexUpgrade('assets/textures/apron.webp', [
-  SEGMENT_SETS.interview.group.userData.platformMat], 2, 1);
+  SEGMENT_SETS.interview.group.userData.platformMat], 1, 1);
 _setTexUpgrade('assets/textures/props/cratewood.webp', [
   SEGMENT_SETS.corridor.group.userData.doorMat,
   SEGMENT_SETS.locker.group.userData.benchMat,
@@ -9039,8 +9088,9 @@ function animate() {
   updateCrowdWave();
   updateSelectPreviews(dt); // character select live previews (setup only)
 
-  // Scrolling apron text.
-  apronTexture.offset.x -= dt * 0.06;
+  // Scrolling apron text (procedural fallback only; the generated banner
+  // stays put — scrolling it reintroduced the ugly repeat, Kyle Dec 13).
+  if (typeof apronUpgraded === 'undefined' || !apronUpgraded) apronTexture.offset.x -= dt * 0.06;
   // Titantron: slow FWF scroll across the procedural screen + shimmer.
   // The generated stage-screen texture stays put (no scroll).
   if (typeof stageScreenUpgraded === 'undefined' || !stageScreenUpgraded) {
