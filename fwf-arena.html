@@ -1122,10 +1122,32 @@ for (let i = 0; i < 14; i++) {
 const CROWD_PHOTO_CUTOUTS = [
   // 'assets/textures/crowd/kyle.png',   // <- add photo cutouts here
 ];
-const CROWD_SIGN_PHRASES = [
-  'MOXIE RULES', 'MABEL IS MY CHAMPION', 'MARGO 4 LIFE', 'CAT FIGHT!',
-  'KOKOMO LOVES CATS', 'PIN HER!', 'THIS IS AWESOME',
-]; // placeholder phrases — Kyle replaces with his own words
+// Handwritten crowd signs (Kyle, Dec 13, 2026): marker-on-board images in
+// assets/textures/signs/. The first three (the cats' own signs) are always
+// in the crowd; the rest rotate — each load shuffles them across the
+// remaining sign holders. The phrase doubles as the canvas fallback drawn
+// until (or unless) the image loads, so a missing file never breaks a sign.
+// To add a sign: drop the image in assets/textures/signs/ and add one line.
+const CROWD_SIGNS = [
+  { phrase: 'MOXIE RULES', src: 'assets/textures/signs/sign-moxie-rules.jpg' },
+  { phrase: 'MABEL IS MY CHAMPION', src: 'assets/textures/signs/sign-mabel-is-my-champion.jpg' },
+  { phrase: 'MARGO 4 LIFE', src: 'assets/textures/signs/sign-margo-4-life.jpg' },
+  { phrase: 'CAT FIGHT!', src: 'assets/textures/signs/sign-cat-fight.jpg' },
+  { phrase: 'PIN HER!', src: 'assets/textures/signs/sign-pin-her.jpg' },
+  { phrase: 'THIS IS AWESOME', src: 'assets/textures/signs/sign-this-is-awesome.jpg' },
+  { phrase: 'NINE LIVES, ONE BELT', src: 'assets/textures/signs/sign-nine-lives-one-belt.jpg' },
+  { phrase: 'CLAWS OUT!', src: 'assets/textures/signs/sign-claws-out.jpg' },
+  { phrase: 'MEOW IS WAR', src: 'assets/textures/signs/sign-meow-is-war.jpg' },
+  { phrase: 'NO DOGS ALLOWED', src: 'assets/textures/signs/sign-no-dogs-allowed.jpg' },
+  { phrase: 'SHE BITES!', src: 'assets/textures/signs/sign-she-bites.jpg' },
+  { phrase: 'WHISKERS OF DOOM', src: 'assets/textures/signs/sign-whiskers-of-doom.jpg' },
+  { phrase: 'LITTER BOX LEGEND', src: 'assets/textures/signs/sign-litter-box-legend.jpg' },
+  { phrase: 'PURR-FECT CHAMPION', src: 'assets/textures/signs/sign-purr-fect-champion.jpg' },
+  { phrase: 'HAIRBALL OF FAME', src: 'assets/textures/signs/sign-hairball-of-fame.jpg' },
+  { phrase: 'QUEEN OF THE LITTER BOX', src: 'assets/textures/signs/sign-queen-of-the-litter-box.jpg' },
+  { phrase: 'SCRATCH THAT!', src: 'assets/textures/signs/sign-scratch-that.jpg' },
+  { phrase: 'TUNA FOR THE WINNER', src: 'assets/textures/signs/sign-tuna-for-the-winner.jpg' },
+];
 const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: null };
 {
   // Seeded RNG so the crowd layout is stable between loads.
@@ -1236,14 +1258,16 @@ const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: n
   atlasTex.colorSpace = THREE.SRGBColorSpace;
   atlasTex.anisotropy = 4;
 
-  // --- Sign atlas: one cell per phrase. ---
-  const SIGN_W = 512, SIGN_H = 256, SIGN_COLS = 2;
-  const signRows = Math.ceil(CROWD_SIGN_PHRASES.length / SIGN_COLS);
+  // --- Sign atlas: one cell per sign (3:2, matching the sign images). ---
+  // Cells start as canvas-drawn boards with the phrase (the fallback), then
+  // each handwritten image paints over its cell when it loads.
+  const SIGN_W = 512, SIGN_H = 341, SIGN_COLS = 3;
+  const signRows = Math.ceil(CROWD_SIGNS.length / SIGN_COLS);
   const signAtlas = document.createElement('canvas');
   signAtlas.width = SIGN_COLS * SIGN_W; signAtlas.height = signRows * SIGN_H;
   const sctx = signAtlas.getContext('2d');
   const MARKER = ['#1a1a1a', '#c0392b', '#1f4e9c'];
-  CROWD_SIGN_PHRASES.forEach((phrase, i) => {
+  CROWD_SIGNS.forEach(({ phrase }, i) => {
     const ox = (i % SIGN_COLS) * SIGN_W, oy = Math.floor(i / SIGN_COLS) * SIGN_H;
     sctx.save(); sctx.translate(ox, oy);
     sctx.fillStyle = i % 2 ? '#d9b380' : '#f7f3e8'; // cardboard / white board
@@ -1265,6 +1289,17 @@ const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: n
   const signTex = new THREE.CanvasTexture(signAtlas);
   signTex.colorSpace = THREE.SRGBColorSpace;
   signTex.anisotropy = 4;
+  // Paint each handwritten sign image over its fallback cell as it loads.
+  cutoutCrowd.signsLoaded = 0;
+  CROWD_SIGNS.forEach(({ src }, i) => {
+    const img = new Image();
+    img.onload = () => {
+      sctx.drawImage(img, (i % SIGN_COLS) * SIGN_W, Math.floor(i / SIGN_COLS) * SIGN_H, SIGN_W, SIGN_H);
+      signTex.needsUpdate = true;
+      cutoutCrowd.signsLoaded++;
+    };
+    img.src = src; // on error the canvas fallback simply stays
+  });
 
   // Material with per-instance atlas-cell UV offset (shared by both meshes).
   function atlasMaterial(tex, cols, rows) {
@@ -1297,10 +1332,22 @@ const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: n
     }
   });
   // Signs: front two rows, spaced out, holders switch to the sign pose.
+  // The three cat signs (CROWD_SIGNS[0..2]) are always up, spread around
+  // the bowl; the rest shuffle per load across the remaining holders.
   const signHolders = people.filter((p) => p.row < 2 && rnd() < 0.14);
+  const restSigns = CROWD_SIGNS.map((_, i) => i).slice(3);
+  for (let i = restSigns.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [restSigns[i], restSigns[j]] = [restSigns[j], restSigns[i]];
+  }
+  const catSignSlots = new Set([0, Math.floor(signHolders.length / 3), Math.floor(2 * signHolders.length / 3)]);
+  let catSignAt = 0, restAt = 0;
   signHolders.forEach((p, i) => {
     p.variant = 3 + Math.floor(rnd() * 3) * 4; // variants 3/7/11 are sign pose
-    cutoutCrowd.signs.push({ person: p, phrase: i % CROWD_SIGN_PHRASES.length, phase: rnd() * Math.PI * 2 });
+    const sign = catSignSlots.has(i) && catSignAt < 3
+      ? catSignAt++
+      : restSigns[restAt++ % restSigns.length];
+    cutoutCrowd.signs.push({ person: p, sign, phase: rnd() * Math.PI * 2 });
   });
   cutoutCrowd.people = people;
 
@@ -1318,9 +1365,9 @@ const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: n
   cutoutCrowd.mesh = mesh;
   cutoutCrowd._uvOff = uvOff; cutoutCrowd._cols = COLS; cutoutCrowd._rows = ROWS;
 
-  const signGeo = new THREE.PlaneGeometry(2.3, 1.15);
+  const signGeo = new THREE.PlaneGeometry(2.3, 2.3 * 341 / 512); // 3:2, like the sign boards
   const sUvOff = new Float32Array(cutoutCrowd.signs.length * 2);
-  cutoutCrowd.signs.forEach((s, i) => { const [u, v] = cellOffset(s.phrase, SIGN_COLS, signRows); sUvOff[i * 2] = u; sUvOff[i * 2 + 1] = v; });
+  cutoutCrowd.signs.forEach((s, i) => { const [u, v] = cellOffset(s.sign, SIGN_COLS, signRows); sUvOff[i * 2] = u; sUvOff[i * 2 + 1] = v; });
   signGeo.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(sUvOff, 2));
   const signMesh = new THREE.InstancedMesh(signGeo, atlasMaterial(signTex, SIGN_COLS, signRows), Math.max(cutoutCrowd.signs.length, 1));
   signMesh.name = 'crowdSigns';
@@ -1380,7 +1427,7 @@ function updateCutoutCrowd(now, cheering) {
   mesh.instanceMatrix.needsUpdate = true;
   signs.forEach((s, i) => {
     const p = s.person;
-    _cutoutDummy.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p) + 2.95 * p.scale, Math.sin(p.a) * p.r);
+    _cutoutDummy.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p) + 3.12 * p.scale, Math.sin(p.a) * p.r);
     _cutoutDummy.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * 3 + s.phase) * 0.16);
     _cutoutDummy.scale.set(1, 1, 1);
     _cutoutDummy.updateMatrix();
@@ -6715,7 +6762,9 @@ window.__fwfArena = {
   physicsReady: true,
   scene, camera, renderer, controls,
   groups: { ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, crowdGroup, beltStandGroup },
-  crowd: { cutouts: cutoutCrowd.people.length, signs: cutoutCrowd.signs.length, photos: cutoutCrowd.photos },
+  crowd: { cutouts: cutoutCrowd.people.length, signs: cutoutCrowd.signs.length, photos: cutoutCrowd.photos,
+    get signsLoaded() { return cutoutCrowd.signsLoaded || 0; },
+    signIndices: cutoutCrowd.signs.map((s) => s.sign) },
   scale: { RING_MAT_M, CAT_RING_SCALE, RING, MAT_TOP, ROPE_Y, POST_TOP, BARRICADE_DIST, CAM_HOME: CAM_HOME.toArray(), MOVE_SPEED },
   physics: { world, cats, Match, CAT_H, RAG },
   counts: {

@@ -198,8 +198,16 @@ knows, as easter eggs — swap in from photos:
    `'assets/textures/crowd/kyle.png',` — that one line is the only code
    touch. Each listed photo takes a reserved front-row slot (the generic
    cutout there steps aside) and bobs/tilts with the crowd.
-3. Sign phrases are the `CROWD_SIGN_PHRASES` list in `fwf-arena.html` —
-   edit the words there; boards redraw themselves.
+3. **Crowd signs — `assets/textures/signs/`** (handwritten set, Dec 13,
+   2026): 18 marker-on-board sign images (`sign-moxie-rules.jpg`,
+   `sign-cat-fight.jpg`, …), 512×341 JPEGs. The three cat signs
+   (MOXIE RULES / MABEL IS MY CHAMPION / MARGO 4 LIFE) are always up; the
+   other 15 shuffle across the remaining sign holders each load. To
+   replace a sign, drop a new image at the same path/name — no code
+   change. To add one, drop the image in this folder and add one line to
+   `CROWD_SIGNS` in `fwf-arena.html` (phrase + path; the phrase is also
+   the canvas fallback if the image is missing, so a missing file just
+   shows the typed board — the game never breaks).
 
 Heads-up: the live site is public, so photo faces are visible to anyone
 with the link. If a listed file is missing, that slot just keeps its
