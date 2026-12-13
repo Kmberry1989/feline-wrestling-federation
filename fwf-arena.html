@@ -2925,9 +2925,10 @@ function updateAI(cat, dt) {
   const dx = tp.x - p.x, dz = tp.z - p.z;
   const d = Math.hypot(dx, dz);
   const r = Math.hypot(p.x, p.z);
+  const edgeDistance = Math.max(Math.abs(p.x), Math.abs(p.z));
   const roll = Math.random();
   if (cat.grabbing) {
-    if (r > RING_HALF - 0.3 || roll < 0.5) { doThrow(cat); return; }
+    if (edgeDistance > RING_HALF - 0.3 || roll < 0.5) { doThrow(cat); return; }
     const ex = p.x / (r || 1), ez = p.z / (r || 1);
     cat.ai.moveDir.set(ex, 0, ez); cat.ai.moveUntil = now + 0.3; cat.ai.speedMul = 0.55;
     return;
@@ -2943,14 +2944,14 @@ function updateAI(cat, dt) {
   // Outside the ring: brawl if the target is out here too, otherwise head
   // back in (steer to the edge, then pounce at an in-ring opponent to arc
   // back over the apron).
-  const outside = r > RING_HALF + 0.2;
+  const outside = edgeDistance > RING_HALF + 0.2;
   if (outside) {
-    const targetOut = Math.hypot(tp.x, tp.z) > RING_HALF + 0.2;
+    const targetOut = Math.max(Math.abs(tp.x), Math.abs(tp.z)) > RING_HALF + 0.2;
     // Been out too long: break off and head back to the ring, even mid-brawl,
     // so an outside fight naturally migrates back inside.
     if (cat.outTimer > 6) {
       cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); cat.ai.moveUntil = now + 0.3;
-      if (r < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
+      if (edgeDistance < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
       return;
     }
     if (targetOut && d < 2.5 * S) {
@@ -2960,13 +2961,13 @@ function updateAI(cat, dt) {
       return;
     }
     cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); cat.ai.moveUntil = now + 0.3;
-    if (r < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
+    if (edgeDistance < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
     return;
   }
   // Approach — chase an outside target out of the ring, otherwise steer
   // back to the centre near the ropes.
-  if (r > RING_HALF - 0.25) {
-    const targetOut = Math.hypot(tp.x, tp.z) > RING_HALF;
+  if (edgeDistance > RING_HALF - 0.25) {
+    const targetOut = Math.max(Math.abs(tp.x), Math.abs(tp.z)) > RING_HALF;
     if (targetOut && d < 1.5 * S) { cat.ai.moveDir.set(dx / d, 0, dz / d); }
     else { cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); }
   }
@@ -4443,7 +4444,7 @@ function checkWin() {
 // Pins only count inside the ring.
 function inRing(cat) {
   const p = cat.bodies.torso.position;
-  return Math.hypot(p.x, p.z) < RING_HALF;
+  return Math.max(Math.abs(p.x), Math.abs(p.z)) < RING_HALF;
 }
 function updatePin(dt) {
   let target = null, by = null;
@@ -4489,7 +4490,7 @@ function updatePin(dt) {
 // Outside the ring, for out-of-ring tracking: past the ropes and low, or well clear.
 function isOutsideRing(cat) {
   const p = cat.bodies.torso.position;
-  const r = Math.hypot(p.x, p.z);
+  const r = Math.max(Math.abs(p.x), Math.abs(p.z));
   return (r > RING_HALF + 0.35 && p.y < MAT_TOP + 0.15) || r > RING_HALF + 0.6;
 }
 
@@ -4541,7 +4542,9 @@ function updateReentry(cat) {
   if (torsoUp(cat).y < 0.3) return; // must not be flat on its back to hop the apron
   const p = cat.bodies.torso.position;
   const r = Math.hypot(p.x, p.z);
-  if (r <= RING_HALF || r > RING_HALF + 1.2) return;
+  // The mat is square; radius is used only to normalize the inward heading.
+  const edgeDistance = Math.max(Math.abs(p.x), Math.abs(p.z));
+  if (edgeDistance <= RING_HALF || edgeDistance > RING_HALF + 1.2) return;
   const intentFresh = (now - (cat.lastMoveAt || 0)) < 0.75;
   if (!intentFresh) return;
   const intentInward = -(p.x * cat.lastMoveX + p.z * cat.lastMoveZ) / (r || 1);
