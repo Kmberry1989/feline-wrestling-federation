@@ -1277,6 +1277,112 @@
      "sign_rect": null
     }
    ]
+  },
+  {
+   "slug": "elaine",
+   "name": "Elaine",
+   "atlas": "elaine-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      146,
+      150,
+      237,
+      223
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      124,
+      31,
+      255,
+      124
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
   }
  ]
 }

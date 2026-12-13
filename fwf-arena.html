@@ -84,8 +84,7 @@
     overflow-y: auto; border: none; border-radius: 0; box-sizing: border-box;
     padding: 10px 16px 16px;
     background:
-      linear-gradient(rgba(5,5,16,0.86), rgba(5,5,16,0.93)),
-      url('assets/textures/fwf-poster.png') center/cover no-repeat;
+      linear-gradient(rgba(5,5,16,0.52), rgba(5,5,16,0.82) 70%, rgba(5,5,16,0.92));
   }
   .select-head { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
   .select-logo { height: 46px; width: 46px; object-fit: cover; border-radius: 10px; flex: none; }
@@ -187,6 +186,66 @@
   .wiz-opt-row { display:flex; gap:8px; margin:0 0 12px; }
   .wiz-opt-row .type-btn { padding:12px 4px; font-size:14px; }
   #wizOptions .note { margin-bottom:8px; }
+
+  /* Main menu redesign (Kyle, Dec 13): hero title, mode cards, arena behind. */
+  #setupPanel { display:flex; flex-direction:column; }
+  #setupPanel[hidden] { display:none !important; }
+  #setupPanel .select-head { position:relative; z-index:2; }
+  #setupPanel[data-step="1"] .select-head h2, #setupPanel[data-step="1"] .sub,
+  #setupPanel[data-step="1"] .select-logo { display:none; }
+  #setupPanel .select-head { justify-content:flex-end; min-height:42px; }
+  #setupPanel:not([data-step="1"]) .select-head { justify-content:flex-start; }
+  #setupPanel:not([data-step="1"]) .select-head h2 { margin-right:auto; }
+  .menu-hero { text-align:center; margin:1vh 0 2vh; pointer-events:none; }
+  .menu-hero .hero-kicker { color:#f5b301; font:800 12px/1.3 -apple-system,"Segoe UI",Roboto,sans-serif; letter-spacing:.42em; text-transform:uppercase; text-shadow:0 2px 8px #000; }
+  .menu-hero h1 { margin:4px 0 2px; font-family:Rockwell,Georgia,"Times New Roman",serif; font-weight:900;
+    font-size:clamp(36px,7.5vw,72px); line-height:.98; letter-spacing:.01em; text-transform:uppercase; color:#fff;
+    text-shadow:0 3px 0 #7a0d16,0 6px 0 rgba(0,0,0,.55),0 10px 28px rgba(0,0,0,.85); }
+  .menu-hero h1 .hero-red { color:#e11d2e; text-shadow:0 3px 0 #4d060d,0 6px 0 rgba(0,0,0,.55),0 10px 28px rgba(0,0,0,.85); }
+  .menu-hero .hero-tag { font-family:Rockwell,Georgia,serif; font-weight:900; text-transform:uppercase;
+    font-size:clamp(20px,4.2vw,40px); letter-spacing:.14em; color:#e11d2e;
+    text-shadow:0 2px 0 rgba(0,0,0,.7),0 6px 20px rgba(0,0,0,.9); }
+  .menu-hero .hero-tag .tag-white { color:#fff; }
+  #wizStep1 { width:min(920px,100%); margin:0 auto; }
+  #matchTypeRow { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  #matchTypeRow .type-btn { flex-direction:column; align-items:flex-start; justify-content:flex-end;
+    text-align:left; border-radius:16px; border:2px solid rgba(255,255,255,.22);
+    background:linear-gradient(160deg,rgba(28,28,40,.92),rgba(10,10,18,.94));
+    box-shadow:0 14px 34px rgba(0,0,0,.55); transition:transform .12s ease,border-color .12s ease; }
+  #matchTypeRow .type-btn:hover,#matchTypeRow .type-btn:active { border-color:#e11d2e; transform:translateY(-2px); }
+  #matchTypeRow .type-btn[data-type="story"] { order:1; }
+  #matchTypeRow .type-btn[data-type="multiplayer"] { order:2; }
+  #matchTypeRow .type-btn[data-type="hub"] { order:3; }
+  #matchTypeRow .type-btn[data-type="belt"] { order:4; }
+  #matchTypeRow .type-btn[data-type="story"],#matchTypeRow .type-btn[data-type="multiplayer"] {
+    min-height:clamp(140px,22vh,200px); padding:20px; }
+  #matchTypeRow .type-btn[data-type="story"]::before,#matchTypeRow .type-btn[data-type="multiplayer"]::before {
+    width:clamp(64px,10vh,92px); height:clamp(64px,10vh,92px); border-radius:14px; margin-bottom:auto; }
+  #matchTypeRow .type-btn[data-type="hub"],#matchTypeRow .type-btn[data-type="belt"] {
+    min-height:92px; padding:14px 16px; flex-direction:row; align-items:center; gap:12px; }
+  #matchTypeRow .type-btn .tb-label { font:900 clamp(20px,3.4vw,30px)/1.1 Rockwell,Georgia,serif;
+    text-transform:uppercase; letter-spacing:.03em; margin:0; }
+  #matchTypeRow .type-btn[data-type="hub"] .tb-label,#matchTypeRow .type-btn[data-type="belt"] .tb-label { font-size:clamp(16px,2.4vw,21px); }
+  #matchTypeRow .type-btn .tb-sub { text-align:left; margin:6px 0 0; font-size:13px; }
+  #matchTypeRow .type-btn[data-type="hub"] .tb-sub,#matchTypeRow .type-btn[data-type="belt"] .tb-sub { margin-top:3px; }
+  #matchTypeRow .type-btn .tb-text { display:flex; flex-direction:column; }
+  #wizStep1 .wiz-step-label { text-align:center; }
+  #matchTypeDesc { text-align:center; margin-top:14px; color:rgba(255,255,255,.8); text-shadow:0 1px 6px #000; }
+  #wizStep2,#wizStep3 { width:min(920px,100%); margin:0 auto; }
+  .wiz-opt-row .type-btn { min-height:64px; border-radius:14px; font-size:16px; font-weight:800;
+    background:linear-gradient(160deg,rgba(28,28,40,.92),rgba(10,10,18,.94)); }
+  @media (orientation:portrait) {
+    #matchTypeRow { grid-template-columns:1fr 1fr; }
+    #matchTypeRow .type-btn[data-type="story"],#matchTypeRow .type-btn[data-type="multiplayer"] { grid-column:1/-1; min-height:132px; }
+    .menu-hero { margin:1vh 0 2vh; }
+  }
+  @media (max-height:520px) {
+    .menu-hero h1 { font-size:clamp(30px,7vh,52px); }
+    .menu-hero .hero-tag { font-size:clamp(16px,4vh,28px); }
+    .menu-hero { margin:0 0 1.5vh; }
+    #matchTypeRow .type-btn[data-type="story"],#matchTypeRow .type-btn[data-type="multiplayer"] { min-height:118px; padding:14px; }
+    #matchTypeRow .type-btn[data-type="hub"],#matchTypeRow .type-btn[data-type="belt"] { min-height:64px; }
+  }
   /* Backstage segment overlay: caption bar + skip + security-cam stamp. */
   #segmentUi { position:absolute; inset:0; z-index:18; pointer-events:none; display:none; }
   #segmentUi.on { display:block; }
@@ -403,16 +462,21 @@
   </div>
   <p class="sub">Physics Ragdoll Rumble</p>
   <div id="wizStep1">
+    <div class="menu-hero">
+      <div class="hero-kicker">Physics Ragdoll Rumble</div>
+      <h1>Feline <span class="hero-red">Wrestling</span> Federation</h1>
+      <div class="hero-tag">Meow <span class="tag-white">Is</span> War</div>
+    </div>
     <div class="wiz-step-label">Step 1 of 3 — Match type</div>
     <div class="type-row" id="matchTypeRow">
-      <button class="type-btn selected" data-type="story"><span class="tb-label">Story Mode</span><span class="tb-sub">Three chapters. One belt.</span></button>
+      <button class="type-btn selected" data-type="story"><span class="tb-text"><span class="tb-label">Story Mode</span><span class="tb-sub">Three chapters. One belt. Zero naps respected.</span></span></button>
       <button class="type-btn" data-type="ffa" hidden><span class="tb-label">Free-for-all</span><span class="tb-sub">First pin or KO wins</span></button>
       <button class="type-btn" data-type="kotR" hidden><span class="tb-label">King of the Ring</span><span class="tb-sub">Defend the crown</span></button>
       <button class="type-btn" data-type="lcs" hidden><span class="tb-label">Last Cat Standing</span><span class="tb-sub">Last cat in the ring wins</span></button>
       <button class="type-btn training-btn" data-type="training" hidden><span class="tb-label">Training</span><span class="tb-sub">Practice on the dummy</span></button>
-      <button class="type-btn mp-btn" data-type="multiplayer"><span class="tb-label">Multiplayer 1v1</span><span class="tb-sub">Online room code</span></button>
-      <button class="type-btn belt-btn" data-type="belt"><span class="tb-label">Belt Studio</span><span class="tb-sub">Design your championship belt</span></button>
-      <button class="type-btn" data-type="hub"><span class="tb-label">Explore Arena</span><span class="tb-sub">Walk the arena and backstage</span></button>
+      <button class="type-btn mp-btn" data-type="multiplayer"><span class="tb-text"><span class="tb-label">Multiplayer 1v1</span><span class="tb-sub">Online 1v1. Settle it with a room code.</span></span></button>
+      <button class="type-btn belt-btn" data-type="belt"><span class="tb-text"><span class="tb-label">Belt Studio</span><span class="tb-sub">Design the belt you intend to sit on.</span></span></button>
+      <button class="type-btn" data-type="hub"><span class="tb-text"><span class="tb-label">Explore Arena</span><span class="tb-sub">Walk the arena and backstage. Knock things over.</span></span></button>
     </div>
     <p id="matchTypeDesc">Three chapters against your rivals. Interviews, ambushes, and a championship belt at the end.</p>
   </div>
@@ -618,6 +682,16 @@ controls.enablePan = false;
 // ---------------------------------------------------------------------------
 // Canvas texture helpers (all procedural — no image assets)
 // ---------------------------------------------------------------------------
+// Auto-fit canvas sign text (Kyle, Dec 13: text was clipping on signs):
+// shrink font until the string fits maxW, then draw centred at x,y.
+function fitFill(ctx, text, x, y, maxW, px, weight = '900', family = 'Arial') {
+  let size = px;
+  ctx.font = `${weight} ${size}px ${family}`;
+  const w = ctx.measureText(text).width;
+  if (w > maxW) { size = Math.max(8, Math.floor(px * maxW / w)); ctx.font = `${weight} ${size}px ${family}`; }
+  ctx.fillText(text, x, y);
+  return size;
+}
 function canvasTexture(w, h, draw, opts = {}) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -666,10 +740,8 @@ const matTexture = canvasTexture(1024, 1024, (ctx, w, h) => {
   ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 6; ctx.strokeRect(64, 64, w - 128, h - 128);
   // top + bottom text
   ctx.fillStyle = '#1f2937'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 54px Arial';
-  ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, 130);
-  ctx.font = 'bold 44px Arial';
-  ctx.fillText('CATS  •  CLAWS  •  CHAOS', w / 2, h - 130);
+  fitFill(ctx, 'FELINE WRESTLING FEDERATION', w / 2, 130, w - 160, 54, 'bold');
+  fitFill(ctx, 'CATS  \u2022  CLAWS  \u2022  CHAOS', w / 2, h - 130, w - 160, 44, 'bold');
   // centre mark
   drawPaw(ctx, w / 2, h / 2 - 150, 150, '#b91c1c');
   ctx.fillStyle = '#b91c1c'; ctx.font = 'bold 300px Arial';
@@ -686,7 +758,10 @@ const apronTexture = canvasTexture(2048, 336, (ctx, w, h) => {
   ctx.font = '900 300px "Arial Black", Arial, sans-serif';
   const words = [['MEOW', '#d90429'], ['IS', '#f5f5f5'], ['WAR', '#d90429']];
   const widths = words.map(([t]) => ctx.measureText(t).width);
-  const gap = 90, total = widths.reduce((a, b) => a + b, 0) + gap * 2;
+  const gap = 90; let total = widths.reduce((a, b) => a + b, 0) + gap * 2;
+  if (total > w - 40) { const k = (w - 40) / total; ctx.font = `900 ${Math.floor(300 * k)}px "Arial Black", Arial, sans-serif`;
+    for (let i = 0; i < widths.length; i++) widths[i] = ctx.measureText(words[i][0]).width;
+    total = widths.reduce((a, b) => a + b, 0) + gap * 2; }
   let x = (w - total) / 2;
   words.forEach(([t, col], i) => {
     ctx.fillStyle = col;
@@ -704,8 +779,7 @@ const titantronTexture = canvasTexture(1024, 512, (ctx, w, h) => {
   ctx.fillStyle = '#f5b301'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = 'bold 240px Arial';
   ctx.fillText('FWF', w / 2, h / 2 + 40);
-  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 52px Arial';
-  ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, h - 80);
+  ctx.fillStyle = '#ffffff'; fitFill(ctx, 'FELINE WRESTLING FEDERATION', w / 2, h - 80, w - 80, 52, 'bold');
 }, { repeat: [1, 1] });
 
 // Arena floor: dark concrete with scuffs, so the big
@@ -734,8 +808,7 @@ const bannerTexture = canvasTexture(1024, 320, (ctx, w, h) => {
   ctx.fillStyle = '#f5b301'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = 'bold 150px Arial';
   ctx.fillText('FWF', w / 2 + 60, h / 2 + 6);
-  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 44px Arial';
-  ctx.fillText('FELINE WRESTLING FEDERATION', w / 2 + 60, h - 52);
+  ctx.fillStyle = '#ffffff'; fitFill(ctx, 'FELINE WRESTLING FEDERATION', w / 2 + 60, h - 52, w - 260, 44, 'bold');
 });
 
 // Crowd banner: dark red + gold FWF + stars, hung on the front barricade.
@@ -755,7 +828,7 @@ const crowdBannerTexture = canvasTexture(1024, 342, (ctx, w, h) => {
 const monitorTexture = canvasTexture(256, 128, (ctx, w, h) => {
   ctx.fillStyle = '#001a66'; ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 56px Arial'; ctx.fillText('LIVE', w / 2, h / 2);
+  fitFill(ctx, 'LIVE', w / 2, h / 2, 180, 56, 'bold');
   ctx.fillStyle = '#ff0000'; ctx.beginPath(); ctx.arc(w - 30, 26, 10, 0, Math.PI * 2); ctx.fill();
 });
 
@@ -1233,6 +1306,7 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
     'bethany-caleb': { corr: 0.996, signCorr: [1.111, 1.011] },
     william:         { corr: 1.000, signCorr: [1.109, 1.059] },
     kristen:         { corr: 1.013, signCorr: [1.147, 1.133] },
+    elaine:          { corr: 0.998, signCorr: [0.996, 1.152] },
   };
   // Audience in front (Kyle, Dec 13): "the audience I'd like to always be
   // on the screen, so put the entire audience where they will be seen by
@@ -1262,6 +1336,12 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
       });
     }
   }
+  // 13th person (Elaine, Kyle Dec 13): extra second-row seat between
+  // the 121/143-degree seats, still in the initial broadcast framing.
+  { const a = 132 * Math.PI / 180, rr = 16.3;
+    const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
+    seatCandidates.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq,
+      baseY: 1.15, row: 1, phase: rnd() * Math.PI * 2, scale: 1, hidden: false }); }
   cutoutCrowd.people = seatCandidates;
   fetch('assets/textures/crowd-people/people-manifest.json')
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error('manifest ' + r.status))))
@@ -2190,6 +2270,13 @@ function syncCatVisual(cat) {
     cat.shadowRing.scale.setScalar(Math.max(0.6, 1 - h * 0.12));
     cat.shadowRing.material.opacity = 0.4 * Math.max(0.3, 1 - h * 0.15);
   }
+  if (cat.wornBelt && cat.wornBelt.visible) {
+    const p = cat.bodies.torso.position;
+    const floorY = Math.max(groundYAt(p.x, p.z), p.y - 0.575 * CAT_H);
+    cat.wornBelt.position.set(p.x, floorY + 0.04, p.z);
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(cat.bodies.torso.quaternion);
+    if (Math.hypot(f.x, f.z) > 0.05) cat.wornBelt.rotation.y = Math.atan2(f.x, f.z);
+  }
   if (!cat.visual) return;
   if (cat.visualMode === 'glb') {
     cat.visual.position.copy(cat.bodies.torso.position);
@@ -2234,6 +2321,7 @@ function removeCat(cat) {
   for (const c of cat.constraints) world.removeConstraint(c);
   for (const b of Object.values(cat.bodies)) { world.removeBody(b); bodyToCat.delete(b.id); }
   if (cat.visual) { scene.remove(cat.visual); disposeObject(cat.visual); cat.visual = null; }
+  if (cat.wornBelt) { scene.remove(cat.wornBelt); disposeObject(cat.wornBelt); cat.wornBelt = null; }
   if (cat.shadowRing) { scene.remove(cat.shadowRing); cat.shadowRing.geometry.dispose(); cat.shadowRing.material.dispose(); cat.shadowRing = null; }
   const i = cats.indexOf(cat);
   if (i >= 0) cats.splice(i, 1);
@@ -3074,7 +3162,7 @@ function buildDummyLabel() {
   g.font = '900 26px -apple-system, "Segoe UI", Roboto, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText('TRAINING DUMMY', 128, 34);
+  fitFill(g, 'TRAINING DUMMY', 128, 34, 240, 28);
   const tex = new THREE.CanvasTexture(c);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
   sprite.scale.set(1.6 * S, 0.4 * S, 1);
@@ -5255,10 +5343,8 @@ function paintRingMat() {
   ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 26; ctx.strokeRect(24, 24, w - 48, h - 48);
   ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 6; ctx.strokeRect(64, 64, w - 128, h - 128);
   ctx.fillStyle = '#1f2937'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 54px Arial';
-  ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, 130);
-  ctx.font = 'bold 44px Arial';
-  ctx.fillText('CATS  \u2022  CLAWS  \u2022  CHAOS', w / 2, h - 130);
+  fitFill(ctx, 'FELINE WRESTLING FEDERATION', w / 2, 130, w - 160, 54, 'bold');
+  fitFill(ctx, 'CATS  \u2022  CLAWS  \u2022  CHAOS', w / 2, h - 130, w - 160, 44, 'bold');
   if (ringLogoImg) {
     // Circular logo clipped to its gold ring, centred on the mat.
     const d = 600, x = (w - d) / 2, y = (h - d) / 2 + 10;
@@ -7491,51 +7577,36 @@ function buildWornBelt(cat) {
   const gold = _beltMat('assets/textures/belt/goldplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85, side: THREE.DoubleSide });
   const plate = _beltMat('assets/textures/belt/centerplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85, glow: true, side: THREE.DoubleSide });
   const gems = _beltMat('assets/textures/belt/gems.webp', 0xe11d2e, { roughness: 0.2, metalness: 0.4, side: THREE.DoubleSide });
-  // Strap: FLAT open band (thin elliptical cylinder shell, negligible
-  // depth) around the waist — Kyle: "flatten the belt entirely".
-  // Same overall size as the sized-up pass so it reads at broadcast
-  // distance, but with no tube bulk.
-  const BAND_R = 0.56, BAND_H = 0.30, ELL_X = 1.05, ELL_Z = 0.88;
-  const strap = new THREE.Mesh(
-    new THREE.CylinderGeometry(BAND_R, BAND_R, BAND_H, 48, 1, true), leather);
-  strap.scale.set(ELL_X, 1, ELL_Z);
+  // Kyle (Dec 13): "Make the belts larger and just put them at the floor
+  // around the cat" — a big FLAT belt ring laid on the ground encircling
+  // the cat, centre plate flat at the front, readable from broadcast.
+  const R_IN = 1.02, R_OUT = 1.58;
+  const strap = new THREE.Mesh(new THREE.RingGeometry(R_IN, R_OUT, 64), leather);
+  strap.rotation.x = -Math.PI / 2;
+  strap.receiveShadow = true;
   g.add(strap);
-  // Flat top/bottom edge rings so the band reads finished from above.
-  for (const ey of [-1, 1]) {
-    const edge = new THREE.Mesh(new THREE.RingGeometry(BAND_R - 0.035, BAND_R, 48), leather);
+  for (const r of [R_IN + 0.03, R_OUT - 0.03]) {
+    const edge = new THREE.Mesh(new THREE.RingGeometry(r - 0.025, r + 0.025, 64), gold);
     edge.rotation.x = -Math.PI / 2;
-    edge.scale.set(ELL_X, ELL_Z, 1);
-    edge.position.y = ey * BAND_H / 2;
+    edge.position.y = 0.012;
     g.add(edge);
   }
-  // Centre plate at the front (+Z): flat gold backing + textured face
-  // plane, sitting on the band surface.
-  const frontZ = BAND_R * ELL_Z; // 0.41
-  const centreBack = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.02), gold);
-  centreBack.position.set(0, 0.02, frontZ + 0.045);
-  g.add(centreBack);
-  const centre = new THREE.Mesh(new THREE.PlaneGeometry(0.51, 0.41), plate);
-  centre.position.set(0, 0.02, frontZ + 0.06);
-  g.add(centre);
-  // Flat side plates + flat gem discs, tangent to the band.
-  const onBand = (a, lift) => new THREE.Vector3(
-    Math.sin(a) * (BAND_R * ELL_X + lift), 0, Math.cos(a) * (BAND_R * ELL_Z + lift));
+  const flat = (mesh, a, r, y) => {
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = -a;
+    mesh.position.set(Math.sin(a) * r, y, Math.cos(a) * r);
+    g.add(mesh);
+    return mesh;
+  };
+  // Centre plate, large, flat at the front of the ring.
+  flat(new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.12), gold), 0, 1.48, 0.02);
+  flat(new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.04), plate), 0, 1.48, 0.035);
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.24), gold);
-    side.position.copy(onBand(sx * 0.95, 0.012));
-    side.rotation.y = sx * 0.95;
-    g.add(side);
-    const gem = new THREE.Mesh(new THREE.CircleGeometry(0.07, 20), gems);
-    gem.position.copy(onBand(sx * 0.62, 0.015));
-    gem.position.y = 0.05;
-    gem.rotation.y = sx * 0.62;
-    g.add(gem);
+    flat(new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.5), gold), sx * 0.85, 1.3, 0.025);
+    flat(new THREE.Mesh(new THREE.CircleGeometry(0.16, 24), gems), sx * 0.45, 1.3, 0.03);
   }
-  g.scale.setScalar(1.08);
-  g.position.set(0, -0.02, 0.10);
-  g.rotation.x = 0.32; // sit on the belly, clear of the chest in stand pose
   g.visible = false;
-  cat.visual.add(g);
+  scene.add(g); // floor belt lives in the world, not on the torso
   cat.wornBelt = g;
   return g;
 }
@@ -7928,6 +7999,7 @@ let selectedMatchType = 'story';
 const Wizard = { step: 1, type: 'story', count: 3, storyMode: 'continue' };
 function showWizard(step) {
   Wizard.step = step;
+  document.getElementById('setupPanel').dataset.step = step;
   document.getElementById('wizStep1').hidden = step !== 1;
   document.getElementById('wizStep2').hidden = step !== 2;
   document.getElementById('wizStep3').hidden = step !== 3;
@@ -8238,7 +8310,7 @@ function buildInterviewSet() {
   micHead.position.y = 0.38; mic.add(micHead);
   const flagTex = segCanvasTex(128, 128, (x) => {
     x.fillStyle = '#e11d2e'; x.fillRect(0, 0, 128, 128);
-    x.fillStyle = '#fff'; x.font = '900 44px Arial'; x.textAlign = 'center'; x.fillText('FWF', 64, 80);
+    x.fillStyle = '#fff'; x.textAlign = 'center'; fitFill(x, 'FWF', 64, 80, 112, 44);
   });
   const flag = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42),
     new THREE.MeshBasicMaterial({ map: flagTex }));
@@ -8260,7 +8332,6 @@ function buildCorridorSet() {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 8), floorM);
   g.userData.floorMat = floorM;
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; g.add(floor);
-  segBox(g, 24, 0.06, 0.5, 0, 0.04, 0, segMat(0xf5b301)); // centre stripe
   g.userData.wallMat = wall;
   // North wall with INTERVIEW doorway gap at x=-6; south wall with
   // LOCKER ROOM doorway gap at x=0; end walls with PARKING (west) and
@@ -8289,14 +8360,14 @@ function buildCorridorSet() {
   }
   const exitTex = segCanvasTex(256, 80, (x) => {
     x.fillStyle = '#0a2a12'; x.fillRect(0, 0, 256, 80);
-    x.fillStyle = '#51ff7a'; x.font = '900 52px Arial'; x.textAlign = 'center'; x.fillText('EXIT', 128, 58);
+    x.fillStyle = '#51ff7a'; x.textAlign = 'center'; fitFill(x, 'EXIT', 128, 58, 232, 52);
   });
   const exit = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.47), new THREE.MeshBasicMaterial({ map: exitTex }));
   exit.position.set(9.2, 4.3, -3.42); g.add(exit);
   const signTex = segCanvasTex(512, 128, (x) => {
     x.fillStyle = '#14141c'; x.fillRect(0, 0, 512, 128);
-    x.fillStyle = '#f5b301'; x.font = '900 38px Arial'; x.textAlign = 'center';
-    x.fillText('CATS ONLY BEYOND THIS POINT', 256, 80);
+    x.fillStyle = '#f5b301'; x.textAlign = 'center';
+    fitFill(x, 'CATS ONLY BEYOND THIS POINT', 256, 80, 480, 38);
   });
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.35), new THREE.MeshBasicMaterial({ map: signTex }));
   sign.position.set(-3.4, 4.2, -3.42); g.add(sign);
@@ -8335,8 +8406,6 @@ function buildLockerSet() {
     x.fillStyle = 'rgba(0,0,0,0.5)';
     for (let i = 0; i < 4; i++) x.fillRect(28, 34 + i * 16, 72, 7);
     x.fillStyle = '#d7dde3'; x.fillRect(96, 150, 14, 42);
-    x.fillStyle = '#f5b301'; x.beginPath(); x.arc(64, 268, 17, 0, 7); x.fill();
-    x.fillStyle = '#14141c'; x.font = '900 20px Arial'; x.textAlign = 'center'; x.fillText('FWF', 64, 275);
   });
   for (let i = 0; i < 9; i++) {
     const lx = -6.4 + i * 1.6;
@@ -8353,13 +8422,13 @@ function buildLockerSet() {
   const posterTex = segCanvasTex(384, 512, (x, w, h) => {
     x.fillStyle = '#f2ead8'; x.fillRect(0, 0, w, h);
     x.fillStyle = '#e11d2e'; x.font = '900 92px Arial'; x.textAlign = 'center';
-    x.fillText('NO', 192, 130); x.fillText('DOGS', 192, 232);
+    fitFill(x, 'NO', 192, 130, 344, 92); fitFill(x, 'DOGS', 192, 232, 344, 92);
     x.fillStyle = '#14141c'; x.font = '800 40px Arial';
-    x.fillText('ALLOWED', 192, 300); x.fillText('IN THE', 192, 356); x.fillText('LOCKER ROOM', 192, 412);
-    x.fillStyle = '#f5b301'; x.font = '900 44px Arial'; x.fillText('— FWF —', 192, 478);
+    fitFill(x, 'ALLOWED', 192, 300, 344, 40, '800'); fitFill(x, 'IN THE', 192, 356, 344, 40, '800'); fitFill(x, 'LOCKER ROOM', 192, 412, 344, 40, '800');
+    x.fillStyle = '#f5b301'; fitFill(x, '— FWF —', 192, 478, 344, 44);
   });
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.95), new THREE.MeshBasicMaterial({ map: posterTex }));
-  poster.position.set(7.7, 3.2, -4.0); poster.rotation.z = 0.03; g.add(poster);
+  poster.position.set(-8.75, 3.2, -4.02); poster.rotation.z = 0.03; g.add(poster);
   segBox(g, 0.14, 1.5, 0.14, 0, 0.75, -2.9, segMat(0x22222c)); // belt stand post
   const beltCv = document.createElement('canvas'); beltCv.width = 440; beltCv.height = 140;
   const beltTex = new THREE.CanvasTexture(beltCv); beltTex.colorSpace = THREE.SRGBColorSpace;
@@ -8388,9 +8457,9 @@ function buildParkingSet() {
   segBox(g, 2.25, 0.12, 2.4, 5.35, 2.42, -3.4, dumpM);
   const dumpTex = segCanvasTex(512, 160, (x) => {
     x.fillStyle = 'rgba(0,0,0,0)'; x.clearRect(0, 0, 512, 160);
-    x.fillStyle = '#e8f2e8'; x.font = '900 54px Arial'; x.textAlign = 'center';
-    x.fillText('TUNA DISPOSAL CO.', 256, 72);
-    x.font = '700 34px Arial'; x.fillText('NO CATS. SERIOUSLY.', 256, 126);
+    x.fillStyle = '#e8f2e8'; x.textAlign = 'center';
+    fitFill(x, 'TUNA DISPOSAL CO.', 256, 72, 472, 54);
+    fitFill(x, 'NO CATS. SERIOUSLY.', 256, 126, 472, 34, '700');
   });
   const dumpSign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.3),
     new THREE.MeshBasicMaterial({ map: dumpTex, transparent: true }));
@@ -8410,8 +8479,8 @@ function buildParkingSet() {
   segBox(g, 30, 5.5, 0.4, 0, 2.75, -8.6, segMat(0x3a3e46));
   const wallTex = segCanvasTex(1024, 160, (x) => {
     x.fillStyle = '#14141c'; x.fillRect(0, 0, 1024, 160);
-    x.fillStyle = '#e11d2e'; x.font = '900 68px Arial'; x.textAlign = 'center';
-    x.fillText('FELINE WRESTLING FEDERATION', 512, 102);
+    x.fillStyle = '#e11d2e'; x.textAlign = 'center';
+    fitFill(x, 'FELINE WRESTLING FEDERATION', 512, 102, 944, 68);
   });
   const wallSign = new THREE.Mesh(new THREE.PlaneGeometry(17, 2.65), new THREE.MeshBasicMaterial({ map: wallTex }));
   wallSign.position.set(0, 4.1, -8.38); g.add(wallSign);
@@ -8629,8 +8698,8 @@ function hubSign(text, x, y, z, ry, w = 4.2) {
   const tex = segCanvasTex(640, 128, (c) => {
     c.fillStyle = '#101016'; c.fillRect(0, 0, 640, 128);
     c.strokeStyle = '#e11d2e'; c.lineWidth = 8; c.strokeRect(6, 6, 628, 116);
-    c.fillStyle = '#ffffff'; c.font = '900 62px Arial'; c.textAlign = 'center';
-    c.fillText(text, 320, 86);
+    c.fillStyle = '#ffffff'; c.textAlign = 'center';
+    fitFill(c, text, 320, 86, 584, 62);
   });
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.2),
     new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
@@ -8887,6 +8956,9 @@ upgradeTexture('assets/textures/corridor-floor.webp', (tex) => {
     const t = tex.clone();
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(w / 6, d / 6);
+    // Half-tile offset (Kyle: joint line split corridor down the middle):
+    // tile boundaries land off-centre instead of on the walkway centreline.
+    t.offset.set(1 / 12, 1 / 12);
     t.anisotropy = renderer.capabilities.getMaxAnisotropy();
     t.needsUpdate = true;
     mat.map = t; mat.color.set(0xffffff); mat.needsUpdate = true;

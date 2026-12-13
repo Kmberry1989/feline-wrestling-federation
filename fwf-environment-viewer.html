@@ -99,6 +99,16 @@ function fileTex(path, onOk) {
     t.anisotropy = renderer.capabilities.getMaxAnisotropy(); onOk(t); },
     undefined, () => {});
 }
+// Auto-fit canvas sign text (Kyle, Dec 13: text was clipping on signs):
+// shrink font until the string fits maxW, then draw centred at x,y.
+function fitFill(ctx, text, x, y, maxW, px, weight = '900', family = 'Arial') {
+  let size = px;
+  ctx.font = `${weight} ${size}px ${family}`;
+  const w = ctx.measureText(text).width;
+  if (w > maxW) { size = Math.max(8, Math.floor(px * maxW / w)); ctx.font = `${weight} ${size}px ${family}`; }
+  ctx.fillText(text, x, y);
+  return size;
+}
 function canvasTex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -137,8 +147,8 @@ function addLabel(text, pos) {
     x.fillStyle = 'rgba(10,10,16,0.82)';
     x.beginPath(); x.roundRect(6, 10, w - 12, h - 20, 18); x.fill();
     x.strokeStyle = '#f5b301'; x.lineWidth = 4; x.stroke();
-    x.fillStyle = '#fff'; x.font = '700 40px Arial';
-    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, w / 2, h / 2 + 2);
+    x.fillStyle = '#fff';
+    x.textAlign = 'center'; x.textBaseline = 'middle'; fitFill(x, text, w / 2, h / 2 + 2, w - 48, 40, '700');
   });
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
   sp.scale.set(2.6, 0.49, 1); sp.position.copy(pos); sp.renderOrder = 20;
@@ -290,8 +300,8 @@ function buildArena() {
     x.strokeStyle = '#b91c1c'; x.lineWidth = 26; x.strokeRect(24, 24, w - 48, w - 48);
     x.strokeStyle = '#1f2937'; x.lineWidth = 6; x.strokeRect(64, 64, w - 128, w - 128);
     x.fillStyle = '#1f2937'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.font = 'bold 54px Arial'; x.fillText('FELINE WRESTLING FEDERATION', w / 2, 130);
-    x.font = 'bold 44px Arial'; x.fillText('CATS  •  CLAWS  •  CHAOS', w / 2, w - 130);
+    fitFill(x, 'FELINE WRESTLING FEDERATION', w / 2, 130, w - 160, 54, 'bold');
+    fitFill(x, 'CATS  \u2022  CLAWS  \u2022  CHAOS', w / 2, w - 130, w - 160, 44, 'bold');
     if (matImgs.logo) x.drawImage(matImgs.logo, w / 2 - 300, w / 2 - 300, 600, 600);
     else { drawPaw(x, w / 2, w / 2 - 150, 150, '#b91c1c');
       x.fillStyle = '#b91c1c'; x.font = 'bold 300px Arial'; x.fillText('FWF', w / 2, w / 2 + 130); }
@@ -401,7 +411,7 @@ function buildArena() {
     x.fillStyle = '#f5b301'; x.textAlign = 'center'; x.textBaseline = 'middle';
     x.font = 'bold 240px Arial'; x.fillText('FWF', w / 2, h / 2 + 40);
     x.fillStyle = '#fff'; x.font = 'bold 52px Arial';
-    x.fillText('FELINE WRESTLING FEDERATION', w / 2, h - 80);
+    fitFill(x, 'FELINE WRESTLING FEDERATION', w / 2, h - 80, w - 80, 52, 'bold');
   });
   const screenM = std({ color: 0x000000, emissive: 0xffffff, emissiveMap: screenTex, emissiveIntensity: 1.2 });
   fileTex('assets/textures/stage-screen.webp', tt => { screenM.emissiveMap = tt; screenM.map = tt; screenM.needsUpdate = true; });
@@ -430,7 +440,7 @@ function buildArena() {
     x.fillStyle = '#f5b301'; x.textAlign = 'center'; x.textBaseline = 'middle';
     x.font = 'bold 150px Arial'; x.fillText('FWF', w / 2 + 60, h / 2 + 6);
     x.fillStyle = '#fff'; x.font = 'bold 44px Arial';
-    x.fillText('FELINE WRESTLING FEDERATION', w / 2 + 60, h - 52);
+    fitFill(x, 'FELINE WRESTLING FEDERATION', w / 2 + 60, h - 52, w - 260, 44, 'bold');
   });
   const bannerM = std({ map: bannerTex, roughness: 0.85 });
   fileTex('assets/textures/fwf-banner.png', tt => { bannerM.map = tt; bannerM.needsUpdate = true; });
@@ -441,7 +451,7 @@ function buildArena() {
   const monTex = canvasTex(256, 128, (x, w, h) => {
     x.fillStyle = '#001a66'; x.fillRect(0, 0, w, h);
     x.fillStyle = '#fff'; x.font = 'bold 56px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText('LIVE', w / 2, h / 2);
+    fitFill(x, 'LIVE', w / 2, h / 2, 180, 56, 'bold');
     x.fillStyle = '#ff0000'; x.beginPath(); x.arc(w - 30, 26, 10, 0, 7); x.fill();
   });
   const monM = std({ color: 0x000000, emissive: 0xffffff, emissiveMap: monTex, emissiveIntensity: 1 });
@@ -479,7 +489,8 @@ const CROWD_SIGNS = ['moxie-rules','mabel-is-my-champion','margo-4-life','cat-fi
 const PEOPLE_SCALE = { kyle:[0.998,[1.136,1.009]], jonah:[1.024,[1.241,1.033]], vickie:[0.996,[1.161,1.063]],
   rochelle:[1.000,[1.045,1.130]], don:[0.977,[1.172,1.081]], lynn:[1.011,[1.026,1.068]],
   berry:[0.998,[1.020,1.052]], matthew:[1.009,[1.033,1.254]], eric:[1.073,[1.147,1.029]],
-  'bethany-caleb':[0.996,[1.111,1.011]], william:[1.000,[1.109,1.059]], kristen:[1.013,[1.147,1.133]] };
+  'bethany-caleb':[0.996,[1.111,1.011]], william:[1.000,[1.109,1.059]], kristen:[1.013,[1.147,1.133]],
+  elaine:[0.998,[0.996,1.152]] };
 let crowdPeopleLoaded = 0;
 function buildCrowd(g) {
   const seats = [];
@@ -490,6 +501,9 @@ function buildCrowd(g) {
     const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
     seats.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: rows[row].baseY });
   }
+  { const a = 132 * Math.PI / 180, rr = 16.3; // Elaine, 13th seat (matches game)
+    const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
+    seats.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: 1.15 }); }
   fetch('assets/textures/crowd-people/people-manifest.json')
     .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
     .then(man => {
@@ -585,7 +599,7 @@ function buildInterview() {
   micHead.position.y = 0.38; mic.add(micHead);
   const flagTex = canvasTex(128, 128, x => {
     x.fillStyle = '#e11d2e'; x.fillRect(0, 0, 128, 128);
-    x.fillStyle = '#fff'; x.font = '900 44px Arial'; x.textAlign = 'center'; x.fillText('FWF', 64, 80);
+    x.fillStyle = '#fff'; x.textAlign = 'center'; fitFill(x, 'FWF', 64, 80, 112, 44);
   });
   const flag = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42),
     new THREE.MeshBasicMaterial({ map: flagTex }));
@@ -606,7 +620,6 @@ function buildCorridor() {
   const wall = segTexMat('assets/textures/corridor-wall.webp', 0x3d4148, [4, 1]);
   const wallLow = segMat(0x274b63);
   floorPlane(g, 24, 8, segTexMat('assets/textures/corridor-floor.webp', 0x2b2b31, [4, 4 / 3]));
-  box(g, 24, 0.06, 0.5, 0, 0.04, 0, segMat(0xf5b301));
   box(g, 24, 5.2, 0.3, 0, 2.6, -3.6, wall);
   box(g, 24, 1.3, 0.34, 0, 0.65, -3.6, wallLow);
   box(g, 0.3, 5.2, 8, -11, 2.6, 0, wall);
@@ -619,13 +632,13 @@ function buildCorridor() {
   }
   const exitTex = canvasTex(256, 80, x => {
     x.fillStyle = '#0a2a12'; x.fillRect(0, 0, 256, 80);
-    x.fillStyle = '#51ff7a'; x.font = '900 52px Arial'; x.textAlign = 'center'; x.fillText('EXIT', 128, 58);
+    x.fillStyle = '#51ff7a'; x.textAlign = 'center'; fitFill(x, 'EXIT', 128, 58, 232, 52);
   });
   plane(g, 1.5, 0.47, 9.2, 4.3, -3.42, new THREE.MeshBasicMaterial({ map: exitTex }));
   const signTex = canvasTex(512, 128, x => {
     x.fillStyle = '#14141c'; x.fillRect(0, 0, 512, 128);
-    x.fillStyle = '#f5b301'; x.font = '900 38px Arial'; x.textAlign = 'center';
-    x.fillText('CATS ONLY BEYOND THIS POINT', 256, 80);
+    x.fillStyle = '#f5b301'; x.textAlign = 'center';
+    fitFill(x, 'CATS ONLY BEYOND THIS POINT', 256, 80, 480, 38);
   });
   plane(g, 5.4, 1.35, -3.4, 4.2, -3.42, new THREE.MeshBasicMaterial({ map: signTex }));
   // Hide-behind crate stack (set dressing in game).
@@ -659,8 +672,6 @@ function buildLocker() {
     x.fillStyle = 'rgba(0,0,0,0.5)';
     for (let i = 0; i < 4; i++) x.fillRect(28, 34 + i * 16, 72, 7);
     x.fillStyle = '#d7dde3'; x.fillRect(96, 150, 14, 42);
-    x.fillStyle = '#f5b301'; x.beginPath(); x.arc(64, 268, 17, 0, 7); x.fill();
-    x.fillStyle = '#14141c'; x.font = '900 20px Arial'; x.textAlign = 'center'; x.fillText('FWF', 64, 275);
   });
   for (let i = 0; i < 9; i++) {
     const lx = -6.4 + i * 1.6;
@@ -673,12 +684,12 @@ function buildLocker() {
   const posterTex = canvasTex(384, 512, (x, w, h) => {
     x.fillStyle = '#f2ead8'; x.fillRect(0, 0, w, h);
     x.fillStyle = '#e11d2e'; x.font = '900 92px Arial'; x.textAlign = 'center';
-    x.fillText('NO', 192, 130); x.fillText('DOGS', 192, 232);
+    fitFill(x, 'NO', 192, 130, 344, 92); fitFill(x, 'DOGS', 192, 232, 344, 92);
     x.fillStyle = '#14141c'; x.font = '800 40px Arial';
-    x.fillText('ALLOWED', 192, 300); x.fillText('IN THE', 192, 356); x.fillText('LOCKER ROOM', 192, 412);
-    x.fillStyle = '#f5b301'; x.font = '900 44px Arial'; x.fillText('— FWF —', 192, 478);
+    fitFill(x, 'ALLOWED', 192, 300, 344, 40, '800'); fitFill(x, 'IN THE', 192, 356, 344, 40, '800'); fitFill(x, 'LOCKER ROOM', 192, 412, 344, 40, '800');
+    x.fillStyle = '#f5b301'; fitFill(x, '— FWF —', 192, 478, 344, 44);
   });
-  const poster = plane(g, 2.2, 2.95, 7.7, 3.2, -4.0, new THREE.MeshBasicMaterial({ map: posterTex }));
+  const poster = plane(g, 2.2, 2.95, -8.75, 3.2, -4.02, new THREE.MeshBasicMaterial({ map: posterTex }));
   poster.rotation.z = 0.03;
   // Belt on stand: generated belt textures composited on canvas.
   box(g, 0.14, 1.5, 0.14, 0, 0.75, -2.9, segMat(0x22222c));
@@ -727,9 +738,9 @@ function buildParking() {
   box(g, 2.25, 0.12, 2.4, 5.35, 2.42, -3.4, dumpM);
   const dumpTex = canvasTex(512, 160, x => {
     x.clearRect(0, 0, 512, 160);
-    x.fillStyle = '#e8f2e8'; x.font = '900 54px Arial'; x.textAlign = 'center';
-    x.fillText('TUNA DISPOSAL CO.', 256, 72);
-    x.font = '700 34px Arial'; x.fillText('NO CATS. SERIOUSLY.', 256, 126);
+    x.fillStyle = '#e8f2e8'; x.textAlign = 'center';
+    fitFill(x, 'TUNA DISPOSAL CO.', 256, 72, 472, 54);
+    fitFill(x, 'NO CATS. SERIOUSLY.', 256, 126, 472, 34, '700');
   });
   plane(g, 4.2, 1.3, 4.2, 1.25, -2.18,
     new THREE.MeshBasicMaterial({ map: dumpTex, transparent: true }));
@@ -743,8 +754,8 @@ function buildParking() {
   box(g, 30, 5.5, 0.4, 0, 2.75, -8.6, segMat(0x3a3e46));
   const wallTex = canvasTex(1024, 160, x => {
     x.fillStyle = '#14141c'; x.fillRect(0, 0, 1024, 160);
-    x.fillStyle = '#e11d2e'; x.font = '900 68px Arial'; x.textAlign = 'center';
-    x.fillText('FELINE WRESTLING FEDERATION', 512, 102);
+    x.fillStyle = '#e11d2e'; x.textAlign = 'center';
+    fitFill(x, 'FELINE WRESTLING FEDERATION', 512, 102, 944, 68);
   });
   plane(g, 17, 2.65, 0, 4.1, -8.38, new THREE.MeshBasicMaterial({ map: wallTex }));
   for (let i = 0; i < 15; i++)
