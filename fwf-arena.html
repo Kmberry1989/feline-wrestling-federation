@@ -663,14 +663,24 @@ const matTexture = canvasTexture(1024, 1024, (ctx, w, h) => {
   ctx.fillText('FWF', w / 2, h / 2 + 130);
 });
 
-// Apron: black with scrolling red FWF text.
-const apronTexture = canvasTexture(1024, 128, (ctx, w, h) => {
-  ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#e11d2e'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 64px Arial';
-  ctx.fillText('FWF  •  FELINE WRESTLING FEDERATION  •  FWF  •  FELINE WRESTLING FEDERATION', 10, h / 2 + 2);
-  drawPaw(ctx, 990, h / 2, 26, '#e11d2e');
-}, { repeat: [2, 1] });
+// Apron fallback: MEOW IS WAR, red/white/red slab letters on black
+// curtain (Kyle, Dec 13: mimic the RAW IS WAR ring). The generated
+// banner in assets/textures/apron.webp replaces this when it loads.
+// Single banner per side — no repeat, no scroll.
+const apronTexture = canvasTexture(2048, 336, (ctx, w, h) => {
+  ctx.fillStyle = '#050505'; ctx.fillRect(0, 0, w, h);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '900 300px "Arial Black", Arial, sans-serif';
+  const words = [['MEOW', '#d90429'], ['IS', '#f5f5f5'], ['WAR', '#d90429']];
+  const widths = words.map(([t]) => ctx.measureText(t).width);
+  const gap = 90, total = widths.reduce((a, b) => a + b, 0) + gap * 2;
+  let x = (w - total) / 2;
+  words.forEach(([t, col], i) => {
+    ctx.fillStyle = col;
+    ctx.fillText(t, x + widths[i] / 2, h / 2 + 8);
+    x += widths[i] + gap;
+  });
+});
 
 // Titantron: dark arena screen, gold FWF + paw.
 const titantronTexture = canvasTexture(1024, 512, (ctx, w, h) => {
@@ -741,7 +751,7 @@ const monitorTexture = canvasTexture(256, 128, (ctx, w, h) => {
 // ---------------------------------------------------------------------------
 const M = {
   floor:   new THREE.MeshStandardMaterial({ map: floorTexture, roughness: 0.95 }),
-  matSide: new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.9 }),
+  matSide: new THREE.MeshStandardMaterial({ color: 0x101014, roughness: 0.9 }), // dark mat surround (RAW IS WAR era, Kyle Dec 13)
   matTop:  new THREE.MeshStandardMaterial({ map: matTexture, roughness: 0.55 }),
   apron:   new THREE.MeshStandardMaterial({ map: apronTexture, emissive: 0xffffff, emissiveMap: apronTexture, emissiveIntensity: 0.7, roughness: 0.8 }),
   dark:    new THREE.MeshBasicMaterial({ color: 0x0b0b0e }),
@@ -797,7 +807,7 @@ mat.castShadow = true;
 mat.name = 'ringMat';
 ringGroup.add(mat);
 
-// Apron: scrolling FWF text on the four sides, dark top/bottom.
+// Apron: MEOW IS WAR banner on the four sides, dark top/bottom.
 const apron = new THREE.Mesh(
   new THREE.BoxGeometry(RING + 0.15, APRON_H, RING + 0.15),
   [M.apron, M.apron, M.dark, M.dark, M.apron, M.apron]
@@ -1581,7 +1591,7 @@ const PROP_MATS = {
   trophyCase: new THREE.MeshStandardMaterial({ color: 0x6b4a1f, roughness: 0.35, metalness: 0.3 }),
   trophyCaseArena: new THREE.MeshStandardMaterial({ color: 0x6b4a1f, roughness: 0.35, metalness: 0.3 }),
   chairMetal: new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.45, metalness: 0.6 }),
-  foliage: new THREE.MeshStandardMaterial({ color: 0x3d7a2e, roughness: 0.9 }),
+  foliage: new THREE.MeshStandardMaterial({ color: 0x3d7a2e, roughness: 0.9, side: THREE.DoubleSide }),
 };
 function _pm(color, roughness = 0.85, metalness = 0.05) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -1599,6 +1609,78 @@ function _mesh(geo, mat, x = 0, y = 0, z = 0, ry = 0) {
   m.position.set(x, y, z); m.rotation.y = ry;
   m.castShadow = true; m.receiveShadow = true;
   return m;
+}
+
+// Detailed potted plant GEOMETRY (Kyle, Dec 13): individual bent leaf
+// shapes on curved stems radiating in layered rings, rimmed tapered pot
+// with saucer + soil. Shared by the arena prop and the set plants;
+// destructible break pieces are defined by the callers as before.
+let _leafGeo = null;
+function _leafGeometry() {
+  if (_leafGeo) return _leafGeo;
+  const geo = new THREE.PlaneGeometry(1, 0.44, 8, 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), u = x + 0.5;
+    const taper = Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, u))), 0.65);
+    pos.setY(i, y * taper);
+    // Lengthwise droop bend + V-fold along the centre rib.
+    pos.setZ(i, -0.22 * u * u - Math.abs(y) * 0.45);
+  }
+  geo.computeVertexNormals();
+  _leafGeo = geo;
+  return geo;
+}
+function buildPlantGeometry(r, h) {
+  const g = new THREE.Group();
+  // Saucer + tapered pot + rim band + rolled rim + soil.
+  g.add(_mesh(new THREE.CylinderGeometry(r * 1.18, r * 0.92, 0.07, 20), PROP_MATS.terra, 0, 0.035, 0));
+  g.add(_mesh(new THREE.CylinderGeometry(r, r * 0.72, h, 20), PROP_MATS.terra, 0, h / 2 + 0.04, 0));
+  g.add(_mesh(new THREE.CylinderGeometry(r * 1.07, r * 1.02, h * 0.18, 20), PROP_MATS.terra, 0, h - h * 0.05, 0));
+  const rim = _mesh(new THREE.TorusGeometry(r * 1.03, 0.04, 8, 24), PROP_MATS.terra, 0, h + 0.05, 0);
+  rim.rotation.x = Math.PI / 2; g.add(rim);
+  const soil = _mesh(new THREE.CircleGeometry(r * 0.9, 20), PROP_MATS.soil, 0, h + 0.02, 0);
+  soil.rotation.x = -Math.PI / 2; g.add(soil);
+  for (let i = 0; i < 7; i++) { // soil mounds / pebbles
+    const a = i * 2.4, d = r * (0.25 + 0.11 * (i % 3));
+    const mound = _mesh(new THREE.SphereGeometry(0.045 + 0.012 * (i % 3), 8, 6),
+      PROP_MATS.soil, Math.cos(a) * d, h + 0.03, Math.sin(a) * d);
+    mound.scale.y = 0.45; g.add(mound);
+  }
+  // Layered leaf rings: outer drooping, mid, inner, upright centre.
+  const rings = [
+    { n: 7, len: 1.0, pitch: -0.28, baseR: 0.30, baseY: 0.22, phase: 0.0 },
+    { n: 6, len: 0.85, pitch: 0.18, baseR: 0.22, baseY: 0.42, phase: 0.5 },
+    { n: 5, len: 0.68, pitch: 0.62, baseR: 0.14, baseY: 0.60, phase: 1.1 },
+    { n: 3, len: 0.55, pitch: 1.05, baseR: 0.05, baseY: 0.72, phase: 2.0 },
+  ];
+  const leafGeo = _leafGeometry();
+  for (const ring of rings) {
+    for (let i = 0; i < ring.n; i++) {
+      const a = ring.phase + (i / ring.n) * Math.PI * 2;
+      const jitter = Math.sin(i * 12.9898 + ring.n * 78.233) * 0.5;
+      const len = ring.len * (1 + jitter * 0.16);
+      const base = new THREE.Vector3(Math.cos(a) * ring.baseR, h + ring.baseY, Math.sin(a) * ring.baseR);
+      // Curved stem from the soil to the leaf base.
+      const stemCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(Math.cos(a) * 0.05, h + 0.02, Math.sin(a) * 0.05),
+        new THREE.Vector3(Math.cos(a) * ring.baseR * 0.55, h + ring.baseY * 0.55, Math.sin(a) * ring.baseR * 0.55),
+        base.clone(),
+      ]);
+      g.add(_mesh(new THREE.TubeGeometry(stemCurve, 6, 0.018, 5), PROP_MATS.leaf));
+      const holder = new THREE.Group();
+      holder.position.copy(base);
+      holder.rotation.order = 'YZX';
+      holder.rotation.y = -a;
+      holder.rotation.z = ring.pitch + jitter * 0.14;
+      holder.rotation.x = jitter * 0.35;
+      const leaf = _mesh(leafGeo, PROP_MATS.foliage, len / 2, 0, 0);
+      leaf.scale.setScalar(len);
+      holder.add(leaf);
+      g.add(holder);
+    }
+  }
+  return g;
 }
 
 function buildDestructibles() {
@@ -1678,18 +1760,7 @@ function buildDestructibles() {
   // 4 — Potted plant, ringside. Ceramic pot shatters, soil puffs, leaves drift.
   {
     const r = 0.18 * S, h = 0.22 * S;
-    const g = new THREE.Group();
-    g.add(_mesh(new THREE.CylinderGeometry(r, r * 0.78, h, 12), PROP_MATS.terra, 0, h / 2, 0));
-    g.add(_mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.04, 12), PROP_MATS.soil, 0, h - 0.02, 0));
-    for (let i = 0; i < 3; i++) {
-      const a = i * 2.1;
-      const stem = _mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 6), PROP_MATS.leaf, Math.cos(a) * 0.15, h + 0.4, Math.sin(a) * 0.15);
-      stem.rotation.z = Math.cos(a) * 0.35; stem.rotation.x = -Math.sin(a) * 0.35;
-      g.add(stem);
-      const leaf = _mesh(new THREE.ConeGeometry(0.28, 0.8, 6), PROP_MATS.foliage, Math.cos(a) * 0.35, h + 0.85, Math.sin(a) * 0.35);
-      leaf.rotation.z = Math.cos(a) * 0.5; leaf.rotation.x = -Math.sin(a) * 0.5;
-      g.add(leaf);
-    }
+    const g = buildPlantGeometry(r, h);
     const pieces = [];
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
@@ -5145,7 +5216,7 @@ upgradeTexture('assets/textures/props/chair.webp', (tex) => {
   PROP_TEX_LOADED.chair = true;
 });
 upgradeTexture('assets/textures/props/plant.webp', (tex) => {
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 1);
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.repeat.set(1, 1);
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   PROP_MATS.foliage.map = tex; PROP_MATS.foliage.color.set(0xffffff); PROP_MATS.foliage.needsUpdate = true;
   PROP_TEX_LOADED.plant = true;
@@ -5214,12 +5285,12 @@ upgradeTexture('assets/textures/stage-screen.webp', (tex) => {
 });
 let apronUpgraded = false;
 upgradeTexture('assets/textures/apron.webp', (tex) => {
-  // Kyle, Dec 13: "ring apron repeats ugly" — the generated banner is a
-  // framed panel, so tiling it (repeat 2 + scroll) showed the gold frame
-  // mid-side. One banner stretched per side, no repeat, no scroll.
+  // Kyle, Dec 13: MEOW IS WAR apron (RAW IS WAR ring). Generated banner
+  // verified letter-exact, cropped to apron aspect. One banner per side,
+  // no repeat, no scroll ("ring apron repeats ugly").
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.repeat.set(1, 1);
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  M.apron.map = tex; M.apron.emissiveMap = tex; M.apron.emissiveIntensity = 0.32;
+  M.apron.map = tex; M.apron.emissiveMap = tex; M.apron.emissiveIntensity = 0.42;
   M.apron.needsUpdate = true;
   apronUpgraded = true;
 });
@@ -7373,15 +7444,19 @@ function attachGLB(cat, gltfScene) {
 }
 
 
-// --- Worn belt (Kyle, Dec 13): curved strap + gold centre plate + gems
-// from the generated belt textures, riding the torso visual. Shown when
-// a cat wins the belt (celebration + victory interview, standing on hind
-// legs) and on the champion during entrances/taunt.
+// --- Worn belt (Kyle, Dec 13): FLAT strap band + flat gold centre plate
+// + flat gems from the generated belt textures, riding the torso visual.
+// Kyle: "flatten the belt entirely" — no torus tube, no donut bulk; it
+// reads like a flat championship-belt graphic wrapped at the waist.
+// Shown when a cat wins the belt (celebration + victory interview,
+// standing on hind legs) and on the champion during entrances/taunt.
 const _beltTexLoader = new THREE.TextureLoader();
 function _beltMat(path, color, opts = {}) {
-  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.35, ...opts });
+  const { repeat, ...matOpts } = opts;
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.35, ...matOpts });
   _beltTexLoader.load(path, (tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) { tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(repeat, 1); }
     m.map = tex; m.color.set(0xffffff);
     if (opts.glow) { m.emissiveMap = tex; m.emissive.set(0xffffff); m.emissiveIntensity = 0.45; }
     m.needsUpdate = true;
@@ -7392,32 +7467,48 @@ function buildWornBelt(cat) {
   if (cat.wornBelt || !cat.visual) return cat.wornBelt;
   const g = new THREE.Group();
   g.name = 'wornBelt';
-  const leather = _beltMat('assets/textures/belt/leather.webp', 0x3a2415, { roughness: 0.8, metalness: 0.05 });
-  const gold = _beltMat('assets/textures/belt/goldplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85 });
-  const plate = _beltMat('assets/textures/belt/centerplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85, glow: true });
-  const gems = _beltMat('assets/textures/belt/gems.webp', 0xe11d2e, { roughness: 0.2, metalness: 0.4 });
-  // Strap: flattened elliptical torus around the waist. Sized up
-  // (Kyle, Dec 13: "the belt is too small") so the strap wraps visibly
-  // and the centre plate reads at broadcast distance.
-  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.135, 12, 32), leather);
-  strap.rotation.x = Math.PI / 2;
-  strap.scale.set(1.0, 1.0, 0.70);
+  const leather = _beltMat('assets/textures/belt/leather.webp', 0x3a2415, { roughness: 0.8, metalness: 0.05, side: THREE.DoubleSide, repeat: 3 });
+  const gold = _beltMat('assets/textures/belt/goldplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85, side: THREE.DoubleSide });
+  const plate = _beltMat('assets/textures/belt/centerplate.webp', 0xd4af37, { roughness: 0.28, metalness: 0.85, glow: true, side: THREE.DoubleSide });
+  const gems = _beltMat('assets/textures/belt/gems.webp', 0xe11d2e, { roughness: 0.2, metalness: 0.4, side: THREE.DoubleSide });
+  // Strap: FLAT open band (thin elliptical cylinder shell, negligible
+  // depth) around the waist — Kyle: "flatten the belt entirely".
+  // Same overall size as the sized-up pass so it reads at broadcast
+  // distance, but with no tube bulk.
+  const BAND_R = 0.56, BAND_H = 0.30, ELL_X = 1.05, ELL_Z = 0.88;
+  const strap = new THREE.Mesh(
+    new THREE.CylinderGeometry(BAND_R, BAND_R, BAND_H, 48, 1, true), leather);
+  strap.scale.set(ELL_X, 1, ELL_Z);
   g.add(strap);
-  // Centre plate at the front (+Z): gold backing + textured face plane
-  // (the old cylinder cap smeared the plate art into a dark disc).
-  const centreBack = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.07), gold);
-  centreBack.position.set(0, 0.02, 0.60);
+  // Flat top/bottom edge rings so the band reads finished from above.
+  for (const ey of [-1, 1]) {
+    const edge = new THREE.Mesh(new THREE.RingGeometry(BAND_R - 0.035, BAND_R, 48), leather);
+    edge.rotation.x = -Math.PI / 2;
+    edge.scale.set(ELL_X, ELL_Z, 1);
+    edge.position.y = ey * BAND_H / 2;
+    g.add(edge);
+  }
+  // Centre plate at the front (+Z): flat gold backing + textured face
+  // plane, sitting on the band surface.
+  const frontZ = BAND_R * ELL_Z; // 0.41
+  const centreBack = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.02), gold);
+  centreBack.position.set(0, 0.02, frontZ + 0.045);
   g.add(centreBack);
   const centre = new THREE.Mesh(new THREE.PlaneGeometry(0.51, 0.41), plate);
-  centre.position.set(0, 0.02, 0.645);
+  centre.position.set(0, 0.02, frontZ + 0.06);
   g.add(centre);
+  // Flat side plates + flat gem discs, tangent to the band.
+  const onBand = (a, lift) => new THREE.Vector3(
+    Math.sin(a) * (BAND_R * ELL_X + lift), 0, Math.cos(a) * (BAND_R * ELL_Z + lift));
   for (const sx of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.05), gold);
-    side.position.set(sx * 0.48, 0, 0.34);
-    side.rotation.y = sx * 0.75;
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.24), gold);
+    side.position.copy(onBand(sx * 0.95, 0.012));
+    side.rotation.y = sx * 0.95;
     g.add(side);
-    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), gems);
-    gem.position.set(sx * 0.34, 0.05, 0.56);
+    const gem = new THREE.Mesh(new THREE.CircleGeometry(0.07, 20), gems);
+    gem.position.copy(onBand(sx * 0.62, 0.015));
+    gem.position.y = 0.05;
+    gem.rotation.y = sx * 0.62;
     g.add(gem);
   }
   g.scale.setScalar(1.08);
@@ -8090,31 +8181,23 @@ function segCanvasTex(w, h, draw) {
 }
 function buildInterviewSet() {
   const g = new THREE.Group(); g.position.set(0, 0, 70);
+  // Plain flat backdrop, no logo, no lighting gradient (Kyle, Dec 13).
+  // Canvas fallback is flat even dark; generated wallpaper replaces it.
+  // MeshBasicMaterial is unlit, so set lighting adds no hotspot.
   const backdropTex = segCanvasTex(1024, 448, (x, w, h) => {
-    x.fillStyle = '#101018'; x.fillRect(0, 0, w, h);
-    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
-      const px = c * 256 + (r % 2 ? 60 : 10), py = r * 112 + 18;
-      x.fillStyle = (r + c) % 2 ? '#e11d2e' : '#f5b301';
-      x.font = '900 54px Arial'; x.fillText('FWF', px, py + 52);
-      x.fillStyle = 'rgba(255,255,255,0.75)'; x.font = '700 13px Arial';
-      x.fillText('FELINE WRESTLING FED.', px, py + 78);
-      // paw print
-      x.fillStyle = 'rgba(255,255,255,0.5)';
-      x.beginPath(); x.ellipse(px + 190, py + 42, 17, 13, 0, 0, 7); x.fill();
-      for (const [ox, oy] of [[-24, -14], [-8, -22], [9, -22], [24, -13]]) {
-        x.beginPath(); x.ellipse(px + 190 + ox, py + 42 + oy, 7, 9, 0, 0, 7); x.fill();
-      }
-    }
+    x.fillStyle = '#17171b'; x.fillRect(0, 0, w, h);
   });
-  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(15, 6.6),
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(16, 6.6),
     new THREE.MeshBasicMaterial({ map: backdropTex }));
-  backdrop.position.set(0, 3.3, -2.6); g.add(backdrop);
+  backdrop.position.set(-0.5, 3.3, -2.6);
+  backdrop.rotation.y = 0.09; // slight angle (Kyle, Dec 13)
+  g.add(backdrop);
   g.userData.backdropMat = backdrop.material;
   segBox(g, 15.4, 0.25, 0.25, 0, 6.7, -2.6, segMat(0x2a2a34));
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 12), segMat(0x1a1a22));
   g.userData.floorMat = floor.material;
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; g.add(floor);
-  const platform = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.5, 0.4, 28), segMat(0x8c1220));
+  const platform = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.5, 0.4, 28), segMat(0x17171c));
   g.userData.platformMat = platform.material;
   platform.position.y = 0.2; g.add(platform);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.06, 8, 40), segMat(0xf5b301, { emissive: 0x664d00 }));
@@ -8365,14 +8448,7 @@ function _setChair() {
   return { g, pieces, bodyH: [w / 2, 0.9, w / 2], bodyY: 0.9 };
 }
 function _setPlant() {
-  const r = 0.5, h = 0.65, g = new THREE.Group();
-  g.add(_mesh(new THREE.CylinderGeometry(r, r * 0.78, h, 12), PROP_MATS.terra, 0, h / 2, 0));
-  g.add(_mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.06, 12), PROP_MATS.soil, 0, h - 0.03, 0));
-  for (let i = 0; i < 3; i++) {
-    const a = i * 2.1;
-    const leaf = _mesh(new THREE.ConeGeometry(0.42, 1.3, 6), PROP_MATS.foliage, Math.cos(a) * 0.4, h + 0.75, Math.sin(a) * 0.4);
-    leaf.rotation.z = Math.cos(a) * 0.45; leaf.rotation.x = -Math.sin(a) * 0.45; g.add(leaf);
-  }
+  const r = 0.5, h = 0.65, g = buildPlantGeometry(r, h);
   const pieces = [];
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
@@ -8529,8 +8605,8 @@ upgradeTexture('assets/textures/ringmat.webp', (tex) => {
     m.map = tex; m.color.set(0x555a66); m.needsUpdate = true;
   }
 });
-_setTexUpgrade('assets/textures/apron.webp', [
-  SEGMENT_SETS.interview.group.userData.platformMat], 1, 1);
+// Interview platform stays plain dark — the MEOW IS WAR apron banner
+// belongs on the ring skirt, not squashed across the platform top.
 _setTexUpgrade('assets/textures/props/cratewood.webp', [
   SEGMENT_SETS.corridor.group.userData.doorMat,
   SEGMENT_SETS.locker.group.userData.benchMat,
@@ -9088,9 +9164,8 @@ function animate() {
   updateCrowdWave();
   updateSelectPreviews(dt); // character select live previews (setup only)
 
-  // Scrolling apron text (procedural fallback only; the generated banner
-  // stays put — scrolling it reintroduced the ugly repeat, Kyle Dec 13).
-  if (typeof apronUpgraded === 'undefined' || !apronUpgraded) apronTexture.offset.x -= dt * 0.06;
+  // Apron banner stays put — single MEOW IS WAR banner per side, no
+  // repeat, no scroll (Kyle, Dec 13).
   // Titantron: slow FWF scroll across the procedural screen + shimmer.
   // The generated stage-screen texture stays put (no scroll).
   if (typeof stageScreenUpgraded === 'undefined' || !stageScreenUpgraded) {

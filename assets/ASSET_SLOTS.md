@@ -266,3 +266,18 @@ buttons; tap cat = start), only Story Mode + Multiplayer 1v1 offered
 `assets/textures/icons/{icon-story,icon-multi,menu-icons}.webp`, and
 procedural menu music (112 BPM minor groove, mute toggle in the header,
 `__fwfArena.test.sfx.menuMusic()`).
+
+Apron + worn belt (Kyle, Dec 13, later): apron is now MEOW IS WAR —
+black curtain, distressed red/white/red slab letters (RAW IS WAR ring),
+generated banner verified letter-exact and cropped to apron aspect in
+`assets/textures/apron.webp` (2048x336), single banner per side, no
+repeat/scroll; procedural canvas fallback draws the same words. Ropes
+stay red, mat surround darkened, ring logo kept. Worn belt flattened
+entirely: thin elliptical strap band + flat centre/side plates + flat
+gem discs (no torus), same generated belt textures and size.
+Interview backdrop (Kyle, Dec 13, later): plain flat wallpaper, no logo,
+no lighting gradient (`assets/textures/interview-backdrop.webp`, unlit
+MeshBasicMaterial, backdrop plane angled slightly). Plant geometry
+rebuilt: individual bent leaves on curved stems in layered rings,
+rimmed tapered pot + saucer + soil, foliage texture v2; break pieces
+unchanged.
