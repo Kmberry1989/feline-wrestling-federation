@@ -892,7 +892,7 @@ scene.add(barricadesGroup);
 
 function makeBarricade(length) {
   const g = new THREE.Group();
-  const h = 0.95 * S, thick = 0.06 * S;
+  const h = 0.68 * S, thick = 0.06 * S; // 2.04 m top rail — waist/chest height on front-row crowd (lowered Dec 13, was 2.85 m)
   const railGeoH = new THREE.BoxGeometry(length, 0.07 * S, thick);
   const top = new THREE.Mesh(railGeoH, M.barricade);
   top.position.y = h; top.castShadow = true;
@@ -928,8 +928,8 @@ function makeBarricade(length) {
   place(makeBarricade(segLen), -D,  (gapHalf + segLen / 2), Math.PI / 2);
   place(makeBarricade(segLen), -D, -(gapHalf + segLen / 2), Math.PI / 2);
   // Crowd banner on the front (+Z) barricade, facing the home camera.
-  const crowdBannerMesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * S, 0.67 * S), M.crowdBanner);
-  crowdBannerMesh.position.set(0, 0.5 * S, D + 0.06 * S);
+  const crowdBannerMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.67 * S, 0.56 * S), M.crowdBanner);
+  crowdBannerMesh.position.set(0, 0.36 * S, D + 0.06 * S);
   crowdBannerMesh.name = 'crowdBanner';
   barricadesGroup.add(crowdBannerMesh);
 }
@@ -1325,8 +1325,10 @@ const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: n
       const a = (i / count) * Math.PI * 2 + ri * 0.11 + (rnd() - 0.5) * 0.03;
       let da = Math.abs(((a - Math.PI) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
       if (da < 0.40) continue; // entrance ramp / stage gap (west)
+      const rr = row.r + (rnd() - 0.5) * 0.3;
+      const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); // square perimeter
       people.push({
-        a, r: row.r + (rnd() - 0.5) * 0.3, baseY: row.y, row: ri,
+        a, r: sq, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: row.y, row: ri,
         variant: Math.floor(rnd() * 12), phase: rnd() * Math.PI * 2,
         scale: 0.92 + rnd() * 0.16, hidden: false, frame: 0,
       });
@@ -1399,6 +1401,29 @@ const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: n
   // assigned to them is composited onto their blank boards at load.
   // Expressions react to the match (see crowdReact). Missing files just
   // leave the generic cutout in that seat — the game never breaks.
+  // Body-height normalization (Kyle, Dec 13): source images weren't scaled
+  // alike, and sign poses shrink the body to fit the board in frame.
+  // Measured from the atlases (alpha bbox, feet at cell y=500, target body
+  // height 469px of the 512px cell): corr = 469 / median non-sign body
+  // height; signCorr = 469 / sign-pose body height EXCLUDING the board
+  // rect, per sign pose. Sign-holders are a fixed subset (spread by seat
+  // index) who always hold signs on the taller scaled plane; everyone else
+  // never enters sign pose. Body size stays constant across pose flips.
+  const PEOPLE_SCALE = {
+    kyle:            { corr: 0.998, signCorr: [1.136, 1.009] },
+    jonah:           { corr: 1.024, signCorr: [1.241, 1.033] },
+    vickie:          { corr: 0.996, signCorr: [1.161, 1.063] },
+    rochelle:        { corr: 1.000, signCorr: [1.045, 1.130] },
+    don:             { corr: 0.977, signCorr: [1.172, 1.081] },
+    lynn:            { corr: 1.011, signCorr: [1.026, 1.068] },
+    berry:           { corr: 0.998, signCorr: [1.020, 1.052] },
+    matthew:         { corr: 1.009, signCorr: [1.033, 1.254] },
+    eric:            { corr: 1.073, signCorr: [1.147, 1.029] },
+    'bethany-caleb': { corr: 0.996, signCorr: [1.111, 1.011] },
+    william:         { corr: 1.000, signCorr: [1.109, 1.059] },
+    kristen:         { corr: 1.013, signCorr: [1.147, 1.133] },
+  };
+  const PEOPLE_SIGN_HOLDERS = new Set([0, 3, 6, 9]); // manifest order; seats are spread evenly, so these land around the ring
   const signHolderSet = new Set(cutoutCrowd.signs.map((sg) => sg.person));
   const seatCandidates = frontRow.filter((pp) => !signHolderSet.has(pp))
     .sort((x, y) => x.a - y.a);
@@ -1434,7 +1459,7 @@ const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: n
             tex.needsUpdate = true;
           };
           signImg.src = CROWD_SIGNS[i % CROWD_SIGNS.length].src;
-          const w = person.wide ? 3.1 : 2.4, h = person.wide ? 3.4 : 3.2; // full-body vs waist-up generics
+          const w = 3.3, h = 4.4; // standard plane for all 12 (pair included); sign-holders scale this up per pose (signCorr) so the board extends above a full-size body
           const m = new THREE.Mesh(
             new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0),
             new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, toneMapped: false }));
@@ -1443,11 +1468,18 @@ const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: n
           slot.hidden = true; // generic cutout steps aside
           crowdGroup.add(m);
           const byCat = {};
-          for (const pose of person.poses) (byCat[pose.cat] = byCat[pose.cat] || []).push(pose.cell);
+          for (const pose of person.poses) {
+            const arr = (byCat[pose.cat] = byCat[pose.cat] || []);
+            arr.push({ cell: pose.cell, idx: arr.length });
+          }
+          const scaleInfo = PEOPLE_SCALE[person.slug] || { corr: 1, signCorr: [1, 1] };
+          const signHolder = PEOPLE_SIGN_HOLDERS.has(i);
           cutoutCrowd.realPeople.push({
             slug: person.slug, name: person.name, mesh: m, tex, slot, byCat,
-            cols: man.cols, rows: man.rows, expr: 'cheer', frame: i % 3,
-            phase: rnd() * Math.PI * 2, signOffset: i / n, index: i,
+            cols: man.cols, rows: man.rows, expr: signHolder ? 'sign' : 'cheer', frame: i % 3,
+            phase: rnd() * Math.PI * 2, index: i, signHolder,
+            corr: scaleInfo.corr, signCorr: scaleInfo.signCorr, curScale: scaleInfo.corr,
+            idleExpr: 'cheer', nextExprAt: Math.random() * 3,
           });
           cutoutCrowd.peopleLoaded++;
         };
@@ -1463,7 +1495,7 @@ function updateCutoutCrowd(now, cheering) {
   const { people, signs, photos, mesh, signMesh } = cutoutCrowd;
   if (!mesh) return;
   // 2-frame arm swap at a stiff retro rate (faster while cheering).
-  if (now - _cutoutFrameAt > (cheering ? 0.16 : 0.28)) {
+  if (now - _cutoutFrameAt > (cheering ? 0.3 : 0.5)) { // slowed Dec 13 — was 0.16/0.28, read frantic
     _cutoutFrameAt = now;
     const uvOff = cutoutCrowd._uvOff;
     people.forEach((p, i) => {
@@ -1475,15 +1507,15 @@ function updateCutoutCrowd(now, cheering) {
     mesh.geometry.attributes.aUvOffset.needsUpdate = true;
   }
   const bobAmp = cheering ? 0.20 : 0.045;
-  const bobSpeed = cheering ? 7 : 2.2;
+  const bobSpeed = cheering ? 4.5 : 1.5;
   const bobOf = (p) => {
-    const wave = Math.max(0, Math.sin(now * (cheering ? 7 : 2) + p.a * 3)); // joins the bowl wave
+    const wave = Math.max(0, Math.sin(now * (cheering ? 4.5 : 1.4) + p.a * 3)); // joins the bowl wave
     return Math.abs(Math.sin(now * bobSpeed + p.phase)) * bobAmp * (0.55 + wave * (cheering ? 0.9 : 0.45));
   };
   people.forEach((p, i) => {
-    _cutoutDummy.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p), Math.sin(p.a) * p.r);
-    _cutoutDummy.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (cheering ? 3.4 : 1.4) + p.phase) * (cheering ? 0.09 : 0.035));
-    const s = p.hidden ? 0.0001 : p.scale;
+    _cutoutDummy.position.set(p.x, p.baseY + bobOf(p), p.z);
+    _cutoutDummy.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (cheering ? 2.2 : 1.0) + p.phase) * (cheering ? 0.09 : 0.035));
+    const s = p.hidden ? 0.0001 : p.scale * 0.82; // generics shrink a touch so heads match the scaled-up real people
     _cutoutDummy.scale.set(s, s, s);
     _cutoutDummy.updateMatrix();
     mesh.setMatrixAt(i, _cutoutDummy.matrix);
@@ -1491,42 +1523,53 @@ function updateCutoutCrowd(now, cheering) {
   mesh.instanceMatrix.needsUpdate = true;
   signs.forEach((s, i) => {
     const p = s.person;
-    _cutoutDummy.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p) + 3.12 * p.scale, Math.sin(p.a) * p.r);
-    _cutoutDummy.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * 3 + s.phase) * 0.16);
-    const ss = p.hidden ? 0.0001 : 1;
+    _cutoutDummy.position.set(p.x, p.baseY + bobOf(p) + 3.12 * p.scale * 0.82, p.z);
+    _cutoutDummy.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * 2 + s.phase) * 0.16);
+    const ss = p.hidden ? 0.0001 : 0.9;
     _cutoutDummy.scale.set(ss, ss, ss);
     _cutoutDummy.updateMatrix();
     signMesh.setMatrixAt(i, _cutoutDummy.matrix);
   });
   signMesh.instanceMatrix.needsUpdate = true;
-  // Real people: expression from the crowd mood (match reactions), else
-  // a rotating sign pose (~3 of 12 holding signs at once), else cheer.
-  // Poses flip at the same retro rate as the generic crowd.
+  // Real people: fixed sign-holders always hold signs (flip between their
+  // 2 sign poses); the other 8 react to the crowd mood, else cheer.
+  // Poses flip at the same slowed rate as the generic crowd.
   const mood = cutoutCrowd.mood;
   const moodActive = now < mood.until;
   for (const rp of cutoutCrowd.realPeople) {
-    let expr = 'cheer';
-    if (moodActive && mood.kind === 'shock') expr = 'shock';
-    else if (moodActive && mood.kind === 'fall') expr = ['boo', 'sad', 'cheer'][rp.index % 3];
-    else if (((now / 9 + rp.signOffset) % 1) < 0.25) expr = 'sign';
+    // Idle rotation (Kyle, Dec 13: use all expressions): non-sign people
+    // cycle cheer/boo/shock/sad on independent timers, mostly cheer, so
+    // the crowd always shows variety. Match reactions override below.
+    if (!rp.signHolder && now > rp.nextExprAt) {
+      const r = Math.random();
+      rp.idleExpr = r < 0.55 ? 'cheer' : r < 0.70 ? 'boo' : r < 0.85 ? 'shock' : 'sad';
+      rp.nextExprAt = now + 2.5 + Math.random() * 2.5;
+    }
+    let expr = rp.signHolder ? 'sign' : rp.idleExpr;
+    if (!rp.signHolder && moodActive && mood.kind === 'shock') expr = 'shock';
+    else if (!rp.signHolder && moodActive && mood.kind === 'fall') expr = ['boo', 'sad', 'cheer'][rp.index % 3];
     if (expr !== rp.expr) { rp.expr = expr; rp.frame = 0; rp.poseAt = 0; }
-    if (!rp.poseAt || now - rp.poseAt > (cheering ? 0.16 : 0.28)) {
+    if (!rp.poseAt || now - rp.poseAt > (cheering ? 0.3 : 0.5)) {
       rp.poseAt = now;
       rp.frame++;
       const cells = rp.byCat[rp.expr] || rp.byCat.cheer;
-      const cell = cells[rp.frame % cells.length];
-      rp.tex.offset.set(cell[0] / rp.cols, 1 - (cell[1] + 1) / rp.rows);
+      const pose = cells[rp.frame % cells.length];
+      rp.tex.offset.set(pose.cell[0] / rp.cols, 1 - (pose.cell[1] + 1) / rp.rows);
+      // Body-height normalization: sign poses scale the whole plane up so
+      // the body (board excluded) matches everyone else; feet stay planted
+      // because the plane pivot is at the base.
+      rp.curScale = rp.expr === 'sign' ? (rp.signCorr[pose.idx] || 1) : rp.corr;
     }
     const p = rp.slot;
     const excited = cheering || rp.expr === 'cheer' || rp.expr === 'sign';
-    rp.mesh.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p) * (excited ? 1 : 0.3), Math.sin(p.a) * p.r);
+    rp.mesh.position.set(p.x, p.baseY + bobOf(p) * (excited ? 1 : 0.3), p.z);
     rp.mesh.rotation.order = 'YZX';
-    rp.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (excited ? 3.4 : 1.2) + rp.phase) * (excited ? 0.07 : 0.02));
-    rp.mesh.scale.setScalar(p.scale);
+    rp.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (excited ? 2.2 : 0.9) + rp.phase) * (excited ? 0.07 : 0.02));
+    rp.mesh.scale.setScalar(rp.curScale); // fixed per-person scale — no random seat variation
   }
   for (const ph of photos) {
     const p = ph.person;
-    ph.mesh.position.set(Math.cos(p.a) * p.r, p.baseY + bobOf(p), Math.sin(p.a) * p.r);
+    ph.mesh.position.set(p.x, p.baseY + bobOf(p), p.z);
     ph.mesh.rotation.order = 'YZX';
     ph.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * 2 + p.phase) * 0.04);
     ph.mesh.scale.setScalar(p.scale);
@@ -1547,7 +1590,7 @@ function updateCrowdWave() {
   const now = performance.now() / 1000;
   const cheering = Entrance.active || now < crowdCheerUntil;
   const amp = (cheering ? 0.22 : 0.05) * S;
-  const speed = cheering ? 7 : 2;
+  const speed = cheering ? 4.5 : 1.4;
   const arr = crowdPoints.geometry.attributes.position.array;
   for (let i = 0; i < crowdBaseY.length; i++) {
     arr[i * 3 + 1] = crowdBaseY[i] + Math.sin(now * speed + crowdWavePhase[i]) * amp;
@@ -1667,7 +1710,7 @@ for (const c of cornerSigns) {                                        // posts
 { // barricades: one box per side (-X side split around the ramp gap).
   // Lengths match the visual rails: full span on +Z/-Z, one rail-thickness
   // short on +X/-X, so the corner boxes abut instead of overlapping.
-  const BAR_H = 0.95 * S; // visual rail height (the mesh stays low)
+  const BAR_H = 0.68 * S; // visual rail height (the mesh stays low)
   const WALL_H = 8 * S; // physics wall height (12 m): launched cats arc
   // over a 1.4 m rail, so the solid wall runs tall and only the visual
   // stays a guardrail. The -X ramp gap below is still the only way out.
@@ -6356,6 +6399,29 @@ function catMoveClip(cat, speed) {
 //   idle                    -> 'idle' / 'stand'
 // One-shots (grab = left paw attack, throw = attack forward leap) still
 // fire from the move functions, not here.
+// Neck counter-rotation (Kyle, Dec 13): every cat's neck sits turned
+// slightly left in ALL animations. Measured in the blend file: the rig's
+// rest pose itself carries the turn — Head bone X-axis rotated 12.8 deg,
+// Neck 7.5 deg, Neck1 3.5 deg, Spine3 ~1 deg — so every clip inherits it.
+// Counter with a constant rotation about world up, distributed across
+// Neck/Neck1/Head so it doesn't kink, applied after each mixer update.
+let NECK_COUNTER_DEG = -12; // negative = turn right, cancelling the left bias
+const _neckQ = new THREE.Quaternion(), _neckParentQ = new THREE.Quaternion(), _neckLocalQ = new THREE.Quaternion();
+const _UP = new THREE.Vector3(0, 1, 0);
+function applyNeckCounter(root) {
+  if (!root || !NECK_COUNTER_DEG) return;
+  if (!root._neckBones) {
+    root._neckBones = ['Neck', 'Neck1', 'Head'].map((n) => root.getObjectByName(n)).filter(Boolean);
+  }
+  const weights = [0.4, 0.3, 0.3];
+  root._neckBones.forEach((bone, i) => {
+    if (!bone.parent) return;
+    bone.parent.getWorldQuaternion(_neckParentQ);
+    _neckQ.setFromAxisAngle(_UP, THREE.MathUtils.degToRad(NECK_COUNTER_DEG * weights[i]));
+    _neckLocalQ.copy(_neckParentQ).invert().multiply(_neckQ).multiply(_neckParentQ);
+    bone.quaternion.premultiply(_neckLocalQ);
+  });
+}
 function updateCatClips() {
   const now = performance.now() / 1000;
   for (const cat of cats) {
@@ -6502,7 +6568,7 @@ function updateSelectPreviews(dt) {
   if (panel.hidden || Match.state !== 'setup') return;
   for (const [cat, pv] of [...selectPreviews.entries()]) {
     if (!cats.includes(cat)) { disposeSelectPreview(cat); continue; }
-    if (pv.mixer) pv.mixer.update(dt);
+    if (pv.mixer) { pv.mixer.update(dt); applyNeckCounter(pv.group); }
     pv.group.rotation.y += dt * 0.5; // slow turntable
     const cw = pv.canvas.clientWidth, ch = pv.canvas.clientHeight;
     if (cw > 0 && ch > 0 && (cw !== pv._w || ch !== pv._h)) {
@@ -6766,7 +6832,7 @@ function animate() {
     world.step(1 / 60, dt, 3);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
-    for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
+    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
     updateHUD();
   } else if (mpIsGuestFighting()) {
     // Multiplayer guest: the host owns the sim — pose from the snapshot
@@ -6774,7 +6840,7 @@ function animate() {
     mpApplySnapshots(dt);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
-    for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
+    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
     mpSendGuestInput(dt);
     updateTouch(dt);
     updateHUD();
@@ -6784,7 +6850,7 @@ function animate() {
     world.step(1 / 60, dt, 3);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
-    for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
+    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
     updatePlayer(dt);
     updateTouch(dt);
     for (const cat of cats) if (!cat.isPlayer || cat.aiOverride) updateAI(cat, dt);
@@ -6925,6 +6991,7 @@ window.__fwfArena = {
     spawnDummy: (n) => spawnTestDummies(n),
     removeAllCats: () => [...cats].forEach(removeCat),
     catNames: () => cats.map((c) => c.name),
+    setNeckCounter: (deg) => { NECK_COUNTER_DEG = deg; return NECK_COUNTER_DEG; },
     catState: (name) => {
       const c = findCat(name);
       if (!c) return null;
@@ -6967,7 +7034,7 @@ window.__fwfArena = {
           world.step(1 / 60, dt, 3);
           for (const cat of cats) syncCatVisual(cat);
           updateCatClips();
-          for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
+          for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
           updateHUD();
           updateRumble(dt); updateRopes(dt);
           continue;
@@ -6976,7 +7043,7 @@ window.__fwfArena = {
           mpApplySnapshots(dt);
           for (const cat of cats) syncCatVisual(cat);
           updateCatClips();
-          for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
+          for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
           mpSendGuestInput(dt);
           updateTouch(dt);
         } else {
@@ -6984,7 +7051,7 @@ window.__fwfArena = {
           world.step(1 / 60, dt, 3);
           for (const cat of cats) syncCatVisual(cat);
           updateCatClips();
-          for (const cat of cats) if (cat.mixer) cat.mixer.update(dt);
+          for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
           updatePlayer(dt);
           updateTouch(dt);
           for (const cat of cats) if (!cat.isPlayer || cat.aiOverride) updateAI(cat, dt);
