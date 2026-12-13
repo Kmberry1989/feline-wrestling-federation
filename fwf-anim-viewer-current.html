@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FWF Animation Viewer — Current Clips on Nicer Models</title>
+<style>
+  :root{
+    --bg:#0d0f14; --panel:#161a22; --panel2:#1d222d; --line:#2a3040;
+    --text:#e8ecf4; --muted:#98a2b5; --accent:#f2b134; --accent2:#3d7dd9;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    overflow:hidden;}
+  #app{display:flex;flex-direction:column;height:100dvh;}
+  header{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:10px 14px;
+    background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap;}
+  header h1{font-size:16px;margin:0;letter-spacing:.04em;white-space:nowrap;}
+  header h1 .fwf{color:var(--accent);}
+  header .sub{font-size:12px;color:var(--muted);}
+  #catPicker{display:flex;gap:6px;flex-wrap:wrap;}
+  .pick{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:999px;padding:7px 14px;font-size:14px;cursor:pointer;}
+  .pick.active{background:var(--accent);border-color:var(--accent);color:#1a1405;font-weight:600;}
+  #clipToggle{margin-left:auto;display:none;}
+  main{flex:1 1 auto;display:flex;min-height:0;position:relative;}
+  #stage{flex:1 1 auto;position:relative;min-width:0;}
+  #stage canvas{display:block;width:100%;height:100%;touch-action:none;}
+  #nowPlaying{position:absolute;left:12px;top:10px;background:rgba(13,15,20,.72);
+    border:1px solid var(--line);border-radius:10px;padding:8px 12px;pointer-events:none;max-width:82%;}
+  #nowPlaying .clip{font-size:16px;font-weight:600;word-break:break-word;text-transform:capitalize;}
+  #nowPlaying .meta{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.45;}
+  #note{position:absolute;left:12px;bottom:10px;background:rgba(13,15,20,.72);
+    border:1px solid var(--line);border-radius:10px;padding:7px 11px;pointer-events:none;
+    font-size:12px;color:var(--muted);max-width:min(520px,86%);}
+  aside{flex:0 0 320px;display:flex;flex-direction:column;background:var(--panel);
+    border-left:1px solid var(--line);min-height:0;}
+  #searchWrap{padding:10px;border-bottom:1px solid var(--line);}
+  #search{width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--text);font-size:14px;outline:none;}
+  #search:focus{border-color:var(--accent2);}
+  #clipCount{font-size:12px;color:var(--muted);margin-top:6px;}
+  #clipList{flex:1 1 auto;overflow-y:auto;padding:6px 6px 14px;-webkit-overflow-scrolling:touch;}
+  .groupTitle{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
+    padding:12px 8px 5px;}
+  .clipBtn{display:flex;justify-content:space-between;align-items:baseline;gap:8px;width:100%;
+    text-align:left;appearance:none;border:0;background:transparent;color:var(--text);
+    padding:8px;border-radius:8px;font-size:14px;cursor:pointer;text-transform:capitalize;}
+  .clipBtn:hover{background:var(--panel2);}
+  .clipBtn.active{background:var(--accent2);color:#fff;}
+  .clipBtn .dur{font-size:12px;color:var(--muted);flex:0 0 auto;font-variant-numeric:tabular-nums;}
+  .clipBtn.active .dur{color:#dbe7fb;}
+  #transport{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:10px 14px;
+    background:var(--panel);border-top:1px solid var(--line);flex-wrap:wrap;}
+  .tbtn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:8px;min-width:42px;height:40px;padding:0 12px;font-size:14px;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;}
+  .tbtn.active{background:var(--accent);border-color:var(--accent);color:#1a1405;font-weight:600;}
+  #playBtn{min-width:52px;}
+  #scrub{flex:1 1 140px;accent-color:var(--accent);height:40px;}
+  #timeLabel{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  #speedGroup{display:flex;gap:4px;}
+  #speedGroup .tbtn{min-width:0;padding:0 9px;height:34px;font-size:13px;}
+  #overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(13,15,20,.82);z-index:5;text-align:center;padding:24px;}
+  #overlay[hidden]{display:none;}
+  #overlay .box{max-width:460px;}
+  #overlay .big{font-size:18px;font-weight:600;margin-bottom:8px;}
+  #overlay .small{font-size:14px;color:var(--muted);line-height:1.5;word-break:break-word;}
+  .spin{width:34px;height:34px;margin:0 auto 14px;border-radius:50%;
+    border:3px solid var(--line);border-top-color:var(--accent);animation:sp 0.9s linear infinite;}
+  @keyframes sp{to{transform:rotate(360deg);}}
+  @media (max-width:760px){
+    header h1{font-size:14px;}
+    header .sub{display:none;}
+    #clipToggle{display:inline-flex;margin-left:auto;}
+    aside{position:absolute;right:0;top:0;bottom:0;width:min(320px,86vw);z-index:4;
+      transform:translateX(105%);transition:transform .22s ease;box-shadow:-8px 0 24px rgba(0,0,0,.45);}
+    aside.open{transform:translateX(0);}
+    #transport{gap:7px;padding:8px 10px;}
+    #speedGroup{order:5;width:100%;justify-content:flex-start;}
+    #nowPlaying .clip{font-size:14px;}
+    #note{display:none;}
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1><span class="fwf">FWF</span> Animation Viewer</h1>
+    <span class="sub">Current game clips on the nicer models</span>
+    <nav id="catPicker" aria-label="Cat picker">
+      <button class="pick active" data-cat="Moxie">Moxie</button>
+      <button class="pick" data-cat="Mabel">Mabel</button>
+      <button class="pick" data-cat="Margo">Margo</button>
+    </nav>
+    <button id="clipToggle" class="tbtn" aria-label="Toggle clip list">Clips</button>
+  </header>
+  <main>
+    <section id="stage">
+      <div id="nowPlaying">
+        <div class="clip" id="npClip">Loading…</div>
+        <div class="meta" id="npMeta"></div>
+      </div>
+      <div id="note">Inspection only: the game&rsquo;s current original clips, retargeted in-browser onto the nicer rigs. Not used in the game.</div>
+      <div id="overlay">
+        <div class="box">
+          <div class="spin" id="ovSpin"></div>
+          <div class="big" id="ovTitle">Loading cats and animations</div>
+          <div class="small" id="ovText">Fetching the nicer models and the current 30-clip set…</div>
+        </div>
+      </div>
+    </section>
+    <aside id="panel">
+      <div id="searchWrap">
+        <input id="search" type="search" placeholder="Search clips…" autocomplete="off">
+        <div id="clipCount"></div>
+      </div>
+      <div id="clipList"></div>
+    </aside>
+  </main>
+  <footer id="transport">
+    <button id="prevBtn" class="tbtn" title="Previous clip" aria-label="Previous clip">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg>
+    </button>
+    <button id="playBtn" class="tbtn" title="Play / pause (space)" aria-label="Play or pause">
+      <svg id="playIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg>
+    </button>
+    <button id="nextBtn" class="tbtn" title="Next clip" aria-label="Next clip">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z"/></svg>
+    </button>
+    <input id="scrub" type="range" min="0" max="1" step="0.01" value="0" aria-label="Scrub">
+    <span id="timeLabel">0.00 / 0.00s</span>
+    <button id="loopBtn" class="tbtn active" title="Loop">Loop</button>
+    <button id="neckBtn" class="tbtn active" title="Neck counter-rotation, same as the game">Neck fix</button>
+    <button id="skelBtn" class="tbtn" title="Show skeleton">Skeleton</button>
+    <button id="wireBtn" class="tbtn" title="Wireframe">Wireframe</button>
+    <div id="speedGroup" aria-label="Playback speed"></div>
+  </footer>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+// Nicer models (unused by the game) + the game's CURRENT original clips,
+// pooled from the three original cat GLBs and morecatanimations.glb.
+// The clips live on a 33-bone rig; the nicer models carry metarigs, so
+// each frame the source rig is posed by the clip and its bone rotations
+// are retargeted onto the nicer rig as world-space deltas from rest pose
+// (rest-pose corrected). Root travel is stripped like the game (in place),
+// root height bob is kept. This is an inspection retarget, not a shipped
+// animation set.
+const CATS = ['Moxie', 'Mabel', 'Margo'];
+const NICER_URLS = {
+  Moxie: 'assets/cats/Moxie-nicer.glb',
+  Mabel: 'assets/cats/Mabel-nicer.glb',
+  Margo: 'assets/cats/Margo-nicer.glb',
+};
+const SOURCE_URLS = {
+  Moxie: 'assets/cats/Moxie.glb',
+  Mabel: 'assets/cats/Mabel.glb',
+  Margo: 'assets/cats/Margo.glb',
+  More: 'assets/animations/morecatanimations.glb',
+};
+// Same UUID -> label table as fwf-arena.html (CAT_LABELS).
+const CAT_LABELS = {
+  Mabel: {
+    '1cf7270f-6184-4446-95fb-65b6e74a7b31': 'walk',
+    '1fe05240-ee28-48bc-8e22-47cf4258a154': 'eat',
+    '67621291-ce2b-4c4d-a1ee-ee78487d16db': 'running leap',
+    'c0c27724-a025-4dfe-a20b-8591afd76fc2': 'trot',
+    'ca2e3dda-fccd-4b09-a631-44ccf0c1f780': 'gallop',
+    'd200fef0-3ff1-4b3e-a7ea-850bbec5ed9d': 'sit',
+    'da96478c-5ab8-4c52-be99-b2e35e4d73db': 'scratch furniture',
+    'f0ae8d58-b419-4d60-9135-c2508b4d5cfe': 'stand',
+    'f7f21fc2-9642-4041-adeb-fab4c47e6e1d': 'start walk',
+    'f849bf50-4d55-47bc-9988-523744d205e1': 'laying'
+  },
+  Margo: {
+    '2f2bdf5a-4a96-4110-b596-cd2c0e1dd9b7': 'from laying to sitting',
+    '1acdce41-81f6-41ca-8592-f8ae3c2023b9': 'slow walk',
+    '3257fce3-6380-453b-8ccd-673700cd6892': 'defensive scared',
+    '3ad68afe-e66c-47e0-995f-56023f277c1c': 'distracted',
+    '703cd6d7-9e07-4ff7-a76d-6f9560e6708c': 'sit',
+    '718dfbcc-f495-4f3b-9742-0b4be26f920c': 'start walk',
+    'c6c3a10d-8b34-495a-b022-2ca3ece6d938': 'running leap',
+    'eae36911-ce00-4c14-8788-203c13f9e9a4': 'eat',
+    'ebc35721-0db8-4541-945b-92dc10289338': 'climb over small obstacle',
+    'f673a63d-42fa-4dec-a26b-1476bbbd1b66': 'stop walk'
+  },
+  Moxie: {
+    '037c9b9a-f766-4261-a518-c9ab8725f4e9': 'from laying to sitting',
+    '24a6632d-93da-4e4d-85d6-f41c145946b8': 'gallop',
+    '2bcac494-fe1d-4be4-b948-b69dff552342': 'idle',
+    '2dcfff75-e05d-4b31-a2a9-98c423315956': 'from sitting to idle',
+    '59d9edbe-6a4a-455d-baeb-285fc9f54679': 'laying, getting comfortable',
+    '66d14cc1-b97e-4c84-9f62-c4cc651c8acb': 'turn left',
+    '79e7714f-38e8-4366-9387-369fc07950f6': 'slow walk',
+    'd220d22d-6ee4-458c-a070-ef9b61901bc5': 'start walk',
+    'dbb539d0-ca9c-41de-b7ac-2e1f6768f58b': 'stop walk',
+    'dbc457af-08b9-49ce-8d9c-fd6b5c200c1a': 'excited trot'
+  },
+  More: {
+    '079d4468-b2c8-4df4-8895-227362325c25': 'idle, curious',
+    '132681f1-e799-4695-b008-c9f1c8f05708': 'sneak',
+    '1aad1a61-9661-4343-97d6-2a438afe1273': 'stand on hind legs',
+    '293527ae-4043-432a-bd9d-4b63c5ea762b': 'eat',
+    '660b1d28-d796-42e0-8adb-ff0aa067edde': 'turn in place',
+    '8fe930ba-1fa5-4476-97f0-451837fee110': 'kick dirt up',
+    'a62e2e95-4b7d-4be7-94d2-31fb07587bb7': 'dodge',
+    'c50e95c1-6c24-4f99-bdaa-a76efdb98cce': 'attack forward leap',
+    'cc9a2fba-3a5c-49ab-b224-317d9111f1b1': 'left paw attack',
+    'f43a965a-34a6-4894-bdc1-5dc73f0b5f97': 'right paw attack'
+  }
+};
+// The 14 clips the game actually plays (animation director), in play order.
+const USED_IN_GAME = [
+  'idle', 'slow walk', 'walk', 'trot', 'gallop', 'running leap',
+  'attack forward leap', 'left paw attack', 'right paw attack', 'dodge',
+  'stand on hind legs', 'defensive scared', 'laying', 'from laying to sitting',
+];
+// Original 33-bone rig -> nicer metarig base bones (parents first).
+// Tail has 6 source bones and 4 target bones; 1/2/3/5 are mapped.
+const BONE_MAP = [
+  ['Hips', 'spine'],
+  ['Spine', 'spine.001'],
+  ['Spine1', 'spine.002'],
+  ['Spine2', 'spine.003'],
+  ['Spine3', 'spine.004'],
+  ['Neck', 'spine.005'],
+  ['Neck1', 'spine.006'],
+  ['Head', 'face'],
+  ['Jaw', 'jaw'],
+  ['LeftShoulder', 'shoulder.L'],
+  ['LeftArm', 'upper_arm.L'],
+  ['LeftForeArm', 'forearm.L'],
+  ['LeftFrontFoot', 'hand.L'],
+  ['LeftFrontToeBase', 'f_toe.L'],
+  ['RightShoulder', 'shoulder.R'],
+  ['RightArm', 'upper_arm.R'],
+  ['RightForeArm', 'forearm.R'],
+  ['RightFrontFoot', 'hand.R'],
+  ['RightFrontToeBase', 'f_toe.R'],
+  ['LeftUpLeg', 'thigh.L'],
+  ['LeftLeg', 'shin.L'],
+  ['LeftHindFoot', 'foot.L'],
+  ['LeftHindToeBase', 'r_toe.L'],
+  ['RightUpLeg', 'thigh.R'],
+  ['RightLeg', 'shin.R'],
+  ['RightHindFoot', 'foot.R'],
+  ['RightHindToeBase', 'r_toe.R'],
+  ['Tail1', 'tail.001'],
+  ['Tail2', 'tail.002'],
+  ['Tail3', 'tail.003'],
+  ['Tail5', 'tail.004'],
+];
+const TARGET_H = 1.0;
+
+// ---------- renderer / scene ----------
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x11141b);
+scene.fog = new THREE.Fog(0x11141b, 9, 20);
+
+const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 60);
+camera.position.set(2.2, 1.3, 3.0);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.48, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.7;
+controls.maxDistance = 12;
+controls.maxPolarAngle = Math.PI * 0.52;
+
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x2a2118, 0.95));
+const key = new THREE.DirectionalLight(0xffffff, 2.4);
+key.position.set(3.5, 5.5, 3);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -4; key.shadow.camera.right = 4;
+key.shadow.camera.top = 4; key.shadow.camera.bottom = -4;
+key.shadow.bias = -0.0004;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x9db8ff, 0.9);
+rim.position.set(-4, 2.5, -3.5);
+scene.add(rim);
+
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(7, 64),
+  new THREE.MeshStandardMaterial({ color: 0x1a1f29, roughness: 0.95, metalness: 0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+const grid = new THREE.GridHelper(10, 20, 0x39435a, 0x242b3a);
+grid.position.y = 0.002;
+grid.material.transparent = true;
+grid.material.opacity = 0.55;
+scene.add(grid);
+
+// ---------- state ----------
+const state = {
+  ready: false, cat: 'Moxie', clip: null, clipSource: null, playing: true,
+  loop: true, speed: 1, time: 0, duration: 0,
+  neckFix: true, skeleton: false, wireframe: false,
+  clipNames: [], mappingReport: {},
+};
+const cats = {}; // name -> {slot, scene, bones:{srcName:bone}, restWorld:{}, skeletonHelper, materials}
+let source = null; // {scene, mixer, bones, restWorld, hipsRestY, rawHeight, clipsBySource}
+let orderedClips = []; // [{name, group, duration}]
+let currentAction = null;
+
+const $ = (id) => document.getElementById(id);
+const overlay = $('overlay');
+
+function showError(failed) {
+  $('ovSpin').style.display = 'none';
+  $('ovTitle').textContent = 'Could not load everything';
+  $('ovText').textContent = 'These files did not load: ' + failed.join(', ');
+  overlay.hidden = false;
+}
+
+// GLTFLoader sanitizes node names (dots are stripped: 'spine.001' loads
+// as 'spine001', 'upper_arm.L' as 'upper_armL'), so bone lookup compares
+// names with punctuation removed on both sides.
+function findBone(root, name) {
+  const want = name.replace(/[^\w-]/g, '');
+  let found = null;
+  root.traverse((o) => {
+    if (!found && o.name && o.name.replace(/[^\w-]/g, '') === want) found = o;
+  });
+  return found;
+}
+function geometryBox(root) {
+  const bb = new THREE.Box3();
+  root.traverse((o) => {
+    if (o.isMesh) {
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      bb.union(o.geometry.boundingBox);
+    }
+  });
+  return bb;
+}
+function fitModel(gltfScene) {
+  const gbb = geometryBox(gltfScene);
+  const size = new THREE.Vector3(); gbb.getSize(size);
+  const center = new THREE.Vector3(); gbb.getCenter(center);
+  const s = TARGET_H / (size.y || 1);
+  gltfScene.scale.setScalar(s);
+  gltfScene.position.set(-center.x * s, -gbb.min.y * s, -center.z * s);
+  const materials = new Set();
+  gltfScene.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true; o.frustumCulled = false;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => materials.add(m));
+    }
+  });
+  const slot = new THREE.Group();
+  slot.add(gltfScene);
+  return { slot, materials: [...materials], rawHeight: size.y };
+}
+
+// ---------- retarget ----------
+// Neck counter-rotation, same as the game: constant -12 degrees about
+// world up, split Neck 40% / Neck1 30% / Head 30%. On the nicer rigs
+// those are spine.005 / spine.006 / face.
+const NECK_COUNTER_DEG = -12;
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(),
+      _q3 = new THREE.Quaternion(), _parentQ = new THREE.Quaternion();
+const _UP = new THREE.Vector3(0, 1, 0);
+
+function applyNeckCounter(cat) {
+  const names = ['Neck', 'Neck1', 'Head'];
+  const weights = [0.4, 0.3, 0.3];
+  names.forEach((srcName, i) => {
+    const bone = cat.bones[srcName];
+    if (!bone || !bone.parent) return;
+    bone.parent.updateWorldMatrix(true, false);
+    bone.parent.getWorldQuaternion(_parentQ);
+    _q1.setFromAxisAngle(_UP, THREE.MathUtils.degToRad(NECK_COUNTER_DEG * weights[i]));
+    _q2.copy(_parentQ).invert().multiply(_q1).multiply(_parentQ);
+    bone.quaternion.premultiply(_q2);
+  });
+}
+
+function retarget() {
+  if (!source || !state.ready) return;
+  const cat = cats[state.cat];
+  if (!cat) return;
+  source.scene.updateMatrixWorld(true);
+  for (const [srcName] of BONE_MAP) {
+    const srcBone = source.bones[srcName];
+    const tgtBone = cat.bones[srcName];
+    if (!srcBone || !tgtBone) continue;
+    srcBone.getWorldQuaternion(_q1);                       // animated world
+    _q2.copy(source.restWorld[srcName]).invert();          // rest world inverse
+    _q1.multiply(_q2);                                     // world delta from rest
+    _q1.multiply(cat.restWorld[srcName]);                  // desired target world
+    if (tgtBone.parent) {
+      tgtBone.parent.updateWorldMatrix(true, false);
+      tgtBone.parent.getWorldQuaternion(_parentQ);
+      _q3.copy(_parentQ).invert().multiply(_q1);           // to local
+    } else {
+      _q3.copy(_q1);
+    }
+    tgtBone.quaternion.copy(_q3);
+  }
+  if (state.neckFix) applyNeckCounter(cat);
+  // Root height: keep the Hips Y bob (laying lowers, leaps rise), scaled
+  // from source units into fitted viewer units. X/Z travel stripped,
+  // exactly like the game.
+  const hips = source.bones['Hips'];
+  if (hips && source.rawHeight > 0) {
+    const dy = (hips.position.y - source.hipsRestY) / source.rawHeight;
+    cat.slot.position.y = THREE.MathUtils.clamp(dy, -0.65, 0.65);
+  }
+  cat.slot.updateMatrixWorld(true);
+}
+
+// ---------- loading ----------
+async function loadAll() {
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader();
+  draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+  loader.setDRACOLoader(draco);
+
+  const jobs = [
+    ...CATS.map((name) => ({ kind: 'nicer', name, url: NICER_URLS[name] })),
+    ...Object.keys(SOURCE_URLS).map((name) => ({ kind: 'source', name, url: SOURCE_URLS[name] })),
+  ];
+  const results = await Promise.allSettled(jobs.map((j) => loader.loadAsync(j.url)));
+  const failed = [];
+  const nicer = {}, sources = {};
+  results.forEach((r, i) => {
+    if (r.status !== 'fulfilled') { failed.push(jobs[i].url); return; }
+    if (jobs[i].kind === 'nicer') nicer[jobs[i].name] = r.value;
+    else sources[jobs[i].name] = r.value;
+  });
+  if (failed.length || CATS.some((c) => !nicer[c]) || !sources.Moxie) {
+    showError(failed.length ? failed : ['(incomplete load)']);
+    return;
+  }
+
+  // Source rig: the original Moxie skeleton poses every clip (all four
+  // source files share the same 33-bone rig, as in the game).
+  const srcScene = sources.Moxie.scene;
+  srcScene.updateMatrixWorld(true);
+  const srcBones = {}, srcRestWorld = {};
+  for (const [srcName] of BONE_MAP) {
+    const bone = findBone(srcScene, srcName);
+    if (bone) {
+      srcBones[srcName] = bone;
+      srcRestWorld[srcName] = bone.getWorldQuaternion(new THREE.Quaternion());
+    }
+  }
+  const clipsBySource = {};
+  for (const srcName in sources) {
+    const byLabel = {};
+    for (const clip of sources[srcName].animations || []) {
+      const label = CAT_LABELS[srcName] && CAT_LABELS[srcName][clip.name];
+      if (label) byLabel[label] = clip;
+    }
+    clipsBySource[srcName] = byLabel;
+  }
+  source = {
+    scene: srcScene,
+    mixer: new THREE.AnimationMixer(srcScene),
+    bones: srcBones,
+    restWorld: srcRestWorld,
+    hipsRestY: srcBones['Hips'] ? srcBones['Hips'].position.y : 0,
+    rawHeight: geometryBox(srcScene).getSize(new THREE.Vector3()).y,
+    clipsBySource,
+  };
+
+  for (const name of CATS) {
+    const { slot, materials } = fitModel(nicer[name].scene);
+    slot.visible = name === state.cat;
+    scene.add(slot);
+    slot.updateMatrixWorld(true);
+    const bones = {}, restWorld = {}, missing = [];
+    for (const [srcName, tgtName] of BONE_MAP) {
+      const bone = findBone(nicer[name].scene, tgtName);
+      if (bone) {
+        bones[srcName] = bone;
+        restWorld[srcName] = bone.getWorldQuaternion(new THREE.Quaternion());
+      } else missing.push(tgtName);
+    }
+    const helper = new THREE.SkeletonHelper(nicer[name].scene);
+    helper.visible = false;
+    scene.add(helper);
+    cats[name] = { slot, scene: nicer[name].scene, bones, restWorld, materials, helper };
+    state.mappingReport[name] = {
+      mapped: Object.keys(bones).length, of: BONE_MAP.length, missing,
+    };
+  }
+
+  // Clip list: every current label, grouped used-in-game vs not used.
+  const allLabels = new Set();
+  for (const srcName in clipsBySource)
+    for (const label in clipsBySource[srcName]) allLabels.add(label);
+  const durationOf = (label) => {
+    for (const srcName of ['Mabel', 'Margo', 'Moxie', 'More']) {
+      const clip = clipsBySource[srcName] && clipsBySource[srcName][label];
+      if (clip) return clip.duration || 0;
+    }
+    return 0;
+  };
+  orderedClips = [
+    ...USED_IN_GAME.filter((n) => allLabels.has(n))
+      .map((n) => ({ name: n, group: 'Used in game', duration: durationOf(n) })),
+    ...[...allLabels].filter((n) => !USED_IN_GAME.includes(n)).sort()
+      .map((n) => ({ name: n, group: 'Not used in game', duration: durationOf(n) })),
+  ];
+  state.clipNames = orderedClips.map((c) => c.name);
+
+  buildClipList('');
+  state.ready = true;
+  overlay.hidden = true;
+  setCat('Moxie');
+  setClip(state.clipNames.includes('idle') ? 'idle' : state.clipNames[0]);
+}
+
+// Pick the clip source the way the game pools: own cat first, then
+// Mabel, Margo, Moxie, More.
+function pickClip(label) {
+  const order = [state.cat, 'Mabel', 'Margo', 'Moxie', 'More'];
+  for (const srcName of order) {
+    const clip = source.clipsBySource[srcName] && source.clipsBySource[srcName][label];
+    if (clip) return { clip, sourceName: srcName };
+  }
+  return null;
+}
+
+// ---------- UI ----------
+function fmt(t) { return t.toFixed(2) + 's'; }
+
+function buildClipList(filter) {
+  const list = $('clipList');
+  list.innerHTML = '';
+  const q = filter.trim().toLowerCase();
+  let shown = 0, lastGroup = null;
+  for (const c of orderedClips) {
+    if (q && !c.name.toLowerCase().includes(q)) continue;
+    if (c.group !== lastGroup) {
+      const h = document.createElement('div');
+      h.className = 'groupTitle';
+      h.textContent = c.group;
+      list.appendChild(h);
+      lastGroup = c.group;
+    }
+    const b = document.createElement('button');
+    b.className = 'clipBtn' + (c.name === state.clip ? ' active' : '');
+    b.dataset.clip = c.name;
+    const label = document.createElement('span');
+    label.textContent = c.name;
+    const dur = document.createElement('span');
+    dur.className = 'dur';
+    dur.textContent = c.duration > 0 ? fmt(c.duration) : 'pose';
+    b.append(label, dur);
+    b.addEventListener('click', () => {
+      setClip(c.name);
+      if (window.innerWidth <= 760) $('panel').classList.remove('open');
+    });
+    list.appendChild(b);
+    shown++;
+  }
+  $('clipCount').textContent = shown + ' of ' + orderedClips.length + ' current clips';
+}
+
+function setCat(name) {
+  if (!cats[name]) return;
+  state.cat = name;
+  document.querySelectorAll('#catPicker .pick').forEach((b) =>
+    b.classList.toggle('active', b.dataset.cat === name));
+  for (const n of CATS) {
+    cats[n].slot.visible = n === name;
+    cats[n].helper.visible = state.skeleton && n === name;
+    cats[n].slot.position.y = 0;
+  }
+  if (state.clip) setClip(state.clip, true);
+  updateNowPlaying();
+}
+
+function setClip(name, keepTime = false) {
+  if (!name || !source) return;
+  const picked = pickClip(name);
+  if (!picked) return;
+  if (currentAction) currentAction.stop();
+  state.clip = name;
+  state.clipSource = picked.sourceName;
+  state.duration = picked.clip.duration || 0;
+  if (!keepTime) state.time = 0;
+  state.time = Math.min(state.time, Math.max(0, state.duration - 0.001));
+  currentAction = source.mixer.clipAction(picked.clip);
+  currentAction.reset();
+  currentAction.setLoop(THREE.LoopRepeat, Infinity);
+  currentAction.play();
+  currentAction.paused = true; // time is driven manually below
+  poseAt(state.time);
+  const scrub = $('scrub');
+  scrub.max = Math.max(state.duration, 0.01);
+  scrub.value = state.time;
+  document.querySelectorAll('.clipBtn').forEach((b) =>
+    b.classList.toggle('active', b.dataset.clip === name));
+  updateNowPlaying();
+}
+
+function poseAt(t) {
+  if (!currentAction) return;
+  currentAction.time = t;
+  source.mixer.update(0);
+  retarget();
+}
+
+function updateNowPlaying() {
+  $('npClip').textContent = state.clip || '—';
+  if (!state.clip) { $('npMeta').textContent = ''; return; }
+  const group = USED_IN_GAME.includes(state.clip) ? 'Used in game' : 'Not used in game';
+  $('npMeta').textContent =
+    state.cat + ' (nicer model) · ' + group + ' · clip from ' +
+    (state.clipSource === 'More' ? 'morecatanimations' : state.clipSource + ' original') +
+    ' · ' + fmt(state.duration);
+}
+
+function setPlaying(playing) {
+  state.playing = playing;
+  $('playIcon').innerHTML = playing
+    ? '<path d="M7 4h4v16H7zM13 4h4v16h-4z"/>'
+    : '<path d="M7 4l13 8-13 8z"/>';
+}
+function stepClip(dir) {
+  const i = state.clipNames.indexOf(state.clip);
+  const n = state.clipNames.length;
+  if (i < 0 || !n) return;
+  setClip(state.clipNames[(i + dir + n) % n]);
+}
+
+$('playBtn').addEventListener('click', () => setPlaying(!state.playing));
+$('prevBtn').addEventListener('click', () => stepClip(-1));
+$('nextBtn').addEventListener('click', () => stepClip(1));
+$('loopBtn').addEventListener('click', () => {
+  state.loop = !state.loop;
+  $('loopBtn').classList.toggle('active', state.loop);
+});
+$('neckBtn').addEventListener('click', () => {
+  state.neckFix = !state.neckFix;
+  $('neckBtn').classList.toggle('active', state.neckFix);
+  poseAt(state.time);
+});
+$('skelBtn').addEventListener('click', () => {
+  state.skeleton = !state.skeleton;
+  $('skelBtn').classList.toggle('active', state.skeleton);
+  for (const n of CATS) cats[n].helper.visible = state.skeleton && n === state.cat;
+});
+$('wireBtn').addEventListener('click', () => {
+  state.wireframe = !state.wireframe;
+  $('wireBtn').classList.toggle('active', state.wireframe);
+  for (const n of CATS)
+    for (const m of cats[n].materials) m.wireframe = state.wireframe;
+});
+$('scrub').addEventListener('input', (e) => {
+  state.time = parseFloat(e.target.value);
+  poseAt(state.time);
+});
+const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
+for (const sp of SPEEDS) {
+  const b = document.createElement('button');
+  b.className = 'tbtn' + (sp === 1 ? ' active' : '');
+  b.textContent = sp + 'x';
+  b.addEventListener('click', () => {
+    state.speed = sp;
+    document.querySelectorAll('#speedGroup .tbtn').forEach((x) =>
+      x.classList.toggle('active', x === b));
+  });
+  $('speedGroup').appendChild(b);
+}
+document.querySelectorAll('#catPicker .pick').forEach((b) =>
+  b.addEventListener('click', () => { if (state.ready) setCat(b.dataset.cat); }));
+$('search').addEventListener('input', (e) => buildClipList(e.target.value));
+$('clipToggle').addEventListener('click', () => $('panel').classList.toggle('open'));
+window.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.code === 'Space') { e.preventDefault(); setPlaying(!state.playing); }
+  else if (e.key === 'ArrowLeft') stepClip(-1);
+  else if (e.key === 'ArrowRight') stepClip(1);
+});
+
+// ---------- resize + render loop ----------
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (state.ready && state.clip) {
+    if (state.playing && state.duration > 0) {
+      state.time += dt * state.speed;
+      if (state.time >= state.duration) {
+        if (state.loop) state.time %= state.duration;
+        else { state.time = state.duration - 0.001; setPlaying(false); }
+      }
+      poseAt(state.time);
+    }
+    if (document.activeElement !== $('scrub')) $('scrub').value = state.time;
+    $('timeLabel').textContent =
+      state.time.toFixed(2) + ' / ' + state.duration.toFixed(2) + 's';
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.__fwfViewerCurrent = {
+  state, cats, setClip, setCat, setPlaying, stepClip, poseAt,
+  clipNames: () => state.clipNames.slice(),
+};
+loadAll().catch((err) => {
+  console.error(err);
+  showError([String(err && err.message || err)]);
+});
+</script>
+</body>
+</html>
