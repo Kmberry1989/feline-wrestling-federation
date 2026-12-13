@@ -250,4 +250,19 @@ unlocks stay distinct; centre plate banner carries the cat name), arena
 canvas texture), segment sets `assets/textures/{interview-backdrop,
 locker-wall,corridor-wall,asphalt}.webp`, destructibles
 `assets/textures/props/{cardboard,cratewood}.webp` (whole + pieces share
-the material).
+the material). Texture pass 2 (same day): `assets/textures/{ring-logo,
+turnbuckle,ramp,stage-screen}.webp` — ring centre logo composited over
+the mat canvas (FWF verified), turnbuckle pad (gold star), ramp diamond
+plate, titantron LED screen (scroll stops on upgrade). Paw rule (Kyle,
+Dec 13): repeating paw-print patterns removed everywhere — apron, ring
+mat, interview backdrop, ramp, stage screen, arena floor decals, crowd
+banner (stars instead); a single paw emblem stays where it makes sense
+(ring logo, belt centre plate). The 3D belt stand beside the stage was
+removed from the arena view (it clipped at the top of the match frame);
+belt displays in Belt Studio, cat pick, locker room, and the winner
+panel stay. Menu (same day): tap a selection to advance (no Next/Start
+buttons; tap cat = start), only Story Mode + Multiplayer 1v1 offered
+(other modes hidden, code intact) plus Belt Studio, generated icons
+`assets/textures/icons/{icon-story,icon-multi,menu-icons}.webp`, and
+procedural menu music (112 BPM minor groove, mute toggle in the header,
+`__fwfArena.test.sfx.menuMusic()`).

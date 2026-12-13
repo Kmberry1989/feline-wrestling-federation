@@ -145,12 +145,45 @@
      No load/remove cats anywhere. */
   .wiz-step-label { color:#f5b301; font:800 12px/1.3 -apple-system,"Segoe UI",Roboto,sans-serif; letter-spacing:.14em; text-transform:uppercase; margin:10px 0 8px; }
   #matchTypeRow { flex-direction:column; gap:8px; }
+  #matchTypeRow .type-btn[hidden] { display:none !important; } /* hidden modes stay hidden despite flex */
   #matchTypeRow .type-btn { text-align:left; padding:13px 14px; font-size:15px; display:flex; justify-content:space-between; align-items:center; }
   #matchTypeRow .type-btn .tb-sub { color:rgba(255,255,255,.6); font:600 12px/1.3 -apple-system,"Segoe UI",Roboto,sans-serif; text-align:right; margin-left:10px; }
   #matchTypeRow .type-btn.selected .tb-sub { color:rgba(255,255,255,.85); }
   .wiz-nav { display:flex; gap:8px; margin-top:10px; }
   .wiz-nav button { flex:1; padding:12px; font-size:15px; }
   .wiz-nav button.primary { margin-top:0; }
+  /* Generated menu iconography (Kyle, Dec 13): 4x4 atlas, labels stay. */
+  #matchTypeRow .type-btn .tb-label { display:flex; align-items:center; gap:11px; margin-right:auto; }
+  #matchTypeRow .type-btn::before, .wiz-nav button[id^="wizBack"]::before,
+  #skipSegmentBtn::before, #skipEntranceBtn::before, #rematchBtn::before,
+  #setupBtn::before, #endMatchBtn::before {
+    content:''; display:inline-block; width:34px; height:34px; flex:none;
+    border-radius:8px; vertical-align:middle;
+    background-image:url('assets/textures/icons/menu-icons.webp');
+    background-size:400% 400%; background-repeat:no-repeat;
+  }
+  #matchTypeRow .type-btn[data-type="story"]::before { background-image:url('assets/textures/icons/icon-story.webp'); background-size:cover; width:52px; height:52px; }
+  #matchTypeRow .type-btn[data-type="ffa"]::before { background-position:33.333% 0%; }
+  #matchTypeRow .type-btn[data-type="kotR"]::before { background-position:66.666% 0%; }
+  #matchTypeRow .type-btn[data-type="lcs"]::before { background-position:100% 0%; }
+  #matchTypeRow .type-btn[data-type="training"]::before { background-position:0% 33.333%; }
+  #matchTypeRow .type-btn[data-type="multiplayer"]::before { background-image:url('assets/textures/icons/icon-multi.webp'); background-size:cover; width:52px; height:52px; }
+  #matchTypeRow .type-btn[data-type="belt"]::before { background-position:66.666% 33.333%; }
+  .wiz-nav button[id^="wizBack"]::before { background-position:100% 33.333%; width:24px; height:24px; margin-right:8px; }
+  #skipSegmentBtn::before, #skipEntranceBtn::before { background-position:33.333% 100%; width:22px; height:22px; margin-right:7px; }
+  #rematchBtn::before { background-position:66.666% 100%; width:24px; height:24px; margin-right:8px; }
+  #setupBtn::before, #endMatchBtn::before { background-position:100% 100%; width:22px; height:22px; margin-right:7px; }
+  #menuMuteBtn { margin-left:auto; width:42px; height:42px; flex:none; border-radius:10px;
+    border:1px solid #3a3f4a; cursor:pointer; padding:0;
+    background-image:url('assets/textures/icons/menu-icons.webp');
+    background-size:400% 400%; background-position:66.666% 66.666%; background-repeat:no-repeat; }
+  #menuMuteBtn.muted { background-position:100% 66.666%; }
+  #dynCamBtn { margin-left:auto; width:42px; height:42px; flex:none; border-radius:10px;
+    border:1px solid #3a3f4a; cursor:pointer; padding:0;
+    background-image:url('assets/textures/icons/menu-icons.webp');
+    background-size:400% 400%; background-position:0% 100%; background-repeat:no-repeat; }
+  #dynCamBtn.off { opacity:0.35; }
+  #menuMuteBtn { margin-left:8px; }
   .wiz-opt-row { display:flex; gap:8px; margin:0 0 12px; }
   .wiz-opt-row .type-btn { padding:12px 4px; font-size:14px; }
   #wizOptions .note { margin-bottom:8px; }
@@ -353,26 +386,27 @@
   <div class="select-head">
     <img class="select-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
     <h2 id="wizTitle">Feline Wrestling Federation</h2>
+    <button id="dynCamBtn" aria-label="Toggle dynamic camera" title="Dynamic camera on/off"></button>
+    <button id="menuMuteBtn" aria-label="Toggle sound" title="Sound on/off"></button>
   </div>
   <p class="sub">Physics Ragdoll Rumble</p>
   <div id="wizStep1">
     <div class="wiz-step-label">Step 1 of 3 — Match type</div>
     <div class="type-row" id="matchTypeRow">
-      <button class="type-btn" data-type="story">Story Mode<span class="tb-sub">Three chapters. One belt.</span></button>
-      <button class="type-btn selected" data-type="ffa">Free-for-all<span class="tb-sub">First pin or KO wins</span></button>
-      <button class="type-btn" data-type="kotR">King of the Ring<span class="tb-sub">Defend the crown</span></button>
-      <button class="type-btn" data-type="lcs">Last Cat Standing<span class="tb-sub">Last cat in the ring wins</span></button>
-      <button class="type-btn training-btn" data-type="training">Training<span class="tb-sub">Practice on the dummy</span></button>
-      <button class="type-btn mp-btn" data-type="multiplayer">Multiplayer 1v1<span class="tb-sub">Online room code</span></button>
-      <button class="type-btn belt-btn" data-type="belt">Belt Studio<span class="tb-sub">Design your championship belt</span></button>
+      <button class="type-btn selected" data-type="story"><span class="tb-label">Story Mode</span><span class="tb-sub">Three chapters. One belt.</span></button>
+      <button class="type-btn" data-type="ffa" hidden><span class="tb-label">Free-for-all</span><span class="tb-sub">First pin or KO wins</span></button>
+      <button class="type-btn" data-type="kotR" hidden><span class="tb-label">King of the Ring</span><span class="tb-sub">Defend the crown</span></button>
+      <button class="type-btn" data-type="lcs" hidden><span class="tb-label">Last Cat Standing</span><span class="tb-sub">Last cat in the ring wins</span></button>
+      <button class="type-btn training-btn" data-type="training" hidden><span class="tb-label">Training</span><span class="tb-sub">Practice on the dummy</span></button>
+      <button class="type-btn mp-btn" data-type="multiplayer"><span class="tb-label">Multiplayer 1v1</span><span class="tb-sub">Online room code</span></button>
+      <button class="type-btn belt-btn" data-type="belt"><span class="tb-label">Belt Studio</span><span class="tb-sub">Design your championship belt</span></button>
     </div>
-    <p id="matchTypeDesc">First pin or KO wins. Extreme rules — no count-out.</p>
-    <div class="wiz-nav"><button id="wizNext1" class="primary">Next</button></div>
+    <p id="matchTypeDesc">Three chapters against your rivals. Interviews, ambushes, and a championship belt at the end.</p>
   </div>
   <div id="wizStep2" hidden>
     <div class="wiz-step-label">Step 2 of 3 — Options</div>
     <div id="wizOptions"></div>
-    <div class="wiz-nav"><button id="wizBack2">Back</button><button id="wizNext2" class="primary">Next</button></div>
+    <div class="wiz-nav"><button id="wizBack2">Back</button></div>
   </div>
   <div id="wizStep3" hidden>
     <div class="wiz-step-label">Step 3 of 3 — Pick your cat</div>
@@ -380,7 +414,7 @@
     <p class="note" id="wizOpponentNote">Your opponent is chosen automatically.</p>
     <p class="howto"><b>How to play</b> — drag to move · tap a cat to pounce · hold to charge a throw · flick to fling · hold your cat, pull back, release to slingshot · drag while grabbing to toss · swipe a foe to shove · two-finger hold to block · WASD G T Space Shift on desktop</p>
     <p class="err" id="setupError"></p>
-    <div class="wiz-nav"><button id="wizBack3">Back</button><button id="startBtn" class="primary" disabled>Start match</button></div>
+    <div class="wiz-nav"><button id="wizBack3">Back</button></div>
   </div>
 </div>
 <div id="winnerPanel" class="panel" hidden>
@@ -593,6 +627,19 @@ function drawPaw(ctx, cx, cy, s, color) {
   }
 }
 
+// Simple five-point star (crowd banner; repeating paw patterns removed
+// per Kyle, Dec 13 — single paw emblems on logo/belt stay).
+function drawStar(ctx, cx, cy, s, color) {
+  ctx.fillStyle = color; ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? s : s * 0.45;
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath(); ctx.fill();
+}
+
 // Ring mat top: light canvas, red border, big FWF + paw, full name top/bottom.
 const matTexture = canvasTexture(1024, 1024, (ctx, w, h) => {
   ctx.fillStyle = '#e9e6dc'; ctx.fillRect(0, 0, w, h);
@@ -638,9 +685,8 @@ const titantronTexture = canvasTexture(1024, 512, (ctx, w, h) => {
   ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, h - 80);
 }, { repeat: [1, 1] });
 
-// Arena floor: dark concrete with faint paw prints + scuffs, so the big
+// Arena floor: dark concrete with scuffs, so the big
 // open brawl floor reads as a lived-in arena floor, not a flat void.
-// The matching file asset is assets/textures/fwf-floor-paws.png.
 const floorTexture = canvasTexture(1024, 1024, (ctx, w, h) => {
   ctx.fillStyle = '#16161c'; ctx.fillRect(0, 0, w, h);
   // scuffs: soft dark/light arcs
@@ -653,10 +699,7 @@ const floorTexture = canvasTexture(1024, 1024, (ctx, w, h) => {
     ctx.arc(x, y, r, a0, a0 + 1 + Math.random() * 2);
     ctx.stroke();
   }
-  // faint paw prints wandering across the floor
-  for (let i = 0; i < 26; i++) {
-    drawPaw(ctx, Math.random() * w, Math.random() * h, 26 + Math.random() * 30, 'rgba(233,230,220,0.05)');
-  }
+  // (Repeating paw-print decals removed per Kyle, Dec 13.)
 }, { repeat: [12, 12] });
 
 // Commentator-table banner: gold FWF + paw on black, for the cloth face
@@ -672,13 +715,13 @@ const bannerTexture = canvasTexture(1024, 320, (ctx, w, h) => {
   ctx.fillText('FELINE WRESTLING FEDERATION', w / 2 + 60, h - 52);
 });
 
-// Crowd banner: dark red + gold FWF + paws, hung on the front barricade.
+// Crowd banner: dark red + gold FWF + stars, hung on the front barricade.
 // The matching file asset is assets/textures/fwf-crowd-banner.png.
 const crowdBannerTexture = canvasTexture(1024, 342, (ctx, w, h) => {
   ctx.fillStyle = '#4a0608'; ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#f5b301'; ctx.fillRect(0, 0, w, 14); ctx.fillRect(0, h - 14, w, 14);
   for (const [px, label] of [[170, true], [512, true], [854, true]]) {
-    drawPaw(ctx, px - 90, h / 2, 62, '#f5b301');
+    drawStar(ctx, px - 90, h / 2, 58, '#f5b301');
     ctx.fillStyle = '#f5b301'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = 'bold 110px Arial';
     ctx.fillText('FWF', px + 40, h / 2 + 4);
@@ -1047,7 +1090,10 @@ beltStandGroup.name = 'beltStand';
   // barricades; faces the home camera.
   beltStandGroup.position.set(STAGE_X + 2.2 * S, 0, 2.9 * S);
   beltStandGroup.lookAt(13, 1.2 * S, 4.5);
-  scene.add(beltStandGroup);
+  // Kyle, Dec 13: the belt graphic read cut off at the top of the match
+  // view — removed from the arena entirely. Belt Studio, menu mini,
+  // locker-room stand and winner panel still show the belt.
+  beltStandGroup.visible = false;
 }
 // ---------------------------------------------------------------------------
 // Commentator table (far side, +Z) with monitors and chairs.
@@ -1795,6 +1841,7 @@ function breakProp(prop, hitPos, hitDir) {
   for (const def of prop.pieces) _spawnPiece(prop, def, dir);
   playSfx(prop.sound);
   spawnDebrisBurst(hitPos || prop.pos, prop.burst, prop.burstN || 22);
+  dynCamTrigger('break', null, null, 1.0, new THREE.Vector3(prop.pos.x, 1, prop.pos.z));
   return true;
 }
 
@@ -1942,7 +1989,7 @@ function createRagdollCat({ name, isPlayer = false, spawnIndex = 0, visualMode =
   const group = 1 << (index + 1);   // 2, 4, 8, 16 — own parts never collide
   const mask = -1 & ~group;         // ...but collide with the arena and other cats
   const s = SPAWNS[spawnIndex % SPAWNS.length];
-  const torsoY = MAT_TOP + 0.51 * CAT_H;
+  const torsoY = MAT_TOP + 0.575 * CAT_H;
   const T = RAG.torso, H = RAG.head, HI = RAG.hind, FO = RAG.fore;
 
   const torso = makePart(new CANNON.Box(new CANNON.Vec3(T.hx, T.hy, T.hz)), T.mass, s.x, torsoY, s.z, group, mask);
@@ -2046,7 +2093,7 @@ function syncCatVisual(cat) {
     const p = cat.bodies.torso.position;
     const gy = groundYAt(p.x, p.z);
     cat.shadowRing.position.set(p.x, gy + 0.03, p.z);
-    const h = Math.max(0, p.y - gy - 0.51 * CAT_H); // height above standing
+    const h = Math.max(0, p.y - gy - 0.575 * CAT_H); // height above standing
     cat.shadowRing.scale.setScalar(Math.max(0.6, 1 - h * 0.12));
     cat.shadowRing.material.opacity = 0.4 * Math.max(0.3, 1 - h * 0.15);
   }
@@ -2054,6 +2101,16 @@ function syncCatVisual(cat) {
   if (cat.visualMode === 'glb') {
     cat.visual.position.copy(cat.bodies.torso.position);
     cat.visual.quaternion.copy(cat.bodies.torso.quaternion);
+    // Visual floor clamp: the model must never sink into mat/floor, even
+    // mid-landing when the torso dips before the stand spring catches it.
+    // Vertical half-extent shrinks as the cat tips onto its side/back.
+    const p = cat.bodies.torso.position;
+    const upY = Math.abs(torsoUp(cat).y);
+    const extent = (0.30 + 0.275 * upY) * CAT_H;
+    const surf = surfaceYAt(p.x, p.z);
+    const need = Math.max(0, Math.min(0.38, surf + extent - p.y));
+    cat._floorLift = need > (cat._floorLift || 0) ? need : (cat._floorLift || 0) + (need - (cat._floorLift || 0)) * 0.18; // rise instantly, settle gently
+    cat.visual.position.y += cat._floorLift;
   } else if (cat.visualMode === 'dummy') {
     for (const [part, mesh] of Object.entries(cat.visualParts)) {
       const b = cat.bodies[part];
@@ -2101,7 +2158,7 @@ function resetCatToSpawn(cat, i) {
   cat.downTimer = 0; cat.lastHitBy = null; cat.thrownAt = -1;
   cat.blocking = false; cat.blockUntil = 0;
   if (cat.visual) cat.visual.visible = true;
-  const torsoY = MAT_TOP + 0.51 * CAT_H;
+  const torsoY = MAT_TOP + 0.575 * CAT_H;
   const T = RAG.torso, H = RAG.head, HI = RAG.hind, FO = RAG.fore;
   placeBody(cat.bodies.torso, s.x, torsoY, s.z);
   placeBody(cat.bodies.head, s.x, torsoY + T.hy + H.r, s.z);
@@ -2160,10 +2217,10 @@ function nearestOpponent(cat) {
 // rate: fast enough to track a circling opponent, slow enough to read as
 // a real cat turning, never a snap. Model forward is +Z (verified headless:
 // the Head bone sits at local +Z 0.77).
-const FACE_TURN_RATE = 5.0;       // rad/s of yaw correction per radian of error
-const FACE_MAX_RATE = 5.0;        // rad/s — a real cat spins fast; still reads as a turn, never a snap
-const FACE_BOOST_RATE = 9.0;      // rad/s right after a move fires (whip around, no snap)
-const FACE_BOOST_WINDOW = 0.3;    // s of boosted turn after a move
+const FACE_TURN_RATE = 7.0;       // rad/s of yaw correction per radian of error
+const FACE_MAX_RATE = 7.0;        // rad/s — a real cat spins fast; still reads as a turn, never a snap
+const FACE_BOOST_RATE = 11.0;      // rad/s right after a move fires (whip around, no snap)
+const FACE_BOOST_WINDOW = 0.6;    // s of boosted turn after a move
 const FACE_LAUNCH_WINDOW = 0.4;   // s the launch-direction override holds
 const FACE_DAMPING = 0.5;         // derivative damping: brake the spin as the error closes, so the turn settles instead of ringing
 
@@ -2209,10 +2266,11 @@ function faceSteerable(cat) {
   if (pouncedRecently && now - cat.pounceAt <= 0.35) return true;
   // Ragdoll flight: airborne + recently thrown/pounced + moving fast.
   const gy = groundYAt(b.position.x, b.position.z);
-  const airborne = b.position.y > gy + 0.51 * CAT_H + 0.12;
+  const airborne = b.position.y > gy + 0.575 * CAT_H + 0.12;
   if (airborne && (thrownRecently || pouncedRecently) && (spd > 1.5 || angSpd > 2)) return false;
-  // Tipping over fast: hands off.
-  if (up.y < 0.5 && (spd > 1.5 * S || angSpd > 2)) return false;
+  // Tipping over very fast: hands off (otherwise keep facing through
+  // landings/recovery so cats never end up side/back-on — Kyle, Dec 13).
+  if (up.y < 0.5 && angSpd > 6) return false;
   // On its back/side: hands off.
   if (up.y < 0.25) return false;
   return true;
@@ -2273,11 +2331,14 @@ function surfaceYAt(x, z) {
 function applyStand(cat) {
   if (cat.state !== 'in' || cat.grabbedBy) return;
   const b = cat.bodies.torso;
-  if (torsoUp(cat).y < 0.5) return;
-  const targetY = surfaceYAt(b.position.x, b.position.z) + 0.51 * CAT_H;
+  // Stand target = surface + visual half-height (0.575*CAT_H): the model
+  // spans +-0.575*CAT_H around the torso, so the old 0.51 target sank the
+  // feet ~9 cm into the mat (Kyle: "cats sometimes appear in the floor").
+  if (torsoUp(cat).y < 0.35) return;
+  const targetY = surfaceYAt(b.position.x, b.position.z) + 0.575 * CAT_H;
   const dy = targetY - b.position.y;
-  if (dy <= 0.01) return;
-  const F = Math.min(dy * 150, 50) - Math.max(0, b.velocity.y) * 6;
+  if (dy <= 0.005) return;
+  const F = Math.min(dy * 260, 95) - Math.max(0, b.velocity.y) * 7;
   if (F > 0) b.applyForce(new CANNON.Vec3(0, F, 0));
 }
 
@@ -2402,6 +2463,7 @@ function doThrow(cat, dirOverride = null, powerMul = 1) {
   faceBoost(cat);
   if (cat.isPlayer) trainingTick('throw');
   if (scale >= 0.9) crowdReact('shock', 1.4); // big throw — crowd gasps
+  dynCamTrigger('throw', target, cat, 1.3);
   return true;
 }
 
@@ -2456,6 +2518,7 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1) {
   playSfx('whoosh');
   playBank('meow', cat); // pounce launch: whoosh + a meow
   if (cat.isPlayer) trainingTick('pounce');
+  dynCamTrigger('pounce', cat, aim, 1.1);
   return true;
 }
 
@@ -2512,6 +2575,7 @@ function doGrabToss(cat, dirX, dirZ, power) {
   b.angularVelocity.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
   target.lastHitBy = cat;
   target.thrownAt = performance.now() / 1000;
+  dynCamTrigger('throw', target, cat, 1.3);
   playCatClip(cat, 'attack forward leap', false);
   playSfx('whoosh');
   playBank('yowl', target); // the tossed cat yowls
@@ -2543,6 +2607,8 @@ function kickOut(cat) {
   b.velocity.y = Math.max(b.velocity.y, 3.0 * S);
   b.angularVelocity.set((Math.random() - 0.5) * 8, 0, (Math.random() - 0.5) * 8);
   if (Match.pin.target === cat) Match.pin = { target: null, by: null, t: 0 };
+  cat._faceBoostUntil = performance.now() / 1000 + 1.4; // face opponent on get-up
+  dynCamTrigger('kickout', cat, null, 0.7);
   return true;
 }
 
@@ -2613,6 +2679,7 @@ function onTorsoCollide(cat, e) {
   playBank('yowl', target); // the cat that got landed on yowls
   playCatClip(cat, 'attack forward leap', false); // pounce landed: keep the leap attack
   wobbleRopesNear(tp.x, tp.z, tp.y, 0.6);
+  dynCamTrigger('impact', target, cat, 0.9);
   cat.pounceAt = -1; // one hit per pounce
 }
 
@@ -2633,6 +2700,8 @@ function onTorsoImpact(cat, e) {
   playSfx(impact > 6 ? 'slam' : 'impact');
   if (impact > 6) playBank('yowl', cat); // hard landing: slam + a yowl
   wobbleRopesNear(p.x, p.z, p.y, 1.0);
+  cat._faceBoostUntil = now + 1.4; // whip back to face opponent after landing
+  dynCamTrigger('impact', cat, cat.lastHitBy, 0.9);
 }
 
 // --- Simple AI: approach, grab, throw, pounce, block ---
@@ -4255,7 +4324,7 @@ function onFall(winner, loser, how) {
   if (how === 'pin') Match.message = `PIN! ${winner ? winner.name : 'Nobody'} beats ${loser.name}`;
   else Match.message = `${loser.name} is knocked out!`;
   crowdReact('fall', 4); // boo/sad/cheer split for the fall
-  if (how === 'ko') playLab2('ko-sting'); // Round 2 KO sting C
+  if (how === 'ko') { playLab2('ko-sting'); dynCamTrigger('ko', loser, winner, 1.5); } // Round 2 KO sting C
   if (how === 'pin') cheerBurst();
   // KO celebration (FFA ends the match right below, and endMatch celebrates there).
   if (how === 'ko' && Match.type !== 'ffa') celebrateWin(winner);
@@ -4306,6 +4375,7 @@ function updatePin(dt) {
     if (Match.pin.target !== target || Match.pin.by !== by) {
       Match.pin = { target, by, t: 0 };
       playBank('growl', target); // being pinned: the pinned cat growls
+      dynCamTrigger('pin', target, by, 1.5);
     }
     const prevT = Match.pin.t;
     Match.pin.t += dt;
@@ -4570,6 +4640,78 @@ function restoreGameCamera() {
   hideNameCard();
 }
 
+
+// --- Dynamic camera (Kyle, Dec 13): brief broadcast cuts for big moves.
+// Max ~1.5 s, smooth blends (fast only on impact), always returns to the
+// broadcast view, never cuts during player charge/aim, toggle in menu.
+const DynCam = { enabled: true, kind: null, t: 0, dur: 0, cat: null, target: null,
+                 pos: null, lastAt: -9, fromPos: null, fromTgt: null };
+try { DynCam.enabled = localStorage.getItem('fwf-dyncam') !== '0'; } catch (e) {}
+function dynCamTrigger(kind, cat, target, dur = 1.2, pos = null) {
+  if (!DynCam.enabled || Entrance.active) return false;
+  if (typeof Segment !== 'undefined' && Segment.active) return false;
+  if (Match.state !== 'fighting' && kind !== 'ko') return false;
+  if (typeof Touch !== 'undefined' && Touch.mode === 'charge') return false; // never during charge/aim
+  const now = performance.now() / 1000;
+  if (DynCam.kind && kind !== 'impact' && kind !== 'ko' && kind !== 'pin') return false;
+  if (now - DynCam.lastAt < 0.7 && kind !== 'impact' && kind !== 'ko') return false;
+  DynCam.kind = kind; DynCam.cat = cat; DynCam.target = target; DynCam.pos = pos;
+  DynCam.t = 0; DynCam.dur = Math.min(1.5, dur); DynCam.lastAt = now;
+  DynCam.fromPos = camera.position.clone();
+  DynCam.fromTgt = controls.target.clone();
+  return true;
+}
+function dynCamShot() {
+  // Desired camera pos/look for the active shot, from live cat positions.
+  const c = DynCam.cat, tg = DynCam.target;
+  const cp = c ? c.bodies.torso.position : null;
+  const tp = tg ? tg.bodies.torso.position : null;
+  const mid = cp && tp ? new THREE.Vector3((cp.x + tp.x) / 2, (cp.y + tp.y) / 2, (cp.z + tp.z) / 2)
+            : cp ? new THREE.Vector3(cp.x, cp.y, cp.z)
+            : DynCam.pos ? DynCam.pos.clone() : TARGET_HOME.clone();
+  const k = Math.min(1, DynCam.t / DynCam.dur);
+  // Camera sits on the broadcast (east) side, offset toward the action.
+  const side = new THREE.Vector3(1, 0, 0.38).normalize();
+  let dist = 6, h = 2.2;
+  if (DynCam.kind === 'pounce') { dist = 8.0 - 1.6 * k; h = 2.6; }        // low push-in
+  else if (DynCam.kind === 'impact') { dist = 6.0; h = 2.6; }              // zoom + shake
+  else if (DynCam.kind === 'throw') { dist = 7.4; h = 3.0; }               // flight tracking
+  else if (DynCam.kind === 'pin') { dist = 6.2; h = 2.2; }                 // low ringside close
+  else if (DynCam.kind === 'kickout') { dist = 6.2 + 7 * k; h = 2 + 5 * k; } // snap back out
+  else if (DynCam.kind === 'ko') { dist = 6.4 - 1.6 * k; h = 2.4; }        // slow push-in
+  else if (DynCam.kind === 'break') { dist = 6.0; h = 2.2; }               // glance
+  const orbit = DynCam.kind === 'ko' ? k * 0.7 : 0;                        // victory orbit drift
+  const dir = side.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), orbit);
+  const pos = mid.clone().add(dir.multiplyScalar(dist));
+  pos.y = Math.max(mid.y + h, MAT_TOP + 2.3); // stay above ropes/posts
+  const look = mid.clone(); look.y += 0.25;
+  return { pos, look };
+}
+function updateDynCam(dt) {
+  if (!DynCam.kind) return false;
+  DynCam.t += dt;
+  const { pos, look } = dynCamShot();
+  const inT = DynCam.kind === 'impact' ? 0.08 : 0.35;
+  const outT = 0.35;
+  let a = Math.min(1, DynCam.t / inT);
+  if (DynCam.t > DynCam.dur - outT) a = Math.min(a, Math.max(0, (DynCam.dur - DynCam.t) / outT));
+  a = a * a * (3 - 2 * a); // smoothstep blend in/out
+  camera.position.lerpVectors(CAM_HOME, pos, a);
+  controls.target.lerpVectors(TARGET_HOME, look, a);
+  if (DynCam.kind === 'impact' && DynCam.t < 0.35) {
+    const sa = 0.06 * (1 - DynCam.t / 0.35);
+    camera.position.x += (Math.random() - 0.5) * sa;
+    camera.position.y += (Math.random() - 0.5) * sa;
+  }
+  camera.lookAt(controls.target);
+  if (DynCam.t >= DynCam.dur) {
+    DynCam.kind = null;
+    camera.position.copy(CAM_HOME);
+    controls.target.copy(TARGET_HOME);
+  }
+  return true;
+}
+
 // Broadcast follow: ease the orbit target toward the action centroid so
 // the fight stays framed. Small weight — the view tracks the action
 // without whipping around.
@@ -4599,7 +4741,7 @@ const Entrance = {
   pyroTimer: 0,
   path: null,      // waypoints for the current cat
   speed: 0,
-  torsoOff: 0.51 * CAT_H,
+  torsoOff: 0.575 * CAT_H,
   shot: -1,        // current entrance camera shot (see updateEntranceCamera)
 };
 // Taunt beat: the first ~2.75 s of each entrance, held at the ramp top.
@@ -4911,10 +5053,7 @@ upgradeTexture('assets/textures/fwf-spark.png', (tex) => {
   pyroPoints.material.map = tex; sparkPoints.material.map = tex;
   pyroPoints.material.needsUpdate = true; sparkPoints.material.needsUpdate = true;
 });
-upgradeTexture('assets/textures/fwf-floor-paws.png', (tex) => {
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(12, 12);
-  M.floor.map = tex; M.floor.needsUpdate = true;
-});
+// fwf-floor-paws.png intentionally not loaded (repeating paw prints, Kyle Dec 13).
 upgradeTexture('assets/textures/fwf-banner.png', (tex) => {
   M.banner.map = tex; M.banner.needsUpdate = true;
 });
@@ -4959,19 +5098,64 @@ upgradeTexture('assets/textures/props/plastic.png', (tex) => {
 
 // Generated arena textures (Kyle, Dec 13): ring-mat canvas + apron banner.
 // Missing files keep the procedural canvas versions.
-upgradeTexture('assets/textures/ringmat.webp', (tex) => {
-  const cv = matTexture.userData.canvas; if (!cv || !tex.image) return;
+// Ring mat repaint: generated canvas + generated centre logo (Kyle,
+// Dec 13 texture pass 2). Either file missing keeps the procedural
+// markings; load order between the two files does not matter.
+let matCanvasImg = null, ringLogoImg = null;
+function paintRingMat() {
+  const cv = matTexture.userData.canvas; if (!cv) return;
   const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
-  ctx.drawImage(tex.image, 0, 0, w, h);
+  if (matCanvasImg) ctx.drawImage(matCanvasImg, 0, 0, w, h);
+  else { ctx.fillStyle = '#e9e6dc'; ctx.fillRect(0, 0, w, h); }
   ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 26; ctx.strokeRect(24, 24, w - 48, h - 48);
   ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 6; ctx.strokeRect(64, 64, w - 128, h - 128);
   ctx.fillStyle = '#1f2937'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 54px Arial'; ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, 130);
-  ctx.font = 'bold 44px Arial'; ctx.fillText('CATS  \u2022  CLAWS  \u2022  CHAOS', w / 2, h - 130);
-  drawPaw(ctx, w / 2, h / 2 - 150, 150, 'rgba(185,28,28,0.88)');
-  ctx.fillStyle = 'rgba(185,28,28,0.88)'; ctx.font = 'bold 300px Arial';
-  ctx.fillText('FWF', w / 2, h / 2 + 130);
+  ctx.font = 'bold 54px Arial';
+  ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, 130);
+  ctx.font = 'bold 44px Arial';
+  ctx.fillText('CATS  \u2022  CLAWS  \u2022  CHAOS', w / 2, h - 130);
+  if (ringLogoImg) {
+    // Circular logo clipped to its gold ring, centred on the mat.
+    const d = 600, x = (w - d) / 2, y = (h - d) / 2 + 10;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(w / 2, y + d / 2, d / 2, 0, Math.PI * 2); ctx.clip();
+    ctx.drawImage(ringLogoImg, x, y, d, d);
+    ctx.restore();
+  } else {
+    drawPaw(ctx, w / 2, h / 2 - 150, 150, 'rgba(185,28,28,0.88)');
+    ctx.fillStyle = 'rgba(185,28,28,0.88)'; ctx.font = 'bold 300px Arial';
+    ctx.fillText('FWF', w / 2, h / 2 + 130);
+  }
   matTexture.needsUpdate = true;
+}
+upgradeTexture('assets/textures/ringmat.webp', (tex) => {
+  if (!tex.image) return;
+  matCanvasImg = tex.image; paintRingMat();
+});
+upgradeTexture('assets/textures/ring-logo.webp', (tex) => {
+  if (!tex.image) return;
+  ringLogoImg = tex.image; paintRingMat();
+});
+// Turnbuckle pads: black leather, gold paw (generated, Dec 13).
+upgradeTexture('assets/textures/turnbuckle.webp', (tex) => {
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  M.postPad.map = tex; M.postPad.color.set(0xffffff); M.postPad.needsUpdate = true;
+});
+// Entrance ramp: diamond plate with paw prints (generated, Dec 13).
+upgradeTexture('assets/textures/ramp.webp', (tex) => {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(4, 1);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  M.ramp.map = tex; M.ramp.color.set(0xffffff); M.ramp.needsUpdate = true;
+});
+// Stage titantron screen: paw emblem LED wall (generated, Dec 13).
+// Replaces the scrolling procedural FWF screen; scroll stops on upgrade.
+let stageScreenUpgraded = false;
+upgradeTexture('assets/textures/stage-screen.webp', (tex) => {
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  M.screen.emissiveMap = tex; M.screen.emissiveIntensity = 1.0;
+  M.screen.needsUpdate = true;
+  titantronTexture.offset.set(0, 0);
+  stageScreenUpgraded = true;
 });
 upgradeTexture('assets/textures/apron.webp', (tex) => {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 1);
@@ -5821,7 +6005,7 @@ function stopChargeSound() {
 document.addEventListener('click', (e) => {
   const el = e.target.closest ? e.target.closest('button, .type-btn') : null;
   if (!el || el.disabled) return;
-  if (['startBtn','rematchBtn'].includes(el.id)) { playLab2('ui-confirm'); return; }
+  if (['rematchBtn'].includes(el.id)) { playLab2('ui-confirm'); return; }
   if (['setupBtn','endMatchBtn','mpLeaveBtn','exitTrainingBtn','beltDoneBtn','wizBack2','wizBack3'].includes(el.id)) { playLab2('ui-back'); return; }
   if (el.id === 'mpReadyBtn') return; // mp-join plays on ready success
   playLab2('ui-tap');
@@ -5832,12 +6016,101 @@ function stopTheme() {
   if (themeSession) { slStopSession(themeSession, 0.18); themeSession = null; }
 }
 function playTheme(cat) {
+  stopMenuMusic(); // menu music fades out for entrances
   stopTheme();
   const ctx = ensureAudio(); if (!ctx) return;
   const key = LAB_PICKS[(cat.name || '').toLowerCase()] || 'punk'; // 4th slot default: Moxie A
   themeSession = slSession(0.9);
   try { runTheme(themeSession, LAB_THEMES[key]); } catch (e) { themeSession = null; }
 }
+
+
+// --- Menu music (Kyle, Dec 13): 112 BPM minor groove, 8-bar loop.
+// Bass + kick/snare/hats + sparse lead + soft pads, same synth engine as
+// the entrance themes, quieter (session 0.42 vs theme 0.9). Starts after
+// the first tap (autoplay policy), runs across wizard steps + Belt
+// Studio, fades out for entrances/match, resumes back on menu screens.
+let menuMusicSession = null, menuMusicTimer = null, menuMusicStep = 0;
+let menuMuted = false;
+try { menuMuted = localStorage.getItem('fwf-muted') === '1'; } catch (e) {}
+function menuVisible() {
+  const setup = document.getElementById('setupPanel');
+  const belt = document.getElementById('beltPanel');
+  return (setup && !setup.hidden) || (belt && !belt.hidden);
+}
+function menuMusicState() {
+  return { playing: !!menuMusicSession, muted: menuMuted, bpm: 112, bars: 8,
+           step: menuMusicStep, menuVisible: menuVisible() };
+}
+function scheduleMenuStep(s, step, t) {
+  const bar = Math.floor(step / 16) % 8, st = step % 16;
+  const roots = [45, 41, 48, 43, 45, 41, 43, 40]; // Am F C G | Am F G E
+  const root = roots[bar];
+  if (st === 0) { // soft pad chord
+    for (const iv of [12, 15, 19]) tone(s, { type: 'triangle', f: F(root + iv), t, dur: 2.1, v: 0.028, a: 0.4, sus: true, rel: 0.6 });
+  }
+  if ([0, 3, 6, 8, 11, 14].includes(st)) { // bass groove
+    const lift = (st === 14 && bar % 2 === 1) ? 12 : 0;
+    tone(s, { type: 'triangle', f: F(root - 12 + lift), t, dur: 0.24, v: 0.16, a: 0.006, ft: 'lowpass', cutoff: 700 });
+    tone(s, { type: 'sine', f: F(root - 24 + lift), t, dur: 0.24, v: 0.10, a: 0.006 });
+  }
+  if (st === 0 || st === 8 || (bar === 7 && st === 14)) thud(s, t, 120, 45, 0.22, 0.5); // kick
+  if (st === 4 || st === 12) noiseHit(s, { t, dur: 0.14, v: 0.10, ft: 'bandpass', f: 1800, q: 0.7 }); // snare
+  if (st % 2 === 0) noiseHit(s, { t, dur: 0.04, v: st % 4 === 2 ? 0.045 : 0.022, ft: 'highpass', f: 7500 }); // hats
+  const lead = { 0: [69, null, 72, null], 1: [null, 69, null, 65], 2: [72, null, 76, null],
+                 3: [74, null, null, 71], 4: [69, null, null, 72], 5: [65, null, 69, null],
+                 6: [71, null, 74, null], 7: [76, null, 75, null] }[bar];
+  if (st % 4 === 0 && lead[st / 4]) {
+    tone(s, { type: 'square', f: F(lead[st / 4]), t, dur: 0.42, v: 0.032, a: 0.01, ft: 'lowpass', cutoff: 3200, echo: true });
+  }
+}
+function startMenuMusic() {
+  if (menuMusicSession || menuMuted || !menuVisible()) return;
+  const ctx = ensureAudio(); if (!ctx || ctx.state !== 'running') return;
+  menuMusicSession = slSession(0.42);
+  menuMusicStep = 0;
+  let nextT = ctx.currentTime + 0.06;
+  const stepDur = 60 / 112 / 4;
+  menuMusicTimer = setInterval(() => {
+    if (!menuMusicSession) return;
+    while (nextT < ctx.currentTime + 0.35) {
+      try { scheduleMenuStep(menuMusicSession, menuMusicStep, nextT); } catch (e) {}
+      menuMusicStep = (menuMusicStep + 1) % 128;
+      nextT += stepDur;
+    }
+  }, 90);
+}
+function stopMenuMusic() {
+  if (menuMusicTimer) { clearInterval(menuMusicTimer); menuMusicTimer = null; }
+  if (menuMusicSession) { slStopSession(menuMusicSession, 0.5); menuMusicSession = null; }
+}
+// Watchdog: menu screens get music (after first tap), everything else not.
+window.addEventListener('pointerdown', () => {
+  ensureAudio();
+  setTimeout(() => { if (menuVisible()) startMenuMusic(); }, 60);
+}, { passive: true });
+setInterval(() => {
+  if (!audioCtx) return;
+  if (menuVisible() && !menuMuted && !menuMusicSession) startMenuMusic();
+  if (!menuVisible() && menuMusicSession) stopMenuMusic();
+}, 700);
+function setMenuMuted(m) {
+  menuMuted = !!m;
+  try { localStorage.setItem('fwf-muted', menuMuted ? '1' : '0'); } catch (e) {}
+  if (masterGain) masterGain.gain.value = menuMuted ? 0 : 0.92;
+  const b = document.getElementById('menuMuteBtn');
+  if (b) b.classList.toggle('muted', menuMuted);
+  if (menuMuted) stopMenuMusic(); else startMenuMusic();
+}
+document.getElementById('menuMuteBtn').addEventListener('click', () => setMenuMuted(!menuMuted));
+if (menuMuted) document.getElementById('menuMuteBtn').classList.add('muted');
+document.getElementById('dynCamBtn').classList.toggle('off', !DynCam.enabled);
+document.getElementById('dynCamBtn').addEventListener('click', () => {
+  DynCam.enabled = !DynCam.enabled;
+  try { localStorage.setItem('fwf-dyncam', DynCam.enabled ? '1' : '0'); } catch (e) {}
+  document.getElementById('dynCamBtn').classList.toggle('off', !DynCam.enabled);
+  if (!DynCam.enabled) { DynCam.kind = null; camera.position.copy(CAM_HOME); controls.target.copy(TARGET_HOME); }
+});
 
 // --- One-shot SFX: real file first, procedural synth fallback ---
 // Every sound has a file slot under assets/sfx/ (placeholders now — Kyle
@@ -6648,7 +6921,7 @@ function updateBeatRing(dt) {
   if (!p || Match.state !== 'fighting') { beatRing.visible = false; return; }
   beatRing.visible = true;
   const t = p.bodies.torso.position;
-  beatRing.position.set(t.x, t.y - 0.51 * CAT_H + 0.03, t.z);
+  beatRing.position.set(t.x, t.y - 0.575 * CAT_H + 0.03, t.z);
   const ph = beatPhase(); // 0 at the beat, 1 just before the next
   const sc = 0.9 + ph * 0.9;
   beatRing.scale.setScalar(sc);
@@ -7229,7 +7502,7 @@ function updateCatClips() {
     const angSpd = Math.hypot(av.x, av.y, av.z);
     const down = torsoUp(cat).y < 0.25;
     const gy = groundYAt(p.x, p.z);
-    const airborne = p.y > gy + 0.51 * CAT_H + 0.12;
+    const airborne = p.y > gy + 0.575 * CAT_H + 0.12;
     // 1. KO: stay down. Down-stopped: get up through
     // 'from laying to sitting' (once per ~2.5 s) instead of snapping to 'laying'.
     if (cat.state === 'ko') {
@@ -7401,10 +7674,10 @@ const MATCH_DESCS = {
   multiplayer: 'Online 1v1 with a room code. Pick your cat, then create or join a room.',
   belt: 'Design your championship belt. Earned unlocks from match wins appear here.',
 };
-let selectedMatchType = 'ffa';
+let selectedMatchType = 'story';
 // Menu wizard state (Kyle, Dec 13): step 1 match type, step 2 options,
 // step 3 pick your cat; opponents are then chosen automatically.
-const Wizard = { step: 1, type: 'ffa', count: 3, storyMode: 'continue' };
+const Wizard = { step: 1, type: 'story', count: 3, storyMode: 'continue' };
 function showWizard(step) {
   Wizard.step = step;
   document.getElementById('wizStep1').hidden = step !== 1;
@@ -7427,7 +7700,7 @@ function renderWizardOptions() {
       const b = document.createElement('button');
       b.className = 'type-btn' + (val === current ? ' selected' : '');
       b.textContent = label; b.dataset.val = val;
-      b.addEventListener('click', () => { onPick(val); renderWizardOptions(); });
+      b.addEventListener('click', () => { onPick(val); showWizard(3); }); // tap = advance, no Next (Kyle)
       row.appendChild(b);
     }
     box.appendChild(row);
@@ -7441,9 +7714,11 @@ function renderWizardOptions() {
     } else if (save && save.chapter > 3) {
       note(`${save.cat} already won the belt. Run it back from Chapter 1?`);
       Wizard.storyMode = 'new';
+      optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
     } else {
       note('Chapter 1: first rival. Chapter 2: the grudge. Chapter 3: championship match, belt on the line.');
       Wizard.storyMode = 'new';
+      optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
     }
     return;
   }
@@ -7510,14 +7785,9 @@ function refreshSetupPanel() {
     card.appendChild(beltCv);
     drawBeltToCanvas(beltCv, beltConfigFor(cat), cat.name);
     // No load/remove UI (Kyle, Dec 13 wizard): the roster is the roster.
-    card.addEventListener('click', () => selectPlayer(cat));
+    card.addEventListener('click', () => { selectPlayer(cat); startWizardMatch(); }); // tap cat = start
     list.appendChild(card);
   }
-  document.getElementById('startBtn').disabled = cats.length < 2;
-  document.getElementById('startBtn').textContent =
-    Wizard.type === 'story' ? (storySave() && storySave().chapter <= 3 && storySave().cat === (playerCat() || {}).name ? 'Continue story' : 'Start story') :
-    Wizard.type === 'training' ? 'Start training' :
-    Wizard.type === 'multiplayer' ? 'Open lobby' : 'Start match';
   document.getElementById('wizOpponentNote').textContent =
     Wizard.type === 'story' ? 'Your rivals are waiting. The story picks who you face.' :
     Wizard.type === 'training' ? 'The training dummy is waiting. It has never won a match.' :
@@ -7535,22 +7805,20 @@ document.getElementById('matchTypeRow').addEventListener('click', (e) => {
   Wizard.type = btn.dataset.type;
   if (['ffa', 'kotR', 'lcs'].includes(Wizard.type)) selectedMatchType = Wizard.type;
   document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[Wizard.type];
-});
-document.getElementById('wizNext1').addEventListener('click', () => {
+  // Tap a selection = move on immediately; no Next button (Kyle, Dec 13).
   if (Wizard.type === 'belt') { openBeltStudio(); return; }
-  // Training and multiplayer have no options step — straight to cat pick.
   showWizard(['training', 'multiplayer'].includes(Wizard.type) ? 3 : 2);
 });
 document.getElementById('wizBack2').addEventListener('click', () => showWizard(1));
-document.getElementById('wizNext2').addEventListener('click', () => showWizard(3));
 document.getElementById('wizBack3').addEventListener('click', () =>
   showWizard(['training', 'multiplayer'].includes(Wizard.type) ? 1 : 2));
-document.getElementById('startBtn').addEventListener('click', () => {
+function startWizardMatch() {
+  if (cats.length < 2 && Wizard.type !== 'training') return;
   if (Wizard.type === 'training') { startTraining(); return; }
   if (Wizard.type === 'multiplayer') { openLobby(); return; }
   if (Wizard.type === 'story') { storyStartFromWizard(); return; }
   if (startMatch(Wizard.type, { count: Wizard.count })) refreshSetupPanel();
-});
+}
 document.getElementById('skipEntranceBtn').addEventListener('click', () => skipEntrances());
 document.getElementById('endMatchBtn').addEventListener('click', () => { if (Net.active) mpExitToSetup(); else endMatchToSetup(); });
 document.getElementById('rematchBtn').addEventListener('click', () => {
@@ -8001,7 +8269,7 @@ const fillCap = (t, cat, opp) => t.replaceAll('{cat}', cat ? cat.name : 'Champio
 // --- Segment director -------------------------------------------------------
 const Segment = { active: false, kind: null, t: 0, dur: 0, beats: [], actors: [],
   beatIdx: 0, onDone: null, set: null, stamp: false, title: '' };
-const SEG_TORSO_OFF = 0.51 * CAT_H;
+const SEG_TORSO_OFF = 0.575 * CAT_H;
 function segCaption(who, text, isAnswer) {
   const el = document.getElementById('segmentCaption');
   el.innerHTML = '';
@@ -8440,8 +8708,10 @@ function animate() {
   } else if (!Entrance.active && !(typeof Segment !== 'undefined' && Segment.active)) {
     // During entrances/segments the camera is driven by their directors —
     // OrbitControls.update would fight it by re-aiming at its target.
-    if (Match.state === 'fighting') updateCameraFollow(dt);
-    controls.update();
+    if (!updateDynCam(dt)) {
+      if (Match.state === 'fighting') updateCameraFollow(dt);
+      controls.update();
+    }
   }
   updateRumble(dt);
   updateRopes(dt);
@@ -8451,9 +8721,12 @@ function animate() {
 
   // Scrolling apron text.
   apronTexture.offset.x -= dt * 0.06;
-  // Titantron: slow FWF scroll across the screen + shimmer.
-  titantronTexture.offset.x -= dt * 0.03;
-  titantronTexture.offset.y = Math.sin(elapsed * 0.4) * 0.02;
+  // Titantron: slow FWF scroll across the procedural screen + shimmer.
+  // The generated stage-screen texture stays put (no scroll).
+  if (typeof stageScreenUpgraded === 'undefined' || !stageScreenUpgraded) {
+    titantronTexture.offset.x -= dt * 0.03;
+    titantronTexture.offset.y = Math.sin(elapsed * 0.4) * 0.02;
+  }
 
   // Moving spotlights sweep their own zones (see MOVING_SPOT_ZONES).
   // FX are for entrances mostly (Kyle, Dec 13): during the match the
@@ -8528,6 +8801,13 @@ window.__fwfArena = {
       lab2Names: () => Object.keys(LAB2_RECIPES),
       theme: (catName) => { playTheme({ name: catName }); return LAB_PICKS[(catName || '').toLowerCase()] || 'punk'; },
       stopTheme: () => { stopTheme(); return true; },
+      menuMusic: (state) => {
+        if (state === 'on') { setMenuMuted(false); startMenuMusic(); }
+        if (state === 'off') stopMenuMusic();
+        if (state === 'mute') setMenuMuted(true);
+        if (state === 'unmute') setMenuMuted(false);
+        return menuMusicState();
+      },
       audioState: () => audioCtx ? audioCtx.state : 'none',
       bell: (kind) => { playBell(kind); return true; },
       lastBankIdx: () => ({ ...bankLastIdx }),
@@ -8541,6 +8821,20 @@ window.__fwfArena = {
       caption: document.getElementById('segmentCaption').textContent }),
     segmentSets: () => Object.keys(SEGMENT_SETS),
     wizard: () => ({ ...Wizard }),
+    dynCam: (kind) => {
+      if (kind) { const a = Match.fighters[0], b = Match.fighters[1]; dynCamTrigger(kind, a, b, 1.5); }
+      return { enabled: DynCam.enabled, kind: DynCam.kind, t: Math.round(DynCam.t * 100) / 100 };
+    },
+    floorProbe: () => cats.filter((c) => c.state === 'in').map((c) => {
+      const p = c.bodies.torso.position;
+      const upY = Math.abs(torsoUp(c).y);
+      const extent = (0.30 + 0.275 * upY) * CAT_H;
+      const surf = surfaceYAt(p.x, p.z);
+      return { name: c.name, torsoY: Math.round(p.y * 1000) / 1000, surf,
+               visualBottom: Math.round((p.y + (c._floorLift || 0) - extent) * 1000) / 1000,
+               penetration: Math.round(Math.max(0, surf - (p.y + (c._floorLift || 0) - extent)) * 1000) / 1000,
+               lift: Math.round((c._floorLift || 0) * 1000) / 1000, down: isDown(c) };
+    }),
     showWizard: (n) => { showWizard(n); return Wizard.step; },
     storyState: () => ({ active: Story.active, chapter: Story.chapter, rivals: Story.rivals.slice(),
       cat: Story.catName, save: storySave() }),
@@ -8746,7 +9040,7 @@ window.__fwfArena = {
     selectState: () => ({
       player: (cats.find((c) => c.isPlayer) || null)?.name || null,
       matchType: selectedMatchType,
-      startDisabled: document.getElementById('startBtn').disabled,
+      startDisabled: false, // no Start button: tap cat = start (Kyle, Dec 13)
       setupVisible: !document.getElementById('setupPanel').hidden,
       winnerVisible: !document.getElementById('winnerPanel').hidden,
       logoLoaded: (() => { const i = document.querySelector('.select-logo'); return i ? (i.complete && i.naturalWidth > 0) : null; })(),
