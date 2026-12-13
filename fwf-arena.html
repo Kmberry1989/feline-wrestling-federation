@@ -1044,12 +1044,12 @@ scene.add(tableGroup);
 }
 
 // ---------------------------------------------------------------------------
-// Crowd — seating tiers + points + camera flashes.
+// Crowd — seating tiers (environment only; audience is the 12 photo people).
 // ---------------------------------------------------------------------------
 const crowdGroup = new THREE.Group();
 crowdGroup.name = 'crowd';
 scene.add(crowdGroup);
-let crowdPoints = null, crowdBaseY = null, crowdWavePhase = null; // crowd wave state (see updateCrowdWave)
+// (Back-row crowd dots + camera flashes removed Dec 13 — photo people only.)
 {
   // Tiered bowl suggestion: two dark open cylinders the crowd sits in.
   for (const [r, y, h] of [[9.5 * S, 1.2 * S, 2.2 * S], [13.5 * S, 3.0 * S, 2.6 * S]]) {
@@ -1057,77 +1057,17 @@ let crowdPoints = null, crowdBaseY = null, crowdWavePhase = null; // crowd wave 
     tier.position.y = y;
     crowdGroup.add(tier);
   }
-  // Crowd points — round soft dots, muted colours (reads as a crowd, not confetti).
-  // Kept in outer scope (crowdPoints / crowdBaseY / crowdWavePhase) for the
-  // crowd wave in the main loop.
-  const crowdSprite = (() => {
-    const c = document.createElement('canvas'); c.width = c.height = 64;
-    const ctx = c.getContext('2d');
-    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    g.addColorStop(0, 'rgba(255,255,255,1)');
-    g.addColorStop(0.6, 'rgba(255,255,255,0.85)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
-    return new THREE.CanvasTexture(c);
-  })();
-  const N = 2600;
-  const pos = new Float32Array(N * 3);
-  const col = new Float32Array(N * 3);
-  crowdBaseY = new Float32Array(N);
-  crowdWavePhase = new Float32Array(N);
-  const c = new THREE.Color();
-  for (let i = 0; i < N; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const r = 10 * S + Math.random() * 9 * S;
-    const y = 0.8 * S + Math.random() * 6.5 * S;
-    pos[i * 3] = Math.cos(a) * r;
-    pos[i * 3 + 1] = y;
-    pos[i * 3 + 2] = Math.sin(a) * r;
-    crowdBaseY[i] = y;
-    crowdWavePhase[i] = a * 3 + Math.random() * 0.6; // wave travels around the bowl
-    c.setHSL(Math.random(), 0.2 + Math.random() * 0.35, 0.22 + Math.random() * 0.28);
-    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const crowd = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.09 * S, vertexColors: true, map: crowdSprite, alphaTest: 0.25 }));
-  crowd.name = 'crowdPoints';
-  crowdGroup.add(crowd);
-  crowdPoints = crowd;
-}
-
-// Camera flashes in the crowd.
-const crowdFlashes = [];
-for (let i = 0; i < 14; i++) {
-  const light = new THREE.PointLight(0xffffff, 0, 18 * S, 2);
-  const a = Math.random() * Math.PI * 2;
-  const r = 9 * S + Math.random() * 8 * S;
-  light.position.set(Math.cos(a) * r, 1.5 * S + Math.random() * 5 * S, Math.sin(a) * r);
-  scene.add(light);
-  crowdFlashes.push({ light, timer: 0 });
 }
 
 // ---------------------------------------------------------------------------
-// Cutout crowd (Kyle, Dec 12, 2026) — WWF Attitude-style flat transparent
-// cutout people + hand-held signs in the front rows, generic canvas-drawn
-// placeholders for now. Real photo cutouts of Kyle and his people swap in
-// later: drop transparent PNGs in assets/textures/crowd/ and list them in
-// CROWD_PHOTO_CUTOUTS below (one line each, no other code change) — each
-// photo takes a reserved front-row slot and bobs with the crowd. See
-// assets/ASSET_SLOTS.md. Back rows keep the dots + flashes for depth.
-// One InstancedMesh for all cutouts (canvas atlas, per-instance UV offset),
-// one for all signs — 2 draw calls total, phone-friendly.
+// Crowd (Kyle, Dec 13, 2026): ONLY the 12 photo people are the audience.
+// Generic cartoon cutouts, generic sign-holders, back-row dots and camera
+// flashes were all removed at Kyle's word — no non-photo crowd anywhere.
+// Seating tiers stay as environment.
 // ---------------------------------------------------------------------------
-const CROWD_PHOTO_CUTOUTS = [
-  // 'assets/textures/crowd/kyle.png',   // <- add photo cutouts here
-];
 // Handwritten crowd signs (Kyle, Dec 13, 2026): marker-on-board images in
-// assets/textures/signs/. The first three (the cats' own signs) are always
-// in the crowd; the rest rotate — each load shuffles them across the
-// remaining sign holders. The phrase doubles as the canvas fallback drawn
-// until (or unless) the image loads, so a missing file never breaks a sign.
-// To add a sign: drop the image in assets/textures/signs/ and add one line.
+// assets/textures/signs/, composited onto the photo people's blank boards
+// (one assigned per person, in manifest order).
 const CROWD_SIGNS = [
   { phrase: 'MOXIE RULES', src: 'assets/textures/signs/sign-moxie-rules.jpg' },
   { phrase: 'MABEL IS MY CHAMPION', src: 'assets/textures/signs/sign-mabel-is-my-champion.jpg' },
@@ -1157,251 +1097,12 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
   const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
 
-  // --- Canvas atlas: 12 generic people x 2 animation frames (arm swap). ---
-  const SKIN = ['#f2c79b', '#e0ac7e', '#c68642', '#8d5524', '#ffdbb4', '#6b4226'];
-  const HAIR = ['#1a1a1a', '#4a2c14', '#8a5a2b', '#d9b36c', '#b03a2e', '#9a9a9a', '#e8e8e8', '#2e5aa8'];
-  const SHIRT = ['#c0392b', '#2471a3', '#229954', '#f39c12', '#8e44ad', '#ecf0f1', '#2c3e50', '#e67e22', '#16a085', '#d6336c', '#f1c40f', '#7d3c98'];
-  const CELL_W = 256, CELL_H = 384, COLS = 6, ROWS = 4; // 24 cells = 12 people x 2 frames
-  const atlas = document.createElement('canvas');
-  atlas.width = COLS * CELL_W; atlas.height = ROWS * CELL_H;
-  const actx = atlas.getContext('2d');
-  const variants = [];
-  for (let v = 0; v < 12; v++) {
-    variants.push({
-      pose: v % 4, // 0 arms up, 1 one arm up, 2 clap, 3 sign holder (arms up)
-      skin: pick(SKIN), hair: pick(HAIR), shirt: pick(SHIRT),
-      hairStyle: Math.floor(rnd() * 6), // short/long/bald/cap/mohawk/bun
-      emblem: Math.floor(rnd() * 3),    // none/stripe/circle
-    });
-  }
-  function drawPerson(ctx, ox, oy, va, frame) {
-    const cx = ox + 128;
-    ctx.save();
-    ctx.translate(ox, oy);
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    const handY = frame ? 34 : 52;
-    const hands = va.pose === 0 ? [[36, handY], [220, handY]]
-      : va.pose === 1 ? [[42, 298], [220, handY]]
-      : va.pose === 2 ? (frame ? [[110, 218], [146, 218]] : [[50, 292], [206, 292]])
-      : [[68, frame ? 30 : 42], [188, frame ? 30 : 42]]; // sign grip
-    const shoulders = [[60, 170], [196, 170]];
-    // Long hair behind the torso.
-    if (va.hairStyle === 1) {
-      ctx.fillStyle = va.hair;
-      ctx.beginPath(); ctx.ellipse(128, 150, 58, 105, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    // Arms (sleeve then forearm then hand), behind torso edge.
-    for (let s = 0; s < 2; s++) {
-      const [sx, sy] = shoulders[s], [hx, hy] = hands[s];
-      const mx = sx + (hx - sx) * 0.45, my = sy + (hy - sy) * 0.45;
-      ctx.strokeStyle = va.shirt; ctx.lineWidth = 36;
-      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(mx, my); ctx.stroke();
-      ctx.strokeStyle = va.skin; ctx.lineWidth = 26;
-      ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(hx, hy); ctx.stroke();
-      ctx.fillStyle = va.skin;
-      ctx.beginPath(); ctx.arc(hx, hy, 16, 0, Math.PI * 2); ctx.fill();
-    }
-    // Torso.
-    ctx.fillStyle = va.shirt;
-    ctx.beginPath();
-    ctx.moveTo(54, 158); ctx.quadraticCurveTo(128, 138, 202, 158);
-    ctx.lineTo(192, 384); ctx.lineTo(64, 384); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 3; ctx.stroke();
-    if (va.emblem === 1) { ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(60, 238, 136, 26); }
-    if (va.emblem === 2) {
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      ctx.beginPath(); ctx.arc(128, 252, 34, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = va.shirt;
-      ctx.beginPath(); ctx.arc(128, 252, 24, 0, Math.PI * 2); ctx.fill();
-    }
-    // Neck + collar.
-    ctx.fillStyle = va.skin; ctx.fillRect(112, 124, 32, 40);
-    ctx.beginPath(); ctx.moveTo(104, 152); ctx.lineTo(152, 152); ctx.lineTo(128, 182); ctx.closePath(); ctx.fill();
-    // Head.
-    const headY = 92 + (frame ? -3 : 0);
-    ctx.fillStyle = va.skin;
-    ctx.beginPath(); ctx.ellipse(128, headY, 45, 52, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.beginPath(); ctx.arc(83, headY + 4, 9, 0, Math.PI * 2); ctx.arc(173, headY + 4, 9, 0, Math.PI * 2); ctx.fill();
-    // Hair.
-    ctx.fillStyle = va.hair;
-    if (va.hairStyle === 0 || va.hairStyle === 1) { // short / long top
-      ctx.beginPath(); ctx.ellipse(128, headY - 26, 47, 32, 0, Math.PI, Math.PI * 2); ctx.fill();
-      ctx.fillRect(81, headY - 30, 10, 34); ctx.fillRect(165, headY - 30, 10, 34);
-    } else if (va.hairStyle === 3) { // cap
-      ctx.fillStyle = va.shirt;
-      ctx.beginPath(); ctx.ellipse(128, headY - 24, 48, 30, 0, Math.PI, Math.PI * 2); ctx.fill();
-      ctx.fillRect(74, headY - 28, 108, 10);
-    } else if (va.hairStyle === 4) { // mohawk
-      ctx.fillRect(116, headY - 78, 24, 52);
-    } else if (va.hairStyle === 5) { // bun
-      ctx.beginPath(); ctx.ellipse(128, headY - 28, 47, 30, 0, Math.PI, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(128, headY - 62, 17, 0, Math.PI * 2); ctx.fill();
-    } // 2 = bald, nothing
-    // Face — simple Attitude-sprite features.
-    ctx.fillStyle = '#222';
-    ctx.beginPath(); ctx.arc(111, headY + 2, 4.5, 0, Math.PI * 2); ctx.arc(145, headY + 2, 4.5, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#222'; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(101, headY - 12); ctx.lineTo(120, headY - 15); ctx.moveTo(136, headY - 15); ctx.lineTo(155, headY - 12); ctx.stroke();
-    if (va.pose === 2 && !frame) { // closed smile
-      ctx.beginPath(); ctx.arc(128, headY + 20, 14, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-    } else { // open cheer mouth
-      ctx.fillStyle = '#7a2e22';
-      ctx.beginPath(); ctx.ellipse(128, headY + 26, 13, 16, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillRect(117, headY + 13, 22, 7);
-    }
-    ctx.restore();
-  }
-  for (let v = 0; v < 12; v++) for (let f = 0; f < 2; f++) {
-    const idx = v * 2 + f;
-    drawPerson(actx, (idx % COLS) * CELL_W, Math.floor(idx / COLS) * CELL_H, variants[v], f);
-  }
-  const atlasTex = new THREE.CanvasTexture(atlas);
-  atlasTex.colorSpace = THREE.SRGBColorSpace;
-  atlasTex.anisotropy = 4;
-
-  // --- Sign atlas: one cell per sign (3:2, matching the sign images). ---
-  // Cells start as canvas-drawn boards with the phrase (the fallback), then
-  // each handwritten image paints over its cell when it loads.
-  const SIGN_W = 512, SIGN_H = 341, SIGN_COLS = 3;
-  const signRows = Math.ceil(CROWD_SIGNS.length / SIGN_COLS);
-  const signAtlas = document.createElement('canvas');
-  signAtlas.width = SIGN_COLS * SIGN_W; signAtlas.height = signRows * SIGN_H;
-  const sctx = signAtlas.getContext('2d');
-  const MARKER = ['#1a1a1a', '#c0392b', '#1f4e9c'];
-  CROWD_SIGNS.forEach(({ phrase }, i) => {
-    const ox = (i % SIGN_COLS) * SIGN_W, oy = Math.floor(i / SIGN_COLS) * SIGN_H;
-    sctx.save(); sctx.translate(ox, oy);
-    sctx.fillStyle = i % 2 ? '#d9b380' : '#f7f3e8'; // cardboard / white board
-    sctx.beginPath(); sctx.roundRect(10, 10, SIGN_W - 20, SIGN_H - 20, 14); sctx.fill();
-    sctx.strokeStyle = 'rgba(0,0,0,0.45)'; sctx.lineWidth = 5; sctx.stroke();
-    const words = phrase.split(' ');
-    const lines = words.length <= 2 ? words : [words.slice(0, Math.ceil(words.length / 2)).join(' '), words.slice(Math.ceil(words.length / 2)).join(' ')];
-    sctx.translate(SIGN_W / 2, SIGN_H / 2); sctx.rotate((rnd() - 0.5) * 0.05);
-    sctx.fillStyle = MARKER[i % MARKER.length];
-    sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
-    let size = 92;
-    sctx.font = `900 ${size}px "Arial Black", Arial, sans-serif`;
-    while (size > 30 && lines.some((l) => sctx.measureText(l).width > SIGN_W - 70)) {
-      size -= 6; sctx.font = `900 ${size}px "Arial Black", Arial, sans-serif`;
-    }
-    lines.forEach((l, li) => sctx.fillText(l, 0, (li - (lines.length - 1) / 2) * (size * 1.08)));
-    sctx.restore();
-  });
-  const signTex = new THREE.CanvasTexture(signAtlas);
-  signTex.colorSpace = THREE.SRGBColorSpace;
-  signTex.anisotropy = 4;
-  // Paint each handwritten sign image over its fallback cell as it loads.
-  cutoutCrowd.signsLoaded = 0;
-  CROWD_SIGNS.forEach(({ src }, i) => {
-    const img = new Image();
-    img.onload = () => {
-      sctx.drawImage(img, (i % SIGN_COLS) * SIGN_W, Math.floor(i / SIGN_COLS) * SIGN_H, SIGN_W, SIGN_H);
-      signTex.needsUpdate = true;
-      cutoutCrowd.signsLoaded++;
-    };
-    img.src = src; // on error the canvas fallback simply stays
-  });
-
-  // Material with per-instance atlas-cell UV offset (shared by both meshes).
-  function atlasMaterial(tex, cols, rows) {
-    const m = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.45, side: THREE.DoubleSide, toneMapped: false });
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uCell = { value: new THREE.Vector2(1 / cols, 1 / rows) };
-      sh.vertexShader = 'attribute vec2 aUvOffset;\nuniform vec2 uCell;\n' + sh.vertexShader.replace(
-        '#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = vMapUv * uCell + aUvOffset;');
-    };
-    return m;
-  }
-  const cellOffset = (idx, cols, rows) => [(idx % cols) / cols, 1 - (Math.floor(idx / cols) + 1) / rows];
-
-  // --- Placement: 3 rows outside the barricades, west gap for the ramp. ---
-  const ROW_DEFS = [
-    { r: 13.8, y: 0.0 }, { r: 16.3, y: 1.15 }, { r: 18.8, y: 2.3 },
-  ];
-  const people = [];
-  ROW_DEFS.forEach((row, ri) => {
-    const count = Math.floor((2 * Math.PI * row.r) / 1.7);
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2 + ri * 0.11 + (rnd() - 0.5) * 0.03;
-      let da = Math.abs(((a - Math.PI) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
-      if (da < 0.40) continue; // entrance ramp / stage gap (west)
-      const rr = row.r + (rnd() - 0.5) * 0.3;
-      const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); // square perimeter
-      people.push({
-        a, r: sq, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: row.y, row: ri,
-        variant: Math.floor(rnd() * 12), phase: rnd() * Math.PI * 2,
-        scale: 0.92 + rnd() * 0.16, hidden: false, frame: 0,
-      });
-    }
-  });
-  // Signs: front two rows, spaced out, holders switch to the sign pose.
-  // The three cat signs (CROWD_SIGNS[0..2]) are always up, spread around
-  // the bowl; the rest shuffle per load across the remaining holders.
-  const signHolders = people.filter((p) => p.row < 2 && rnd() < 0.14);
-  const restSigns = CROWD_SIGNS.map((_, i) => i).slice(3);
-  for (let i = restSigns.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [restSigns[i], restSigns[j]] = [restSigns[j], restSigns[i]];
-  }
-  const catSignSlots = new Set([0, Math.floor(signHolders.length / 3), Math.floor(2 * signHolders.length / 3)]);
-  let catSignAt = 0, restAt = 0;
-  signHolders.forEach((p, i) => {
-    p.variant = 3 + Math.floor(rnd() * 3) * 4; // variants 3/7/11 are sign pose
-    const sign = catSignSlots.has(i) && catSignAt < 3
-      ? catSignAt++
-      : restSigns[restAt++ % restSigns.length];
-    cutoutCrowd.signs.push({ person: p, sign, phase: rnd() * Math.PI * 2 });
-  });
-  cutoutCrowd.people = people;
-
-  const personGeo = new THREE.PlaneGeometry(1.5, 2.4);
-  personGeo.translate(0, 1.2, 0); // pivot at the waist/base for bob + tilt
-  const uvOff = new Float32Array(people.length * 2);
-  people.forEach((p, i) => { const [u, v] = cellOffset(p.variant * 2, COLS, ROWS); uvOff[i * 2] = u; uvOff[i * 2 + 1] = v; });
-  personGeo.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(uvOff, 2));
-  const mesh = new THREE.InstancedMesh(personGeo, atlasMaterial(atlasTex, COLS, ROWS), people.length);
-  mesh.name = 'crowdCutouts';
-  mesh.frustumCulled = false;
-  const tint = new THREE.Color();
-  people.forEach((p, i) => { const b = 0.72 + rnd() * 0.28; mesh.setColorAt(i, tint.setRGB(b, b, b)); });
-  crowdGroup.add(mesh);
-  cutoutCrowd.mesh = mesh;
-  cutoutCrowd._uvOff = uvOff; cutoutCrowd._cols = COLS; cutoutCrowd._rows = ROWS;
-
-  const signGeo = new THREE.PlaneGeometry(2.3, 2.3 * 341 / 512); // 3:2, like the sign boards
-  const sUvOff = new Float32Array(cutoutCrowd.signs.length * 2);
-  cutoutCrowd.signs.forEach((s, i) => { const [u, v] = cellOffset(s.sign, SIGN_COLS, signRows); sUvOff[i * 2] = u; sUvOff[i * 2 + 1] = v; });
-  signGeo.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(sUvOff, 2));
-  const signMesh = new THREE.InstancedMesh(signGeo, atlasMaterial(signTex, SIGN_COLS, signRows), Math.max(cutoutCrowd.signs.length, 1));
-  signMesh.name = 'crowdSigns';
-  signMesh.frustumCulled = false;
-  crowdGroup.add(signMesh);
-  cutoutCrowd.signMesh = signMesh;
-
-  // --- Photo easter eggs: reserved front-row slots, filled when listed. ---
-  const frontRow = people.filter((p) => p.row === 0);
-  const slots = frontRow.filter((_, i) => i % 6 === 2);
-  CROWD_PHOTO_CUTOUTS.forEach((src, i) => {
-    const slot = slots[i % slots.length];
-    new THREE.TextureLoader().load(src, (tex) => {
-      tex.colorSpace = THREE.SRGBColorSpace;
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.5, 2.4).translate(0, 1.2, 0),
-        new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, toneMapped: false }));
-      m.name = 'crowdPhotoCutout';
-      slot.hidden = true; // generic cutout steps aside for the real person
-      crowdGroup.add(m);
-      cutoutCrowd.photos.push({ mesh: m, person: slot });
-    });
-  });
-
   // --- Real people (Kyle, Dec 13, 2026): Kyle + 11 of his people as
   // front-row easter eggs. Each has an 11-pose atlas (cheer/sign/boo/
   // shock/sad) in assets/textures/crowd-people/; the handwritten sign
   // assigned to them is composited onto their blank boards at load.
   // Expressions react to the match (see crowdReact). Missing files just
-  // leave the generic cutout in that seat — the game never breaks.
+  // leave that seat empty — the game never breaks.
   // Body-height normalization (Kyle, Dec 13): source images weren't scaled
   // alike, and sign poses shrink the body to fit the board in frame.
   // Measured from the atlases (alpha bbox, feet at cell y=500, target body
@@ -1425,15 +1126,27 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
     william:         { corr: 1.000, signCorr: [1.109, 1.059] },
     kristen:         { corr: 1.013, signCorr: [1.147, 1.133] },
   };
-  const signHolderSet = new Set(cutoutCrowd.signs.map((sg) => sg.person));
-  const seatCandidates = frontRow.filter((pp) => !signHolderSet.has(pp))
-    .sort((x, y) => x.a - y.a);
+  // 12 seats spread evenly around the bowl (west ramp gap kept clear),
+  // alternating front row / second-row riser so the arena reads balanced.
+  const seatCandidates = [];
+  for (let k = 0; k < 12; k++) {
+    const a = Math.PI + 0.45 + (k + 0.5) * (Math.PI * 2 - 0.9) / 12;
+    const row = k % 2;
+    const rr = row === 0 ? 13.8 : 16.3;
+    const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); // square perimeter, behind barricades
+    seatCandidates.push({
+      a, x: Math.cos(a) * sq, z: Math.sin(a) * sq,
+      baseY: row === 0 ? 0 : 1.15, row, phase: rnd() * Math.PI * 2,
+      scale: 1, hidden: false,
+    });
+  }
+  cutoutCrowd.people = seatCandidates;
   fetch('assets/textures/crowd-people/people-manifest.json')
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error('manifest ' + r.status))))
     .then((man) => {
       const n = man.people.length;
       man.people.forEach((person, i) => {
-        const slot = seatCandidates[Math.floor((i + 0.5) * seatCandidates.length / n)];
+        const slot = seatCandidates[i % seatCandidates.length];
         if (!slot) return;
         const img = new Image();
         img.onload = () => {
@@ -1458,6 +1171,7 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
                 (x1 - x0) - inset * 2, (y1 - y0) - inset * 2);
             }
             tex.needsUpdate = true;
+            cutoutCrowd.signsLoaded = (cutoutCrowd.signsLoaded || 0) + 1;
           };
           signImg.src = CROWD_SIGNS[i % CROWD_SIGNS.length].src;
           const w = 3.3, h = 4.4; // standard plane for all 12 (pair included); sign phase scales this up per pose (signCorr) so the board extends above a full-size body
@@ -1466,7 +1180,6 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
             new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, toneMapped: false }));
           m.name = 'crowdPerson-' + person.slug;
           m.frustumCulled = false;
-          slot.hidden = true; // generic cutout steps aside
           crowdGroup.add(m);
           const byCat = {};
           for (const pose of person.poses) {
@@ -1490,55 +1203,20 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
         img.src = 'assets/textures/crowd-people/' + person.atlas;
       });
     })
-    .catch(() => { /* no people manifest: generic crowd stays */ });
+    .catch(() => { /* no people manifest: seats stay empty */ });
 }
 const _cutoutDummy = new THREE.Object3D();
 _cutoutDummy.rotation.order = 'YZX';
 let _cutoutFrameAt = 0;
 function updateCutoutCrowd(now, cheering) {
-  const { people, signs, photos, mesh, signMesh } = cutoutCrowd;
-  if (!mesh) return;
-  // 2-frame arm swap at a stiff retro rate (faster while cheering).
-  if (now - _cutoutFrameAt > (cheering ? 0.3 : 0.5)) { // slowed Dec 13 — was 0.16/0.28, read frantic
-    _cutoutFrameAt = now;
-    const uvOff = cutoutCrowd._uvOff;
-    people.forEach((p, i) => {
-      p.frame ^= 1;
-      const idx = p.variant * 2 + p.frame;
-      uvOff[i * 2] = (idx % cutoutCrowd._cols) / cutoutCrowd._cols;
-      uvOff[i * 2 + 1] = 1 - (Math.floor(idx / cutoutCrowd._cols) + 1) / cutoutCrowd._rows;
-    });
-    mesh.geometry.attributes.aUvOffset.needsUpdate = true;
-  }
+  // Slowed again (Kyle, Dec 13): pose flip 0.8 s idle / 0.45 s excited,
+  // bob/tilt/wave eased proportionally. Phase/expression timers unchanged.
   const bobAmp = cheering ? 0.20 : 0.045;
-  const bobSpeed = cheering ? 4.5 : 1.5;
+  const bobSpeed = cheering ? 2.8 : 0.95;
   const bobOf = (p) => {
-    const wave = Math.max(0, Math.sin(now * (cheering ? 4.5 : 1.4) + p.a * 3)); // joins the bowl wave
+    const wave = Math.max(0, Math.sin(now * (cheering ? 2.8 : 0.9) + p.a * 3)); // joins the bowl wave
     return Math.abs(Math.sin(now * bobSpeed + p.phase)) * bobAmp * (0.55 + wave * (cheering ? 0.9 : 0.45));
   };
-  people.forEach((p, i) => {
-    _cutoutDummy.position.set(p.x, p.baseY + bobOf(p), p.z);
-    _cutoutDummy.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (cheering ? 2.2 : 1.0) + p.phase) * (cheering ? 0.09 : 0.035));
-    const s = p.hidden ? 0.0001 : p.scale * 0.82; // generics shrink a touch so heads match the scaled-up real people
-    _cutoutDummy.scale.set(s, s, s);
-    _cutoutDummy.updateMatrix();
-    mesh.setMatrixAt(i, _cutoutDummy.matrix);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  signs.forEach((s, i) => {
-    const p = s.person;
-    _cutoutDummy.position.set(p.x, p.baseY + bobOf(p) + 3.12 * p.scale * 0.82, p.z);
-    _cutoutDummy.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * 2 + s.phase) * 0.16);
-    const ss = p.hidden ? 0.0001 : 0.9;
-    _cutoutDummy.scale.set(ss, ss, ss);
-    _cutoutDummy.updateMatrix();
-    signMesh.setMatrixAt(i, _cutoutDummy.matrix);
-  });
-  signMesh.instanceMatrix.needsUpdate = true;
-  // Real people: everyone alternates ~20 s sign phase (flip between their
-  // 2 sign poses, sign held through match reactions) and ~20 s expressions
-  // phase (cheer/boo/shock/sad rotation, match reactions override).
-  // Poses flip at the same slowed rate as the generic crowd.
   const mood = cutoutCrowd.mood;
   const moodActive = now < mood.until;
   // Phase clock advances in real time, scaled only by the probe test hook.
@@ -1563,7 +1241,7 @@ function updateCutoutCrowd(now, cheering) {
     if (!signPhase && moodActive && mood.kind === 'shock') expr = 'shock';
     else if (!signPhase && moodActive && mood.kind === 'fall') expr = ['boo', 'sad', 'cheer'][rp.index % 3];
     if (expr !== rp.expr) { rp.expr = expr; rp.frame = 0; rp.poseAt = 0; }
-    if (!rp.poseAt || now - rp.poseAt > (cheering ? 0.3 : 0.5)) {
+    if (!rp.poseAt || now - rp.poseAt > (cheering ? 0.45 : 0.8)) {
       rp.poseAt = now;
       rp.frame++;
       const cells = rp.byCat[rp.expr] || rp.byCat.cheer;
@@ -1578,15 +1256,8 @@ function updateCutoutCrowd(now, cheering) {
     const excited = cheering || moodActive || rp.expr === 'cheer'; // sign phase bobs faster while the crowd is excited
     rp.mesh.position.set(p.x, p.baseY + bobOf(p) * (excited ? 1 : 0.3), p.z);
     rp.mesh.rotation.order = 'YZX';
-    rp.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (excited ? 2.2 : 0.9) + rp.phase) * (excited ? 0.07 : 0.02));
+    rp.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (excited ? 1.4 : 0.6) + rp.phase) * (excited ? 0.07 : 0.02));
     rp.mesh.scale.setScalar(rp.curScale); // fixed per-person scale — no random seat variation
-  }
-  for (const ph of photos) {
-    const p = ph.person;
-    ph.mesh.position.set(p.x, p.baseY + bobOf(p), p.z);
-    ph.mesh.rotation.order = 'YZX';
-    ph.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * 2 + p.phase) * 0.04);
-    ph.mesh.scale.setScalar(p.scale);
   }
 }
 
@@ -1601,17 +1272,9 @@ function crowdReact(kind, dur = 3) {
 // Crowd wave: a travelling swell around the bowl — gentle sway normally,
 // big and fast during entrances and cheer bursts (see cheerBurst).
 function updateCrowdWave() {
-  if (!crowdPoints) return;
   const now = performance.now() / 1000;
   const cheering = Entrance.active || now < crowdCheerUntil;
-  const amp = (cheering ? 0.22 : 0.05) * S;
-  const speed = cheering ? 4.5 : 1.4;
-  const arr = crowdPoints.geometry.attributes.position.array;
-  for (let i = 0; i < crowdBaseY.length; i++) {
-    arr[i * 3 + 1] = crowdBaseY[i] + Math.sin(now * speed + crowdWavePhase[i]) * amp;
-  }
-  crowdPoints.geometry.attributes.position.needsUpdate = true;
-  updateCutoutCrowd(now, cheering); // front-row cutouts + signs ride the same wave
+  updateCutoutCrowd(now, cheering); // the 12 photo people
 }
 
 // ---------------------------------------------------------------------------
@@ -1619,14 +1282,18 @@ function updateCrowdWave() {
 // (r160 physical lights: spot/point intensities are candela-ish; values are
 // tuned for a spotlight ~12 m above the ring.)
 // ---------------------------------------------------------------------------
-scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+scene.add(new THREE.HemisphereLight(0x8fa3cc, 0x2a1e14, 0.55)); // sky/ground fill, softer than flat ambient
+scene.add(new THREE.AmbientLight(0xffffff, 0.16));
 
-const mainSpot = new THREE.SpotLight(0xfff2d8, 700 * S * S, 60 * S, 0.5, 0.5, 2);
+const mainSpot = new THREE.SpotLight(0xfff2d8, 620 * S * S, 60 * S, 0.5, 0.65, 2);
 mainSpot.position.set(0, 13 * S, 0);
 mainSpot.target.position.set(0, MAT_TOP, 0);
 mainSpot.castShadow = true;
 mainSpot.shadow.mapSize.set(2048, 2048);
 mainSpot.shadow.bias = -0.0002;
+mainSpot.shadow.normalBias = 0.03; // kills acne on curved cat bodies without peter-panning
+mainSpot.shadow.camera.near = 8 * S; // tight bounds around the ring for texel density
+mainSpot.shadow.camera.far = 20 * S;
 // Gobo: a radial-spoke pattern projected by the main spot, so the ring
 // light reads as a real stage fixture instead of a plain cone.
 const goboTexture = (() => {
@@ -1652,7 +1319,7 @@ scene.add(rimLight);
 
 // House lights: dim cool fill from the four high corners.
 for (const [x, z] of [[-11 * S, -11 * S], [11 * S, -11 * S], [-11 * S, 11 * S], [11 * S, 11 * S]]) {
-  const hl = new THREE.SpotLight(0x8899ff, 220 * S * S, 60 * S, 0.65, 1, 2);
+  const hl = new THREE.SpotLight(0x8899ff, 165 * S * S, 60 * S, 0.65, 1, 2);
   hl.position.set(x, 13 * S, z);
   hl.target.position.set(0, 0, 0);
   scene.add(hl, hl.target);
@@ -1676,7 +1343,7 @@ for (let k = 0; k < 2; k++) {
   fixture.position.set(STAGE_X + 1.5 * S, 2.1 * S, z);
   fixture.rotation.x = Math.PI / 2;
   scene.add(fixture);
-  const spot = new THREE.SpotLight(0xffffff, 260 * S * S, 50 * S, 0.28, 0.4, 2);
+  const spot = new THREE.SpotLight(0xffffff, 210 * S * S, 50 * S, 0.28, 0.55, 2); // dialled down outside entrances in the loop
   spot.position.copy(fixture.position);
   spot.target.position.set(0, MAT_TOP, 0);
   scene.add(spot, spot.target);
@@ -1685,7 +1352,7 @@ for (let k = 0; k < 2; k++) {
 
 // Stage wash: a warm light over the stage + ramp so the entrance reads
 // from the home view instead of falling to black.
-const stageWash = new THREE.SpotLight(0xffe0b3, 180 * S * S, 30 * S, 0.7, 0.8, 2);
+const stageWash = new THREE.SpotLight(0xffe0b3, 155 * S * S, 30 * S, 0.7, 0.8, 2);
 stageWash.position.set(STAGE_X + 2 * S, 7 * S, 0);
 stageWash.target.position.set(STAGE_X + 4 * S, 0.4 * S, 0);
 scene.add(stageWash, stageWash.target);
@@ -2080,7 +1747,7 @@ function spawnDebrisBurst(pos, color, count = 22) {
     vels.push(new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3 + 1, (Math.random() - 0.5) * 4));
   }
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const mat = new THREE.PointsMaterial({ size: 0.06 * S, color, transparent: true, opacity: 1, depthWrite: false });
+  const mat = new THREE.PointsMaterial({ size: 0.045 * S, map: sparkTexture, color, transparent: true, opacity: 0.9, depthWrite: false });
   const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false;
   scene.add(pts);
@@ -2925,10 +2592,9 @@ function updateAI(cat, dt) {
   const dx = tp.x - p.x, dz = tp.z - p.z;
   const d = Math.hypot(dx, dz);
   const r = Math.hypot(p.x, p.z);
-  const edgeDistance = Math.max(Math.abs(p.x), Math.abs(p.z));
   const roll = Math.random();
   if (cat.grabbing) {
-    if (edgeDistance > RING_HALF - 0.3 || roll < 0.5) { doThrow(cat); return; }
+    if (r > RING_HALF - 0.3 || roll < 0.5) { doThrow(cat); return; }
     const ex = p.x / (r || 1), ez = p.z / (r || 1);
     cat.ai.moveDir.set(ex, 0, ez); cat.ai.moveUntil = now + 0.3; cat.ai.speedMul = 0.55;
     return;
@@ -2944,14 +2610,14 @@ function updateAI(cat, dt) {
   // Outside the ring: brawl if the target is out here too, otherwise head
   // back in (steer to the edge, then pounce at an in-ring opponent to arc
   // back over the apron).
-  const outside = edgeDistance > RING_HALF + 0.2;
+  const outside = r > RING_HALF + 0.2;
   if (outside) {
-    const targetOut = Math.max(Math.abs(tp.x), Math.abs(tp.z)) > RING_HALF + 0.2;
+    const targetOut = Math.hypot(tp.x, tp.z) > RING_HALF + 0.2;
     // Been out too long: break off and head back to the ring, even mid-brawl,
     // so an outside fight naturally migrates back inside.
     if (cat.outTimer > 6) {
       cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); cat.ai.moveUntil = now + 0.3;
-      if (edgeDistance < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
+      if (r < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
       return;
     }
     if (targetOut && d < 2.5 * S) {
@@ -2961,13 +2627,13 @@ function updateAI(cat, dt) {
       return;
     }
     cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); cat.ai.moveUntil = now + 0.3;
-    if (edgeDistance < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
+    if (r < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
     return;
   }
   // Approach — chase an outside target out of the ring, otherwise steer
   // back to the centre near the ropes.
-  if (edgeDistance > RING_HALF - 0.25) {
-    const targetOut = Math.max(Math.abs(tp.x), Math.abs(tp.z)) > RING_HALF;
+  if (r > RING_HALF - 0.25) {
+    const targetOut = Math.hypot(tp.x, tp.z) > RING_HALF;
     if (targetOut && d < 1.5 * S) { cat.ai.moveDir.set(dx / d, 0, dz / d); }
     else { cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); }
   }
@@ -4444,7 +4110,7 @@ function checkWin() {
 // Pins only count inside the ring.
 function inRing(cat) {
   const p = cat.bodies.torso.position;
-  return Math.max(Math.abs(p.x), Math.abs(p.z)) < RING_HALF;
+  return Math.hypot(p.x, p.z) < RING_HALF;
 }
 function updatePin(dt) {
   let target = null, by = null;
@@ -4490,7 +4156,7 @@ function updatePin(dt) {
 // Outside the ring, for out-of-ring tracking: past the ropes and low, or well clear.
 function isOutsideRing(cat) {
   const p = cat.bodies.torso.position;
-  const r = Math.max(Math.abs(p.x), Math.abs(p.z));
+  const r = Math.hypot(p.x, p.z);
   return (r > RING_HALF + 0.35 && p.y < MAT_TOP + 0.15) || r > RING_HALF + 0.6;
 }
 
@@ -4542,9 +4208,7 @@ function updateReentry(cat) {
   if (torsoUp(cat).y < 0.3) return; // must not be flat on its back to hop the apron
   const p = cat.bodies.torso.position;
   const r = Math.hypot(p.x, p.z);
-  // The mat is square; radius is used only to normalize the inward heading.
-  const edgeDistance = Math.max(Math.abs(p.x), Math.abs(p.z));
-  if (edgeDistance <= RING_HALF || edgeDistance > RING_HALF + 1.2) return;
+  if (r <= RING_HALF || r > RING_HALF + 1.2) return;
   const intentFresh = (now - (cat.lastMoveAt || 0)) < 0.75;
   if (!intentFresh) return;
   const intentInward = -(p.x * cat.lastMoveX + p.z * cat.lastMoveZ) / (r || 1);
@@ -4578,8 +4242,8 @@ function brushRopes(cat) {
 }
 
 // --- Entrances: shared FWF walk-ins at match start ---
-// Procedural only — no new assets. Every cat gets the same FWF look:
-// white/gold lasers, fog, pyro, sparklers, and its own theme song. Theme
+// Procedural only — no new assets. Each cat gets its own FX identity
+// (lasers, pyro, bubbles, fog — see CAT_ENTRANCES) and theme song. Theme
 // songs are synthesized WebAudio fallbacks; a real theme file dropped at
 // assets/sfx/themes/<lowercase-name>.mp3 is used instead when present,
 // with no code change.
@@ -4590,13 +4254,41 @@ function brushRopes(cat) {
 // never on page load. KOTR: only the cats in the ring at match start
 // (champion + first challenger) get entrances; mid-match challenger
 // entries stay as they are.
-// ONE shared FWF entrance look for every cat — white/gold lasers,
-// white/gold pyro, neutral fog. No per-cat themes: the cats are the show.
+// Per-cat entrance FX identities (Kyle, Dec 13): each cat enters
+// differently — laser colour scheme (thin beams, mostly red/green),
+// pyro pattern, bubble density/tint, spotlight colour. The 4th slot /
+// unknown cats get the house red-green-gold look.
 const FWF_ENTRANCE = {
-  lasers: 0xffffff, laser2: 0xffc94d, pyro: 0xffffff, pyro2: 0xffd76a,
-  fog: 0x3a4a6a, bpm: 100, motif: 'drive',
+  lasers: 0xff2a2a, laser2: 0x2aff5a,
+  laserColors: [0xff2a2a, 0x2aff5a, 0xff2a2a, 0x2aff5a, 0x3388ff, 0xff2a2a, 0x2aff5a, 0xaa44ff],
+  pyro: 0xffffff, pyro2: 0xffd76a, pyroEvery: 0.9, pyroFrom: 'mix',
+  fog: 0x3a4a6a, bubbles: 0.65, bubbleTint: 0xbfe0ff, spot: 0xffffff,
+  bpm: 100, motif: 'drive',
 };
-const entranceConfig = (cat) => FWF_ENTRANCE;
+const CAT_ENTRANCES = {
+  moxie: { // spotty white/black — classic red/green laser fan, red-white pyro
+    lasers: 0xff2a2a, laser2: 0x2aff5a,
+    laserColors: [0xff2a2a, 0x2aff5a, 0xff2a2a, 0x2aff5a, 0xff2a2a, 0x2aff5a, 0xffffff, 0xff2a2a],
+    pyro: 0xffffff, pyro2: 0xff4444, pyroEvery: 0.8, pyroFrom: 'mix',
+    fog: 0x44506e, bubbles: 0.7, bubbleTint: 0xffd7e8, spot: 0xfff0e0,
+    bpm: 104, motif: 'drive',
+  },
+  mabel: { // big black saddle — green/blue lasers, gold-green post pyro, bubble-heavy
+    lasers: 0x2aff5a, laser2: 0x3388ff,
+    laserColors: [0x2aff5a, 0x3388ff, 0x2aff5a, 0xff2a2a, 0x2aff5a, 0x33ffcc, 0x3388ff, 0x2aff5a],
+    pyro: 0xffd76a, pyro2: 0x51ff7a, pyroEvery: 0.7, pyroFrom: 'posts',
+    fog: 0x1e4a44, bubbles: 1.0, bubbleTint: 0xc8ffd7, spot: 0xe8fff0,
+    bpm: 96, motif: 'drive',
+  },
+  margo: { // gray — violet/blue lasers with green/red accents, slow stage pyro, sparse bubbles
+    lasers: 0xaa44ff, laser2: 0x3388ff,
+    laserColors: [0xaa44ff, 0x3388ff, 0x2aff5a, 0xaa44ff, 0xff2a2a, 0x3388ff, 0xaa44ff, 0x2aff5a],
+    pyro: 0xdfe6ff, pyro2: 0xaa44ff, pyroEvery: 1.3, pyroFrom: 'stage',
+    fog: 0x3a2a5e, bubbles: 0.4, bubbleTint: 0xe2d7ff, spot: 0xf0e8ff,
+    bpm: 92, motif: 'drive',
+  },
+};
+const entranceConfig = (cat) => CAT_ENTRANCES[(cat.name || '').toLowerCase()] || FWF_ENTRANCE;
 
 // Entrance name cards: each competitor's name only, in the shared FWF
 // colours. Shown one at a time as they enter.
@@ -4759,7 +4451,8 @@ function makeSparkTexture() {
   const g = c.getContext('2d');
   const grad = g.createRadialGradient(32, 32, 1, 32, 32, 30);
   grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.35, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(0.6, 'rgba(255,255,255,0.16)');
   grad.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
@@ -4767,8 +4460,49 @@ function makeSparkTexture() {
 const sparkTexture = makeSparkTexture();
 
 const LASER_ORIGIN = new THREE.Vector3(STAGE_X - 2.2 * S, 3.4 * S, 0);
-const LASER_CONE_OPACITY = 0.21; // full-strength cone opacity (gated by Entrance.laserFade) — 25% dimmer than 0.28 (Dec 9)
-const LASER_SPOT_INTENSITY = 45 * S * S; // full-strength laser spot (gated the same way) — 25% dimmer than 60*S*S
+const LASER_CONE_OPACITY = 0.5; // shader peak alpha at beam core near source; fresnel + length falloff make the average far lower (see makeBeamMaterial)
+const LASER_SPOT_INTENSITY = 32 * S * S; // full-strength laser spot (gated the same way)
+
+// Volumetric-style beam material: additive, depthWrite off, alpha fades
+// at silhouette edges (view-angle) and along the beam (bright at the
+// source apex, dissolving toward the target) — light in haze, not solid
+// geometry. Cone local +Y is the apex/source end, height 1 (scaled to
+// beam length by aimCone), so vT runs 1 at source to 0 at target.
+function makeBeamMaterial(color, baseOpacity) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(color) },
+      uOpacity: { value: 0 },
+      uBaseOpacity: { value: baseOpacity },
+    },
+    vertexShader: `
+      varying float vT;
+      varying vec3 vNormal;
+      varying vec3 vView;
+      void main() {
+        vT = position.y + 0.5;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying float vT;
+      varying vec3 vNormal;
+      varying vec3 vView;
+      void main() {
+        float facing = abs(dot(normalize(vNormal), normalize(vView)));
+        float edge = pow(facing, 1.6);            // dissolve silhouette edges
+        float along = mix(0.04, 1.0, pow(vT, 1.7)); // bright at source, gone at target
+        float a = uOpacity * edge * along;
+        gl_FragColor = vec4(uColor, a);
+      }`,
+    transparent: true, blending: THREE.AdditiveBlending,
+    depthWrite: false, side: THREE.DoubleSide,
+  });
+}
 // Each laser owns its own zone so the four beams rarely converge on one
 // point: two ring corners + two floor patches outside the ring, each
 // sweeping a slow small orbit inside its zone at its own speed/phase.
@@ -4777,21 +4511,40 @@ const LASER_ZONES = [
   { x: 3.0, y: MAT_TOP, z: 3.0, r: 1.2, speed: 0.7, phase: 2.1 },    // SE ring corner
   { x: -7.5, y: 0, z: 1.5, r: 1.6, speed: 0.8, phase: 4.2 },         // floor west, outside the ring
   { x: 6.5, y: 0, z: -1.5, r: 1.6, speed: 1.0, phase: 1.3 },         // floor east, outside the ring
+  { x: 3.0, y: MAT_TOP, z: -3.0, r: 1.0, speed: 1.1, phase: 3.3 },   // NE ring corner
+  { x: -3.0, y: MAT_TOP, z: 3.0, r: 1.0, speed: 0.6, phase: 5.1 },   // SW ring corner
+  { x: 0, y: MAT_TOP, z: 0, r: 2.2, speed: 0.5, phase: 0.7 },        // ring centre sweep
+  { x: -6.0, y: 0, z: -4.5, r: 1.4, speed: 0.85, phase: 2.8 },       // floor northwest
 ];
 const laserCones = [];
 const laserSpots = [];
-for (let i = 0; i < 4; i++) {
+for (let i = 0; i < 8; i++) {
+  // Thin beams: 0.11*S base radius (was 0.55*S solid cones), unit height
+  // scaled to the true beam length by aimCone so nothing overshoots.
   const cone = new THREE.Mesh(
-    new THREE.ConeGeometry(0.55 * S, 14 * S, 20, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+    new THREE.ConeGeometry(0.11 * S, 1, 20, 1, true),
+    makeBeamMaterial(0xff2a2a, LASER_CONE_OPACITY)
   );
   cone.visible = false;
   cone.position.copy(LASER_ORIGIN);
   entranceGroup.add(cone); laserCones.push(cone);
-  const spot = new THREE.SpotLight(0xffffff, 0, 30 * S, 0.35, 0.5, 1.2);
-  spot.position.set(STAGE_X - 2.2 * S, 3.4 * S, [-2, -0.7, 0.7, 2][i] * S);
-  spot.target.position.set(0, MAT_TOP, 0);
-  entranceGroup.add(spot); entranceGroup.add(spot.target); laserSpots.push(spot);
+  if (i < 4) { // 4 real spotlights under the 8 visual beams (phone-friendly)
+    const spot = new THREE.SpotLight(0xffffff, 0, 30 * S, 0.3, 0.6, 1.2);
+    spot.position.set(STAGE_X - 2.2 * S, 3.4 * S, [-2, -0.7, 0.7, 2][i] * S);
+    spot.target.position.set(0, MAT_TOP, 0);
+    entranceGroup.add(spot); entranceGroup.add(spot.target); laserSpots.push(spot);
+  }
+}
+// Faint visible beams for the two moving spotlights (same shader, much
+// lower opacity, wider cone) — dialled down further outside entrances.
+for (const m of movingSpots) {
+  const beam = new THREE.Mesh(
+    new THREE.ConeGeometry(0.55 * S, 1, 24, 1, true),
+    makeBeamMaterial(0xffffff, 0.16)
+  );
+  beam.frustumCulled = false;
+  scene.add(beam);
+  m.beam = beam;
 }
 
 const PYRO_N = 300;
@@ -4800,7 +4553,7 @@ const pyroPos = new Float32Array(PYRO_N * 3);
 const pyroCol = new Float32Array(PYRO_N * 3);
 pyroGeo.setAttribute('position', new THREE.BufferAttribute(pyroPos, 3));
 pyroGeo.setAttribute('color', new THREE.BufferAttribute(pyroCol, 3));
-const pyroPoints = new THREE.Points(pyroGeo, new THREE.PointsMaterial({ size: 0.09 * S, map: sparkTexture, vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+const pyroPoints = new THREE.Points(pyroGeo, new THREE.PointsMaterial({ size: 0.055 * S, map: sparkTexture, vertexColors: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
 pyroPoints.visible = false; pyroPoints.frustumCulled = false;
 scene.add(pyroPoints); // in the scene (not entranceGroup) so win bursts show after entrances end
 const pyroVel = Array.from({ length: PYRO_N }, () => [0, 0, 0]);
@@ -4816,11 +4569,13 @@ const sparkPos = new Float32Array(SPARK_N * 3);
 const sparkCol = new Float32Array(SPARK_N * 3);
 sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
 sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkCol, 3));
-const sparkPoints = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ size: 0.07 * S, map: sparkTexture, vertexColors: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+const sparkPoints = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ size: 0.045 * S, map: sparkTexture, vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
 sparkPoints.visible = true; sparkPoints.frustumCulled = false;
 entranceGroup.add(sparkPoints);
 const sparkVel = Array.from({ length: SPARK_N }, () => [0, 0, 0]);
 const sparkLife = new Float32Array(SPARK_N);
+const sparkBaseCol = new Float32Array(SPARK_N * 3);
+const sparkMaxLife = new Float32Array(SPARK_N);
 const POST_TOPS = [
   new THREE.Vector3(POST_OFFSET, POST_TOP, POST_OFFSET),
   new THREE.Vector3(-POST_OFFSET, POST_TOP, POST_OFFSET),
@@ -4833,14 +4588,18 @@ function respawnSpark(i, cfg) {
   const a = Math.random() * Math.PI * 2, r = (0.2 + Math.random() * 0.8) * S;
   sparkVel[i] = [Math.cos(a) * r, (1.5 + Math.random() * 2.5) * S, Math.sin(a) * r];
   const c = new THREE.Color(Math.random() < 0.6 ? cfg.pyro : cfg.pyro2);
-  sparkCol[i * 3] = c.r; sparkCol[i * 3 + 1] = c.g; sparkCol[i * 3 + 2] = c.b;
-  sparkLife[i] = 0.7 + Math.random() * 0.7;
+  sparkBaseCol[i * 3] = c.r; sparkBaseCol[i * 3 + 1] = c.g; sparkBaseCol[i * 3 + 2] = c.b;
+  sparkLife[i] = sparkMaxLife[i] = 0.7 + Math.random() * 0.7;
 }
 function updateSparklers(dt) {
   const cfg = Entrance.cfg || FWF_ENTRANCE;
   for (let i = 0; i < SPARK_N; i++) {
     sparkLife[i] -= dt;
     if (sparkLife[i] <= 0) { respawnSpark(i, cfg); continue; }
+    const fade = Math.min(1, sparkLife[i] / (sparkMaxLife[i] * 0.6)); // additive: dimming colour = fading out
+    sparkCol[i * 3] = sparkBaseCol[i * 3] * fade;
+    sparkCol[i * 3 + 1] = sparkBaseCol[i * 3 + 1] * fade;
+    sparkCol[i * 3 + 2] = sparkBaseCol[i * 3 + 2] * fade;
     sparkVel[i][1] -= 6 * S * dt;
     sparkPos[i * 3] += sparkVel[i][0] * dt;
     sparkPos[i * 3 + 1] += sparkVel[i][1] * dt;
@@ -4849,6 +4608,113 @@ function updateSparklers(dt) {
   }
   sparkGeo.attributes.position.needsUpdate = true;
   sparkGeo.attributes.color.needsUpdate = true;
+}
+
+
+// --- Bubbles (Kyle, Dec 13): iridescent bubbles drifting up through the
+// spotlights — dense during entrances (per-cat density/tint), sparse
+// during the match. One Points draw call, custom shader for per-bubble
+// size/alpha; canvas texture is a rim ring + highlight + faint rainbow
+// arcs, tinted per cat via uniform.
+function makeBubbleTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 30, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255,255,255,0.02)');
+  grad.addColorStop(0.75, 'rgba(255,255,255,0.05)');
+  grad.addColorStop(0.92, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,0.45)';
+  g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.stroke();
+  // Iridescent arcs
+  const hues = ['rgba(255,120,200,0.18)', 'rgba(120,220,255,0.18)', 'rgba(160,255,170,0.16)', 'rgba(255,230,140,0.16)'];
+  hues.forEach((h, i) => {
+    g.lineWidth = 7; g.strokeStyle = h;
+    g.beginPath(); g.arc(64, 64, 52, i * 1.7 + 0.4, i * 1.7 + 1.5); g.stroke();
+  });
+  // Specular highlight
+  const hl = g.createRadialGradient(42, 38, 1, 42, 38, 16);
+  hl.addColorStop(0, 'rgba(255,255,255,0.95)');
+  hl.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = hl; g.beginPath(); g.arc(42, 38, 16, 0, Math.PI * 2); g.fill();
+  return new THREE.CanvasTexture(c);
+}
+const BUBBLE_N = 220;
+const bubbleGeo = new THREE.BufferGeometry();
+const bubblePos = new Float32Array(BUBBLE_N * 3);
+const bubbleSize = new Float32Array(BUBBLE_N);
+const bubbleAlpha = new Float32Array(BUBBLE_N);
+bubbleGeo.setAttribute('position', new THREE.BufferAttribute(bubblePos, 3));
+bubbleGeo.setAttribute('aSize', new THREE.BufferAttribute(bubbleSize, 1));
+bubbleGeo.setAttribute('aAlpha', new THREE.BufferAttribute(bubbleAlpha, 1));
+const bubbleMat = new THREE.ShaderMaterial({
+  uniforms: { uMap: { value: makeBubbleTexture() }, uTint: { value: new THREE.Color(0xbfe0ff) } },
+  vertexShader: `
+    attribute float aSize;
+    attribute float aAlpha;
+    varying float vAlpha;
+    void main() {
+      vAlpha = aAlpha;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = aSize * (240.0 / -mv.z);
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform sampler2D uMap;
+    uniform vec3 uTint;
+    varying float vAlpha;
+    void main() {
+      vec4 tex = texture2D(uMap, gl_PointCoord);
+      gl_FragColor = vec4(tex.rgb * uTint, tex.a * vAlpha);
+    }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+const bubblePoints = new THREE.Points(bubbleGeo, bubbleMat);
+bubblePoints.name = 'bubbles';
+bubblePoints.frustumCulled = false;
+scene.add(bubblePoints);
+const bubbleState = [];
+function respawnBubble(b, anywhere) {
+  b.x = -16 + Math.random() * 27;              // stage through ring to east floor
+  b.z = -9 + Math.random() * 18;
+  b.y = anywhere ? 0.3 + Math.random() * 7.5 : 0.25 + Math.random() * 0.8;
+  b.rise = 0.3 + Math.random() * 0.45;         // m/s, gentle
+  b.wobblePhase = Math.random() * Math.PI * 2;
+  b.wobbleSpeed = 0.8 + Math.random() * 1.4;
+  b.size = 0.45 + Math.random() * 1.0;         // shader size units (~8-23px at broadcast distance)
+  b.life = 0;
+  b.maxLife = 9 + Math.random() * 7;
+}
+for (let i = 0; i < BUBBLE_N; i++) {
+  const b = {}; respawnBubble(b, true); b.life = Math.random() * b.maxLife;
+  bubbleState.push(b);
+}
+let bubbleActive = 40; // lerps toward the mode target
+function updateBubbles(dt, now) {
+  // Entrances: per-cat density. Match: sparse. Menus: light ambient.
+  const target = Entrance.active
+    ? BUBBLE_N * ((Entrance.cfg && Entrance.cfg.bubbles) ?? 0.65)
+    : (Match.state === 'fighting' ? BUBBLE_N * 0.07 : BUBBLE_N * 0.18);
+  bubbleActive += (target - bubbleActive) * Math.min(1, dt * 0.8);
+  for (let i = 0; i < BUBBLE_N; i++) {
+    const b = bubbleState[i];
+    b.life += dt;
+    if (b.life >= b.maxLife || b.y > 8.5) respawnBubble(b, false);
+    b.y += b.rise * dt;
+    const wob = Math.sin(now * b.wobbleSpeed + b.wobblePhase) * 0.22;
+    bubblePos[i * 3] = b.x + wob;
+    bubblePos[i * 3 + 1] = b.y;
+    bubblePos[i * 3 + 2] = b.z + Math.cos(now * b.wobbleSpeed * 0.8 + b.wobblePhase) * 0.18;
+    bubbleSize[i] = b.size;
+    // Fade in at birth, pop/fade near top of life and near the ceiling.
+    const fadeIn = Math.min(1, b.life / 1.2);
+    const fadeOut = Math.min(1, Math.max(0, (b.maxLife - b.life) / 1.5), Math.max(0, (8.5 - b.y) / 1.5));
+    bubbleAlpha[i] = (i < bubbleActive ? 0.5 : 0) * fadeIn * fadeOut;
+  }
+  bubbleGeo.attributes.position.needsUpdate = true;
+  bubbleGeo.attributes.aSize.needsUpdate = true;
+  bubbleGeo.attributes.aAlpha.needsUpdate = true;
 }
 
 // File textures: swap the canvas stand-ins for the real PNG assets in
@@ -4915,16 +4781,22 @@ function aimCone(cone, origin, target) {
   const len = dir.length();
   dir.normalize();
   cone.position.copy(origin).addScaledVector(dir, len / 2);
+  cone.scale.set(1, len, 1); // unit-height cone stretched to the true beam length
   // Cone apex (+Y) sits at the origin end: map +Y onto -dir.
   cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().negate());
 }
 function applyEntranceColors() {
   const cfg = Entrance.cfg;
-  laserCones.forEach((cone, i) => cone.material.color.set(i % 2 === 0 ? cfg.lasers : cfg.laser2));
-  laserSpots.forEach((spot, i) => spot.color.set(i % 2 === 0 ? cfg.lasers : cfg.laser2));
+  laserCones.forEach((cone, i) => cone.material.uniforms.uColor.value.set(cfg.laserColors[i % cfg.laserColors.length]));
+  laserSpots.forEach((spot, i) => spot.color.set(cfg.laserColors[i % cfg.laserColors.length]));
+  for (const m of movingSpots) {
+    m.spot.color.set(cfg.spot);
+    if (m.beam) m.beam.material.uniforms.uColor.value.set(cfg.spot);
+  }
+  bubbleMat.uniforms.uTint.value.set(cfg.bubbleTint);
 }
 function spawnFog(x, y, z, color) {
-  const mat = new THREE.SpriteMaterial({ map: fogTexture, color, transparent: true, opacity: 0.5, depthWrite: false });
+  const mat = new THREE.SpriteMaterial({ map: fogTexture, color, transparent: true, opacity: 0, depthWrite: false });
   const s = new THREE.Sprite(mat);
   s.position.set(x + (Math.random() - 0.5) * 0.6 * S, y + 0.25 * S + Math.random() * 0.3 * S, z + (Math.random() - 0.5) * 0.8 * S);
   const sc = (0.9 + Math.random() * 0.7) * S;
@@ -4936,7 +4808,7 @@ function updateFog(dt) {
   for (let i = fogPuffs.length - 1; i >= 0; i--) {
     const f = fogPuffs[i]; f.life -= dt;
     if (f.life <= 0) { entranceGroup.remove(f.sprite); f.sprite.material.dispose(); fogPuffs.splice(i, 1); continue; }
-    f.sprite.material.opacity = 0.5 * (f.life / f.maxLife);
+    f.sprite.material.opacity = 0.3 * Math.sin(Math.PI * (1 - f.life / f.maxLife)); // smooth in and out, no spawn pop
     f.sprite.scale.multiplyScalar(1 + dt * 0.25);
   }
 }
@@ -4967,7 +4839,10 @@ function firePyro(origin, colorA, colorB) {
 function updatePyro(dt) {
   if (pyroLife <= 0) { pyroPoints.visible = false; pyroFlash.intensity = 0; return; }
   pyroLife -= dt;
+  pyroPoints.material.opacity = 0.9 * Math.min(1, Math.max(0, pyroLife / 0.55)); // fade out over life
+  const drag = Math.max(0, 1 - 0.9 * dt);
   for (let i = 0; i < PYRO_N; i++) {
+    pyroVel[i][0] *= drag; pyroVel[i][2] *= drag;
     pyroVel[i][1] -= 7 * S * dt;
     pyroPos[i * 3] += pyroVel[i][0] * dt;
     pyroPos[i * 3 + 1] += pyroVel[i][1] * dt;
@@ -5497,7 +5372,7 @@ function startNextEntrance() {
   // headshot line and block the cat. They fade back in once the walk
   // starts (see entranceUpdate).
   Entrance.laserFade = 0;
-  for (const cone of laserCones) { cone.visible = false; cone.material.opacity = 0; }
+  for (const cone of laserCones) { cone.visible = false; cone.material.uniforms.uOpacity.value = 0; }
   for (const spot of laserSpots) spot.intensity = 0;
   // Opening fog low and BEHIND the cat, to the sides — never in front of
   // the headshot camera or at the cat's head.
@@ -5644,21 +5519,25 @@ function entranceUpdate(dt) {
     const a = E.t * zone.speed + zone.phase;
     const target = new THREE.Vector3(zone.x + Math.sin(a) * zone.r, zone.y, zone.z + Math.cos(a * 0.83) * zone.r);
     aimCone(laserCones[i], LASER_ORIGIN, target);
-    laserSpots[i].target.position.copy(target);
     laserCones[i].visible = E.laserFade > 0.02;
-    laserCones[i].material.opacity = LASER_CONE_OPACITY * E.laserFade;
-    laserSpots[i].intensity = LASER_SPOT_INTENSITY * E.laserFade;
+    laserCones[i].material.uniforms.uOpacity.value = LASER_CONE_OPACITY * E.laserFade;
+    if (laserSpots[i]) {
+      laserSpots[i].target.position.copy(target);
+      laserSpots[i].intensity = LASER_SPOT_INTENSITY * E.laserFade;
+    }
   }
   updatePyro(dt);
   updateSparklers(dt);
   // Pyro bursts at intervals, alternating stage corners and ring posts.
   E.pyroTimer -= dt;
   if (E.pyroTimer <= 0) {
-    E.pyroTimer = 0.9;
-    const spots = [
+    E.pyroTimer = E.cfg.pyroEvery || 0.9;
+    const stageSpots = [
       new THREE.Vector3(STAGE_X - 2 * S, 3.4 * S, -2.5 * S), new THREE.Vector3(STAGE_X - 2 * S, 3.4 * S, 2.5 * S),
-      new THREE.Vector3(-RING_HALF - 0.1 * S, MAT_TOP + 1.5 * S, -RING_HALF - 0.1 * S), new THREE.Vector3(RING_HALF + 0.1 * S, MAT_TOP + 1.5 * S, RING_HALF + 0.1 * S),
     ];
+    const postSpots = POST_TOPS.map((p) => new THREE.Vector3(p.x, p.y + 0.5 * S, p.z));
+    const spots = E.cfg.pyroFrom === 'posts' ? postSpots
+      : E.cfg.pyroFrom === 'stage' ? stageSpots : [...stageSpots, ...postSpots];
     const s = spots[Math.floor(Math.random() * spots.length)];
     firePyro(s, E.cfg.pyro, E.cfg.pyro2);
   }
@@ -6905,23 +6784,19 @@ function animate() {
   titantronTexture.offset.y = Math.sin(elapsed * 0.4) * 0.02;
 
   // Moving spotlights sweep their own zones (see MOVING_SPOT_ZONES).
+  // FX are for entrances mostly (Kyle, Dec 13): during the match the
+  // moving spots and their beams dial way down, stage wash too.
   for (const m of movingSpots) {
     const t = elapsed * m.speed + m.phase;
     m.spot.target.position.set(m.cx + Math.sin(t) * m.rx, m.y, m.cz + Math.cos(t * 0.8) * m.rz);
-  }
-
-  // Random crowd camera flashes — far more of them during entrances and
-  // cheer bursts (big hits, pins, wins).
-  const cheeringNow = Entrance.active || performance.now() / 1000 < crowdCheerUntil;
-  for (const f of crowdFlashes) {
-    if (f.timer > 0) {
-      f.timer--;
-      if (f.timer === 0) f.light.intensity = 0;
-    } else if (Math.random() < (cheeringNow ? 0.03 : elapsed < 6 ? 0.02 : 0.004)) {
-      f.light.intensity = 26 * S * S;
-      f.timer = 2 + Math.floor(Math.random() * 3);
+    m.spot.intensity = (Entrance.active ? 210 : 85) * S * S;
+    if (m.beam) {
+      aimCone(m.beam, m.spot.position, m.spot.target.position);
+      m.beam.material.uniforms.uOpacity.value = Entrance.active ? 0.16 : 0.05;
     }
   }
+  stageWash.intensity = (Entrance.active ? 155 : 85) * S * S;
+  updateBubbles(dt, elapsed);
 
   // Camera micro-shake on the biggest impacts (small — not nauseating).
   let shakeOffset = null;
@@ -6947,7 +6822,7 @@ window.__fwfArena = {
   physicsReady: true,
   scene, camera, renderer, controls,
   groups: { ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, crowdGroup, beltStandGroup },
-  crowd: { cutouts: cutoutCrowd.people.length, signs: cutoutCrowd.signs.length, photos: cutoutCrowd.photos,
+  crowd: { cutouts: cutoutCrowd.people.length, signs: 0, photos: [],
     get signsLoaded() { return cutoutCrowd.signsLoaded || 0; },
     get peopleLoaded() { return cutoutCrowd.peopleLoaded; },
     get expressions() { return Object.fromEntries(cutoutCrowd.realPeople.map((rp) => [rp.slug, rp.expr])); },
@@ -6955,7 +6830,7 @@ window.__fwfArena = {
     phaseDur: 20,
     setPhaseTimeScale: (v) => { cutoutCrowd.phaseTimeScale = v; return v; },
     react: (kind, dur) => { crowdReact(kind, dur || 3); return true; },
-    signIndices: cutoutCrowd.signs.map((s) => s.sign) },
+    signIndices: [] },
   scale: { RING_MAT_M, CAT_RING_SCALE, RING, MAT_TOP, ROPE_Y, POST_TOP, BARRICADE_DIST, CAM_HOME: CAM_HOME.toArray(), MOVE_SPEED },
   physics: { world, cats, Match, CAT_H, RAG },
   counts: {
@@ -7087,7 +6962,7 @@ window.__fwfArena = {
       }
       return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null, entrance: Entrance.active ? { current: Entrance.current ? Entrance.current.name : null, t: Entrance.t } : null, hp: Match.fighters.map((c) => ({ name: c.name, hp: Math.round(c.hp) })) };
     },
-    entrance: () => ({ active: Entrance.active, current: Entrance.current ? Entrance.current.name : null, t: Entrance.t, dur: Entrance.dur, tauntDur: TAUNT_DUR, taunting: Entrance.current ? !!Entrance.current.taunting : false, tauntClip: Entrance.current ? (Entrance.current.tauntClip || null) : null, queue: Entrance.queue.map((c) => c.name), fogPuffs: fogPuffs.length, pyroVisible: pyroPoints.visible, lasersVisible: entranceGroup.visible, lasers: laserCones.length, laserFade: Math.round(Entrance.laserFade * 100) / 100, laserConeVisible: entranceGroup.visible && laserCones.some((cn) => cn.visible), laserSpotIntensity: entranceGroup.visible ? Math.round(Math.max(...laserSpots.map((s) => s.intensity))) : 0, sparklersVisible: sparkPoints.visible, sparklerCount: SPARK_N, pyroN: PYRO_N }),
+    entrance: () => ({ active: Entrance.active, current: Entrance.current ? Entrance.current.name : null, t: Entrance.t, dur: Entrance.dur, tauntDur: TAUNT_DUR, taunting: Entrance.current ? !!Entrance.current.taunting : false, tauntClip: Entrance.current ? (Entrance.current.tauntClip || null) : null, queue: Entrance.queue.map((c) => c.name), fogPuffs: fogPuffs.length, pyroVisible: pyroPoints.visible, lasersVisible: entranceGroup.visible, lasers: laserCones.length, laserFade: Math.round(Entrance.laserFade * 100) / 100, laserConeVisible: entranceGroup.visible && laserCones.some((cn) => cn.visible), laserSpotIntensity: entranceGroup.visible ? Math.round(Math.max(...laserSpots.map((s) => s.intensity))) : 0, sparklersVisible: sparkPoints.visible, sparklerCount: SPARK_N, pyroN: PYRO_N, bubblesActive: Math.round(bubbleActive), bubbleN: BUBBLE_N }),
     // Taunt headshot state: camera-to-head distance, head screen position,
     // laser gating — used by the headless probe to verify the taunt beat.
     headshot: () => {
@@ -7110,7 +6985,7 @@ window.__fwfArena = {
     // spread across separate zones instead of one shared centre.
     spotTargets: () => ({
       lasers: laserSpots.map((s) => s.target.position.toArray().map((n) => Math.round(n * 100) / 100)),
-      laserConeOpacity: Math.round(Math.max(...laserCones.map((c) => c.material.opacity)) * 1000) / 1000,
+      laserConeOpacity: Math.round(Math.max(...laserCones.map((c) => c.material.uniforms.uOpacity.value)) * 1000) / 1000,
       laserSpotIntensity: Math.round(Math.max(...laserSpots.map((s) => s.intensity))),
       moving: movingSpots.map((m) => m.spot.target.position.toArray().map((n) => Math.round(n * 100) / 100)),
     }),

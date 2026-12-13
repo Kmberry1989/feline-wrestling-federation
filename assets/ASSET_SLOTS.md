@@ -184,52 +184,34 @@ Colours multiply over the file, so cups keep their red/blue/yellow and dark
 wood stays dark. These are full textures (not grayscale) — match the current
 procedural colours (see the placeholders) and the props look the same.
 
-### Crowd cutouts — `assets/textures/crowd/` (NEW, Dec 12, 2026)
+### Crowd — photo people only (Dec 13, 2026)
 
-The front three crowd rows are flat WWF Attitude-style cutout people with
-hand-held signs (generic canvas-drawn placeholders today, 2-frame arm-swap
-cheer, bobbing with the crowd wave). Real people — Kyle and folks he
-knows, as easter eggs — swap in from photos:
+The audience is ONLY the 12 photo people (Kyle + 11 of his people).
+Generic cartoon cutouts, generic sign-holders, back-row dots and camera
+flashes were removed at Kyle's word — no non-photo crowd anywhere.
 
-1. Drop a **transparent PNG** cutout in this folder: upper body, front
-   facing, head near the top, roughly **512×768** (any size works; it is
-   drawn on a 1.5×2.4 m plane, waist at the bottom edge).
-2. Add one line to `CROWD_PHOTO_CUTOUTS` in `fwf-arena.html`, e.g.
-   `'assets/textures/crowd/kyle.png',` — that one line is the only code
-   touch. Each listed photo takes a reserved front-row slot (the generic
-   cutout there steps aside) and bobs/tilts with the crowd.
-3. **Crowd signs — `assets/textures/signs/`** (handwritten set, Dec 13,
-   2026): 18 marker-on-board sign images (`sign-moxie-rules.jpg`,
-   `sign-cat-fight.jpg`, …), 512×341 JPEGs. The three cat signs
-   (MOXIE RULES / MABEL IS MY CHAMPION / MARGO 4 LIFE) are always up; the
-   other 15 shuffle across the remaining sign holders each load. To
-   replace a sign, drop a new image at the same path/name — no code
-   change. To add one, drop the image in this folder and add one line to
-   `CROWD_SIGNS` in `fwf-arena.html` (phrase + path; the phrase is also
-   the canvas fallback if the image is missing, so a missing file just
-   shows the typed board — the game never breaks).
+- **Real people — `assets/textures/crowd-people/`**: each person is one
+  WebP atlas (`<slug>-atlas.webp`, 5×3 grid of 384×512 cells, 11 poses:
+  cheer ×3, sign ×2, boo ×2, shock ×2, sad ×2) listed in
+  `people-manifest.json` (pose categories, atlas cells, blank-board
+  rects). Everyone alternates ~20 s holding a sign (handwritten board
+  composited onto their blank board) and ~20 s rotating expressions,
+  staggered so half hold signs at any moment; match reactions override
+  the expressions phase. To swap a person's poses, replace their atlas
+  at the same path/name (same grid) — no code change. A missing
+  atlas/manifest just leaves that seat empty.
+- **Crowd signs — `assets/textures/signs/`**: 18 handwritten
+  marker-on-board JPEGs (512×341), one assigned per person in manifest
+  order. Replace at the same path/name — no code change.
 
 Heads-up: the live site is public, so photo faces are visible to anyone
-with the link. If a listed file is missing, that slot just keeps its
-generic cutout — the game never breaks.
-
-4. **Real people — `assets/textures/crowd-people/`** (Dec 13, 2026): Kyle
-   and 11 of his people sit in front-row seats as easter eggs. Each person
-   is one WebP atlas (`<slug>-atlas.webp`, 5×3 grid of 384×512 cells, 11
-   poses: cheer ×3, sign ×2, boo ×2, shock ×2, sad ×2) listed in
-   `people-manifest.json` (pose categories, atlas cells, blank-board
-   rects). Expressions react to the match — shock at near-falls and big
-   throws, boo/sad/cheer split on a fall — and a rotating few hold signs
-   with the handwritten boards composited onto their blank boards at load.
-   To swap a person's poses, replace their atlas at the same path/name
-   (same grid) — no code change. A missing atlas/manifest just leaves the
-   generic cutouts in those seats.
+with the link.
 
 ## 5. What is NOT a file slot
 
 - **Arena geometry** — ring, ropes, apron, stage, ramp, barricades, crowd
-  layout (rows, dots, flashes), lighting, sky: procedural code in
-  `fwf-arena.html`. Crowd *faces* are a slot (see §4, crowd cutouts).
+  layout, lighting, sky: procedural code in
+  `fwf-arena.html`. Crowd *people* are a slot (see §4, crowd).
   Environment GLBs (kitchen, garden) are a future build, not a slot yet.
 - **Belt structure** — plate positions, symmetry, unlock rules, the layer
   order: code. Only the artwork layers above are slots.
