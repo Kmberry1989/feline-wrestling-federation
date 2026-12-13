@@ -1,0 +1,1282 @@
+{
+ "cols": 5,
+ "rows": 3,
+ "cell": [
+  384,
+  512
+ ],
+ "people": [
+  {
+   "slug": "kyle",
+   "name": "Kyle",
+   "atlas": "kyle-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      126,
+      35,
+      259,
+      143
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      114,
+      130,
+      271,
+      243
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "jonah",
+   "name": "Jonah",
+   "atlas": "jonah-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      131,
+      64,
+      251,
+      149
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      99,
+      152,
+      275,
+      266
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "vickie",
+   "name": "Vickie",
+   "atlas": "vickie-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      118,
+      32,
+      276,
+      164
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      83,
+      61,
+      223,
+      180
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "rochelle",
+   "name": "Rochelle",
+   "atlas": "rochelle-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      110,
+      36,
+      267,
+      159
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      142,
+      191,
+      241,
+      267
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "don",
+   "name": "Don",
+   "atlas": "don-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      119,
+      41,
+      265,
+      149
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      170,
+      41,
+      311,
+      148
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "lynn",
+   "name": "Lynn",
+   "atlas": "lynn-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      135,
+      38,
+      252,
+      118
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      87,
+      39,
+      192,
+      129
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "berry",
+   "name": "Berry",
+   "atlas": "berry-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      118,
+      168,
+      266,
+      249
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      201,
+      51,
+      310,
+      138
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "matthew",
+   "name": "Matthew",
+   "atlas": "matthew-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      128,
+      167,
+      255,
+      256
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      134,
+      77,
+      250,
+      156
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "eric",
+   "name": "Eric",
+   "atlas": "eric-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      129,
+      45,
+      257,
+      128
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      139,
+      156,
+      245,
+      242
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "bethany-caleb",
+   "name": "Bethany & Caleb",
+   "atlas": "bethany-caleb-atlas.webp",
+   "wide": true,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      91,
+      30,
+      301,
+      112
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      144,
+      163,
+      252,
+      244
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "william",
+   "name": "William",
+   "atlas": "william-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      138,
+      171,
+      237,
+      248
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      138,
+      52,
+      246,
+      131
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  },
+  {
+   "slug": "kristen",
+   "name": "Kristen",
+   "atlas": "kristen-atlas.webp",
+   "wide": false,
+   "poses": [
+    {
+     "cat": "cheer",
+     "cell": [
+      0,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      1,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "cheer",
+     "cell": [
+      2,
+      0
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      3,
+      0
+     ],
+     "sign_rect": [
+      178,
+      81,
+      279,
+      161
+     ]
+    },
+    {
+     "cat": "sign",
+     "cell": [
+      4,
+      0
+     ],
+     "sign_rect": [
+      117,
+      28,
+      267,
+      129
+     ]
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      0,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "boo",
+     "cell": [
+      1,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      2,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "shock",
+     "cell": [
+      3,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      4,
+      1
+     ],
+     "sign_rect": null
+    },
+    {
+     "cat": "sad",
+     "cell": [
+      0,
+      2
+     ],
+     "sign_rect": null
+    }
+   ]
+  }
+ ]
+}
