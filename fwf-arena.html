@@ -141,6 +141,35 @@
     .card-name { font-size: 15px; }
     .you-badge { display: block; width: max-content; margin: 3px auto 0; vertical-align: baseline; }
   }
+  /* Menu wizard (Kyle, Dec 13): match type -> options -> pick your cat.
+     No load/remove cats anywhere. */
+  .wiz-step-label { color:#f5b301; font:800 12px/1.3 -apple-system,"Segoe UI",Roboto,sans-serif; letter-spacing:.14em; text-transform:uppercase; margin:10px 0 8px; }
+  #matchTypeRow { flex-direction:column; gap:8px; }
+  #matchTypeRow .type-btn { text-align:left; padding:13px 14px; font-size:15px; display:flex; justify-content:space-between; align-items:center; }
+  #matchTypeRow .type-btn .tb-sub { color:rgba(255,255,255,.6); font:600 12px/1.3 -apple-system,"Segoe UI",Roboto,sans-serif; text-align:right; margin-left:10px; }
+  #matchTypeRow .type-btn.selected .tb-sub { color:rgba(255,255,255,.85); }
+  .wiz-nav { display:flex; gap:8px; margin-top:10px; }
+  .wiz-nav button { flex:1; padding:12px; font-size:15px; }
+  .wiz-nav button.primary { margin-top:0; }
+  .wiz-opt-row { display:flex; gap:8px; margin:0 0 12px; }
+  .wiz-opt-row .type-btn { padding:12px 4px; font-size:14px; }
+  #wizOptions .note { margin-bottom:8px; }
+  /* Backstage segment overlay: caption bar + skip + security-cam stamp. */
+  #segmentUi { position:absolute; inset:0; z-index:18; pointer-events:none; display:none; }
+  #segmentUi.on { display:block; }
+  #segmentCaption { position:absolute; left:50%; transform:translateX(-50%); bottom:9%; width:min(680px,92vw);
+    background:rgba(5,5,14,.88); border:1px solid #3a3f4a; border-left:5px solid #e11d2e; border-radius:10px;
+    padding:12px 16px; color:#fff; font:600 17px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif; text-align:center; box-sizing:border-box; }
+  #segmentCaption .cap-who { display:block; color:#f5b301; font:800 11px/1.3 -apple-system,"Segoe UI",Roboto,sans-serif; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px; }
+  #segmentCaption .cap-answer { font-style:italic; }
+  #skipSegmentBtn { position:absolute; top:14px; right:16px; pointer-events:auto;
+    border:1px solid #3a3f4a; background:rgba(8,8,16,.85); color:#fff; border-radius:8px;
+    padding:9px 14px; font:700 13px -apple-system,"Segoe UI",Roboto,sans-serif; cursor:pointer; }
+  #segmentStamp { position:absolute; top:14px; left:16px; color:#9fe8a8; font:700 14px/1.4 ui-monospace,Menlo,monospace;
+    text-shadow:0 1px 3px #000; display:none; letter-spacing:.06em; }
+  #segmentTitle { position:absolute; top:7%; left:50%; transform:translateX(-50%); width:min(680px,92vw); text-align:center;
+    color:#fff; font:900 26px/1.25 -apple-system,"Segoe UI",Roboto,sans-serif; letter-spacing:.06em; text-transform:uppercase;
+    text-shadow:0 2px 14px #000,0 0 30px rgba(225,29,46,.55); display:none; }
   #winnerPanel .winner-logo { height: 54px; width: auto; max-width: 220px; object-fit: contain; margin-bottom: 8px; }
   #winnerPanel { text-align: center; }
   #winnerPanel h2 { font-size: 26px; }
@@ -309,6 +338,7 @@
 <div id="healthBars"></div>
 <div id="matchHud"><div class="hud-line" id="hudLine"></div><div class="hud-msg" id="hudMsg"></div><div class="hud-pin" id="hudPin"></div></div>
 <button id="skipEntranceBtn" hidden>Skip entrances</button>
+<div id="segmentUi"><div id="segmentStamp"></div><div id="segmentTitle"></div><div id="segmentCaption"></div><button id="skipSegmentBtn">Skip</button></div>
 <button id="endMatchBtn">End match</button>
 <div id="trainingPanel" hidden>
   <div class="tr-title">Training — nothing here can hurt you</div>
@@ -322,28 +352,36 @@
 <div id="setupPanel" class="panel">
   <div class="select-head">
     <img class="select-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
-    <h2>Choose your cat</h2>
+    <h2 id="wizTitle">Feline Wrestling Federation</h2>
   </div>
-  <p class="sub">Feline Wrestling Federation &middot; Physics Ragdoll Rumble &middot; tap a card to pick your cat</p>
-  <div class="type-row" id="matchTypeRow">
-    <button class="type-btn selected" data-type="ffa">Free-for-all</button>
-    <button class="type-btn" data-type="kotR">King of the Ring</button>
-    <button class="type-btn" data-type="lcs">Last Cat Standing</button>
-    <button class="type-btn training-btn" data-type="training">Training</button>
-    <button class="type-btn mp-btn" data-type="multiplayer">Multiplayer</button>
-    <button class="type-btn belt-btn" data-type="belt">Belt Studio</button>
+  <p class="sub">Physics Ragdoll Rumble</p>
+  <div id="wizStep1">
+    <div class="wiz-step-label">Step 1 of 3 — Match type</div>
+    <div class="type-row" id="matchTypeRow">
+      <button class="type-btn" data-type="story">Story Mode<span class="tb-sub">Three chapters. One belt.</span></button>
+      <button class="type-btn selected" data-type="ffa">Free-for-all<span class="tb-sub">First pin or KO wins</span></button>
+      <button class="type-btn" data-type="kotR">King of the Ring<span class="tb-sub">Defend the crown</span></button>
+      <button class="type-btn" data-type="lcs">Last Cat Standing<span class="tb-sub">Last cat in the ring wins</span></button>
+      <button class="type-btn training-btn" data-type="training">Training<span class="tb-sub">Practice on the dummy</span></button>
+      <button class="type-btn mp-btn" data-type="multiplayer">Multiplayer 1v1<span class="tb-sub">Online room code</span></button>
+      <button class="type-btn belt-btn" data-type="belt">Belt Studio<span class="tb-sub">Design your championship belt</span></button>
+    </div>
+    <p id="matchTypeDesc">First pin or KO wins. Extreme rules — no count-out.</p>
+    <div class="wiz-nav"><button id="wizNext1" class="primary">Next</button></div>
   </div>
-  <p id="matchTypeDesc">First pin or KO wins. 2–4 cats. Extreme rules — no count-out.</p>
-  <div id="catList"></div>
-  <div class="row">
-    <button id="loadGlbBtn">Load cat GLB…</button>
-    <button id="removeAllBtn">Remove all cats</button>
+  <div id="wizStep2" hidden>
+    <div class="wiz-step-label">Step 2 of 3 — Options</div>
+    <div id="wizOptions"></div>
+    <div class="wiz-nav"><button id="wizBack2">Back</button><button id="wizNext2" class="primary">Next</button></div>
   </div>
-  <input type="file" id="glbFile" accept=".glb" multiple hidden>
-  <p class="note">Or drag a .glb file onto the page. Tap a card to choose your cat.</p>
-  <p class="howto"><b>How to play</b> — drag to move · tap a cat to pounce · hold to charge a throw · flick to fling · hold your cat, pull back, release to slingshot · drag while grabbing to toss · swipe a foe to shove · two-finger hold to block · WASD G T Space Shift on desktop</p>
-  <p class="err" id="setupError"></p>
-  <button id="startBtn" class="primary" disabled>Start match</button>
+  <div id="wizStep3" hidden>
+    <div class="wiz-step-label">Step 3 of 3 — Pick your cat</div>
+    <div id="catList"></div>
+    <p class="note" id="wizOpponentNote">Your opponent is chosen automatically.</p>
+    <p class="howto"><b>How to play</b> — drag to move · tap a cat to pounce · hold to charge a throw · flick to fling · hold your cat, pull back, release to slingshot · drag while grabbing to toss · swipe a foe to shove · two-finger hold to block · WASD G T Space Shift on desktop</p>
+    <p class="err" id="setupError"></p>
+    <div class="wiz-nav"><button id="wizBack3">Back</button><button id="startBtn" class="primary" disabled>Start match</button></div>
+  </div>
 </div>
 <div id="winnerPanel" class="panel" hidden>
   <img class="winner-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
@@ -428,7 +466,6 @@
   <p class="note">Wins count toward belt unlocks (1 win unlocks Silver). Gold stays King of the Ring-only — there is no King of the Ring in 1v1. No late join: if your opponent leaves, you wait up to 30 seconds for them to reconnect.</p>
 </div>
 <div id="mpWait" hidden></div>
-<div id="dropOverlay">Drop a cat GLB to load it</div>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -539,6 +576,7 @@ function canvasTexture(w, h, draw, opts = {}) {
   c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c);
+  t.userData.canvas = c;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = renderer.capabilities.getMaxAnisotropy();
   if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(opts.repeat[0], opts.repeat[1]); }
@@ -813,6 +851,7 @@ for (let hi = 0; hi < ROPE_Y.length; hi++) {
 const rumble = { amp: 0, t: 0 };
 let apronRumbleOffset = 0; // current apron jitter magnitude (test API)
 function triggerRumble(strength) {
+  if (strength >= 0.45) playLab2('apron-rumble', Math.min(1, strength)); // Round 2 Apron rumble C
   rumble.amp = Math.min(1.2, Math.max(rumble.amp, strength));
   rumble.t = 0.5;
 }
@@ -1126,19 +1165,33 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
     william:         { corr: 1.000, signCorr: [1.109, 1.059] },
     kristen:         { corr: 1.013, signCorr: [1.147, 1.133] },
   };
-  // 12 seats spread evenly around the bowl (west ramp gap kept clear),
-  // alternating front row / second-row riser so the arena reads balanced.
+  // Audience in front (Kyle, Dec 13): "the audience I'd like to always be
+  // on the screen, so put the entire audience where they will be seen by
+  // the camera initially, so in the front sort of area." All 12 sit in two
+  // rows on the camera-facing side of the bowl (west / north-west /
+  // south-west arc, facing the ring and the broadcast camera at
+  // (13, 9.5, 4.5)) so every face and sign is in the initial framing,
+  // behind the barricades, clear of the west ramp gap (no seats at
+  // 165-195 degrees) and never between camera and ring. Angles chosen by
+  // projecting head/feet into the broadcast frustum (landscape): all 12
+  // inside frame, heads above the ring sightline, cats unobstructed.
   const seatCandidates = [];
-  for (let k = 0; k < 12; k++) {
-    const a = Math.PI + 0.45 + (k + 0.5) * (Math.PI * 2 - 0.9) / 12;
-    const row = k % 2;
-    const rr = row === 0 ? 13.8 : 16.3;
-    const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); // square perimeter, behind barricades
-    seatCandidates.push({
-      a, x: Math.cos(a) * sq, z: Math.sin(a) * sq,
-      baseY: row === 0 ? 0 : 1.15, row, phase: rnd() * Math.PI * 2,
-      scale: 1, hidden: false,
-    });
+  const seatRows = [
+    { rr: 13.8, baseY: 0,    angles: [112, 134, 152, 208, 226, 244] }, // front row
+    { rr: 16.3, baseY: 1.15, angles: [121, 143, 161, 199, 217, 239] }, // second-row riser
+  ];
+  // Interleave rows so manifest order spreads people across both rows.
+  for (let k = 0; k < 6; k++) {
+    for (let row = 0; row < 2; row++) {
+      const a = seatRows[row].angles[k] * Math.PI / 180;
+      const rr = seatRows[row].rr;
+      const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); // square perimeter, behind barricades
+      seatCandidates.push({
+        a, x: Math.cos(a) * sq, z: Math.sin(a) * sq,
+        baseY: seatRows[row].baseY, row, phase: rnd() * Math.PI * 2,
+        scale: 1, hidden: false,
+      });
+    }
   }
   cutoutCrowd.people = seatCandidates;
   fetch('assets/textures/crowd-people/people-manifest.json')
@@ -1254,6 +1307,13 @@ function updateCutoutCrowd(now, cheering) {
     }
     const p = rp.slot;
     const excited = cheering || moodActive || rp.expr === 'cheer'; // sign phase bobs faster while the crowd is excited
+    if (rp.segPos) { // backstage segment official: posed by the segment director
+      rp.mesh.position.set(rp.segPos.x, rp.segPos.y + Math.abs(Math.sin(now * 7 + rp.phase)) * 0.12, rp.segPos.z);
+      rp.mesh.rotation.order = 'YZX';
+      rp.mesh.rotation.set(0, rp.segPos.ry, 0);
+      rp.mesh.scale.setScalar(rp.curScale);
+      continue;
+    }
     rp.mesh.position.set(p.x, p.baseY + bobOf(p) * (excited ? 1 : 0.3), p.z);
     rp.mesh.rotation.order = 'YZX';
     rp.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (excited ? 1.4 : 0.6) + rp.phase) * (excited ? 0.07 : 0.02));
@@ -2306,6 +2366,7 @@ function tryGrab(cat) {
   faceBoost(cat);
   playCatClip(cat, 'left paw attack', false);
   playBank('hiss', best); // the grabbed cat hisses
+  playLab2('bite', 0.7); // Round 2 Bite C — grab hold (no bite move yet)
   if (cat.isPlayer) trainingTick('grab');
   return true;
 }
@@ -2476,6 +2537,7 @@ function doSwipeShove(cat, target, dirX, dirZ) {
 function kickOut(cat) {
   // A pinned cat only escapes if it still has fight left (HP > 30% of max).
   if (Match.pin.target === cat && cat.hp <= 0.3 * cat.maxHp) return false;
+  if (Match.pin.target === cat) playLab2('kick-out'); // Round 2 Kick-out B
   const b = cat.bodies.torso;
   b.wakeUp();
   b.velocity.y = Math.max(b.velocity.y, 3.0 * S);
@@ -2659,11 +2721,24 @@ const Match = {
   falls: 0,
 };
 
-function startMatch(type) {
+function startMatch(type, opts = {}) {
   if (cats.length < 2) return false;
   if (Entrance.active) return false;
+  if (typeof Segment !== 'undefined' && Segment.active) return false;
   Match.type = type;
-  Match.fighters = cats.slice(0, 4);
+  // Opponents chosen automatically (Kyle, Dec 13 wizard): the player's cat
+  // plus a shuffled draw from the rest of the roster. opts.fighters pins
+  // an exact card (story mode 1v1s); opts.count caps the field (2-4).
+  if (opts.fighters && opts.fighters.length >= 2) {
+    Match.fighters = opts.fighters.slice(0, 4);
+  } else {
+    const player = playerCat() || cats[0];
+    const others = cats.filter((c) => c !== player);
+    for (let i = others.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [others[i], others[j]] = [others[j], others[i]]; }
+    const count = Math.max(2, Math.min(opts.count || cats.length, cats.length, 4));
+    Match.fighters = [player, ...others].slice(0, count);
+  }
+  for (const c of cats) if (!Match.fighters.includes(c)) parkCat(c); // not on the card: ringside, hidden
   Match.winner = null;
   Match.falls = 0;
   Match.pin = { target: null, by: null, t: 0 };
@@ -2682,7 +2757,16 @@ function startMatch(type) {
   }
   document.getElementById('winnerPanel').hidden = true;
   updateBeltStand(type === 'kotR' ? Match.champion : playerCat());
-  beginEntrances();
+  // Backstage interview slot between cat pick and entrances (not in
+  // multiplayer; story mode scripts its own beats via opts.segment).
+  const seg = opts.segment !== undefined ? opts.segment
+    : (!Net.active && Math.random() < 0.5 ? 'pre-interview' : null);
+  if (seg && typeof runSegment === 'function') {
+    document.getElementById('setupPanel').hidden = true;
+    runSegment(seg, { fighters: Match.fighters, type }, () => beginEntrances());
+  } else {
+    beginEntrances();
+  }
   return true;
 }
 
@@ -2708,15 +2792,24 @@ function endMatch(winner) {
   // Belt Studio: a player win earns unlocks; the winner's belt goes on the
   // winner panel and onto the 3D display stand.
   const newUnlocks = beltRecordWin(winner);
-  if (newUnlocks.length) document.getElementById('winnerSub').textContent += ` — Unlocked: ${newUnlocks.join(', ')}!`;
+  if (newUnlocks.length) { document.getElementById('winnerSub').textContent += ` — Unlocked: ${newUnlocks.join(', ')}!`; setTimeout(() => playLab2('belt-unlock'), 900); } // Round 2 Belt unlock A
   if (winner) {
     drawBeltToCanvas(document.getElementById('winnerBelt'), beltConfigFor(winner), winner.name);
     updateBeltStand(winner);
   }
-  document.getElementById('winnerPanel').hidden = false;
   document.getElementById('endMatchBtn').style.display = 'none';
   // No rematch in 1v1 — the winner panel goes back to the lobby instead.
   document.getElementById('rematchBtn').style.display = Net.active ? 'none' : '';
+  document.getElementById('rematchBtn').textContent = 'Rematch';
+  const showPanel = () => { document.getElementById('winnerPanel').hidden = false; };
+  if (typeof storyOnMatchEnd === 'function' && storyOnMatchEnd(winner, showPanel)) return;
+  // Post-match winner interview (Phase 1 segment B): ~50% of non-MP
+  // matches, after the fall, before the winner panel. Always skippable.
+  if (winner && !Net.active && Math.random() < 0.5 && typeof runSegment === 'function') {
+    runSegment('post-interview', { winner, fighters: Match.fighters, type: Match.type }, showPanel);
+  } else {
+    showPanel();
+  }
 }
 
 function endMatchToSetup() {
@@ -2731,7 +2824,9 @@ function endMatchToSetup() {
   document.getElementById('setupPanel').hidden = false;
   document.getElementById('winnerPanel').hidden = true;
   document.getElementById('endMatchBtn').style.display = 'none';
+  if (typeof Story !== 'undefined') Story.pendingAction = null;
   refreshSetupPanel();
+  if (typeof showWizard === 'function') showWizard(1);
   updateBeltStand(playerCat());
 }
 
@@ -2785,7 +2880,8 @@ function trainingTick(key) {
     const box = li.querySelector('.tr-box');
     if (box) box.textContent = '✓';
   }
-  playBell('tick');
+  if (TRAINING_MOVES.every(([k]) => Training.done[k])) playLab2('training-complete'); // Round 2 Training complete C
+  else playBell('tick');
   if (TRAINING_MOVES.every(([k]) => Training.done[k])) {
     Match.message = 'All moves tried — nice!';
     updateHUD();
@@ -2970,7 +3066,8 @@ const BELT_TEX_FILES = {
   },
   gem: 'assets/textures/belt/gem.png',
 };
-const BELT_TEX = { strap: null, plates: {}, gem: null };
+const BELT_TEX = { strap: null, plates: {}, gem: null,
+  leather: null, goldplate: null, centerplate: null, gems: null }; // generated (Kyle, Dec 13)
 function beltLoadImages() {
   const load = (src, done) => {
     const img = new Image();
@@ -2983,6 +3080,10 @@ function beltLoadImages() {
     load(src, (img) => { BELT_TEX.plates[style] = img; beltRedrawAll(); });
   }
   load(BELT_TEX_FILES.gem, (img) => { BELT_TEX.gem = img; beltRedrawAll(); });
+  load('assets/textures/belt/leather.webp', (img) => { BELT_TEX.leather = img; beltRedrawAll(); });
+  load('assets/textures/belt/goldplate.webp', (img) => { BELT_TEX.goldplate = img; beltRedrawAll(); });
+  load('assets/textures/belt/centerplate.webp', (img) => { BELT_TEX.centerplate = img; beltRedrawAll(); });
+  load('assets/textures/belt/gems.webp', (img) => { BELT_TEX.gems = img; beltRedrawAll(); });
 }
 function beltRedrawAll() {
   // Every belt canvas is tagged with its config by drawBeltToCanvas, so a
@@ -3149,8 +3250,25 @@ function beltPlatePath(ctx, style, x, y, w, h) {
     ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
   }
 }
-function beltDrawGem(ctx, x, y, r, color) {
-  if (BELT_TEX.gem) {
+function beltDrawGem(ctx, x, y, r, gemOrColor) {
+  const color = typeof gemOrColor === 'string' ? gemOrColor : gemOrColor.color;
+  const gemId = typeof gemOrColor === 'string' ? 'ruby' : gemOrColor.id;
+  if (BELT_TEX.gems) {
+    // Generated gemstones sheet: ruby row 0, sapphire row 1, diamond row 2
+    // (tinted for emerald/amethyst so unlock variants stay distinct).
+    const row = gemId === 'sapphire' ? 1 : (gemId === 'ruby' ? 0 : 2);
+    const sw = BELT_TEX.gems.width / 4, sh = BELT_TEX.gems.height / 3;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+    ctx.drawImage(BELT_TEX.gems, sw * 0.06, row * sh + sh * 0.04, sw * 0.88, sh * 0.92, x - r, y - r, r * 2, r * 2);
+    if (row === 2) {
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = color; ctx.globalAlpha = 0.75;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.restore();
+  } else if (BELT_TEX.gem) {
     // File slot (assets/textures/belt/gem.png): grayscale gem artwork —
     // the gem colour multiplies over it, and the specular highlight is
     // re-added in code so the gem keeps its sparkle.
@@ -3194,9 +3312,45 @@ function beltDrawPaw(ctx, cx, cy, s, padColor) {
     ctx.beginPath(); ctx.ellipse(cx + dx * s, cy + dy * s, s * 0.09, s * 0.12, 0, 0, Math.PI * 2); ctx.fill();
   }
 }
-function beltDrawPlate(ctx, style, finish, gemColor, x, y, w, h) {
+function beltDrawPlate(ctx, style, finish, gemColor, x, y, w, h, isCenter = false) {
   const g = ctx.createLinearGradient(x, y, x, y + h);
   g.addColorStop(0, finish.grad[0]); g.addColorStop(0.5, finish.grad[1]); g.addColorStop(1, finish.grad[2]);
+  if (isCenter && BELT_TEX.centerplate && (style === 'classic' || style === 'paw')) {
+    // Generated centre plate: paw emblem, gems, blank banner for the name.
+    ctx.save();
+    if (finish.id !== 'gold') { // finish variants still read distinct
+      ctx.globalAlpha = 0.92;
+    }
+    ctx.drawImage(BELT_TEX.centerplate, x - w * 0.06, y - h * 0.04, w * 1.12, h * 1.08);
+    if (finish.id !== 'gold') {
+      ctx.globalCompositeOperation = 'overlay';
+      ctx.globalAlpha = finish.id === 'silver' ? 0.55 : 0.4;
+      ctx.fillStyle = g; ctx.fillRect(x - w * 0.06, y - h * 0.04, w * 1.12, h * 1.08);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+    return;
+  }
+  if (BELT_TEX.goldplate) {
+    // Generated engraved gold plate texture inside the plate path; the
+    // finish gradient overlays it so bronze/silver/gold stay distinct.
+    ctx.save();
+    beltPlatePath(ctx, style, x, y, w, h); ctx.clip();
+    ctx.drawImage(BELT_TEX.goldplate, x, y, w, h);
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = finish.id === 'gold' ? 0.3 : finish.id === 'silver' ? 0.75 : 0.55;
+    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    ctx.restore();
+    beltPlatePath(ctx, style, x, y, w, h);
+    ctx.lineWidth = Math.max(2, h * 0.05); ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.stroke();
+    beltPlatePath(ctx, style, x + w * 0.08, y + h * 0.08, w * 0.84, h * 0.84);
+    ctx.lineWidth = Math.max(1, h * 0.03); ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.stroke();
+    const cx2 = x + w / 2, cy2 = y + h / 2;
+    if (style === 'paw') beltDrawPaw(ctx, cx2, cy2, Math.min(w, h) * 0.62, typeof gemColor === 'string' ? gemColor : gemColor.color);
+    else beltDrawGem(ctx, cx2, cy2, Math.min(w, h) * 0.16, gemColor);
+    return;
+  }
   const img = BELT_TEX.plates[style] || null;
   if (img) {
     // File slot (assets/textures/belt/plate-<style>.png): grayscale plate
@@ -3245,7 +3399,15 @@ function drawBelt(ctx, cfg, name, W, H, opts = {}) {
   const sx = W * 0.03, sy = H * 0.28, sw = W * 0.94, sh = H * 0.44, sr = sh / 2;
   ctx.save();
   beltRRect(ctx, sx, sy, sw, sh, sr); ctx.clip();
-  if (BELT_TEX.strap) {
+  if (BELT_TEX.leather) {
+    // Generated tooled-leather strap; tint overlays below keep strap
+    // colour variants distinct over the black leather.
+    ctx.drawImage(BELT_TEX.leather, sx, sy - sh * 0.6, sw, sh * 2.2);
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = 0.62; ctx.fillStyle = strap.color;
+    ctx.fillRect(sx, sy, sw, sh);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  } else if (BELT_TEX.strap) {
     // File slot (assets/textures/belt/strap-base.png): grayscale strap
     // artwork — the tint multiply below is identical, so a replacement
     // changes the leather, never the colour.
@@ -3260,10 +3422,12 @@ function drawBelt(ctx, cfg, name, W, H, opts = {}) {
       ctx.beginPath(); ctx.arc(sx + rnd() * sw, sy + rnd() * sh, Math.max(1, H * 0.008), 0, Math.PI * 2); ctx.fill();
     }
   }
-  ctx.globalCompositeOperation = 'multiply';
-  ctx.fillStyle = strap.color;
-  ctx.fillRect(sx, sy, sw, sh);
-  ctx.globalCompositeOperation = 'source-over';
+  if (!BELT_TEX.leather) {
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = strap.color;
+    ctx.fillRect(sx, sy, sw, sh);
+    ctx.globalCompositeOperation = 'source-over';
+  }
   ctx.restore();
   // Edge + stitching, re-drawn in a darker shade of the tint.
   beltRRect(ctx, sx, sy, sw, sh, sr);
@@ -3287,12 +3451,14 @@ function drawBelt(ctx, cfg, name, W, H, opts = {}) {
       sides.push({ x: cx + sgn * off - pw / 2, y: cy - ph / 2, w: pw, h: ph, side: sgn < 0 ? 'L' : 'R' });
     }
   }
-  for (const s of sides) beltDrawPlate(ctx, cfg.plate, finish, gem.color, s.x, s.y, s.w, s.h);
-  beltDrawPlate(ctx, cfg.plate, finish, gem.color, center.x, center.y, center.w, center.h);
+  for (const s of sides) beltDrawPlate(ctx, cfg.plate, finish, gem, s.x, s.y, s.w, s.h);
+  beltDrawPlate(ctx, cfg.plate, finish, gem, center.x, center.y, center.w, center.h, true);
   // --- Layer 3: nameplate, engraved on the centre plate. ---
   const bw = cw * 0.84, bh = ch * 0.2, bx = cx - bw / 2, by = center.y + ch * 0.68;
-  beltRRect(ctx, bx, by, bw, bh, bh * 0.3);
-  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+  if (!(BELT_TEX.centerplate && (cfg.plate === 'classic' || cfg.plate === 'paw'))) {
+    beltRRect(ctx, bx, by, bw, bh, bh * 0.3);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+  }
   if (name && H >= 90) {
     let fs = Math.round(ch * 0.11);
     ctx.font = `800 ${fs}px -apple-system, "Segoe UI", Roboto, sans-serif`;
@@ -3575,6 +3741,7 @@ async function mpCreateRoom() {
   Net.leftIntentionally = false;
   Net.code = data.code; Net.token = data.token; Net.slot = 0; Net.isHost = true;
   Net.players = [{ slot: 0, name, cat: player.name, belt: beltToJSON(player), ready: false, connected: true }, null];
+  playLab2('mp-join'); // Round 2 MP join A — room created
   mpConnectWS();
   mpRenderLobby();
   return true;
@@ -3597,6 +3764,7 @@ async function mpJoinRoom() {
   Net.code = data.code; Net.token = data.token; Net.slot = 1; Net.isHost = false;
   Net.players = [data.host || null, { slot: 1, name, cat: player.name, belt: beltToJSON(player), ready: false, connected: true }];
   if (data.host) mpEnsureRemoteCat(data.host.cat, data.host.belt);
+  playLab2('mp-join'); // Round 2 MP join A — joined room
   mpConnectWS();
   mpRenderLobby();
   return true;
@@ -3631,6 +3799,7 @@ function mpSetReady() {
   const opp = (Net.slot === 0 || Net.slot === 1) ? Net.players[1 - Net.slot] : null;
   if (!opp) return false;
   Net.ready = true;
+  playLab2('mp-join'); // Round 2 MP join A — ready up
   mpSend({ type: 'ready', ready: true });
   mpRenderLobby();
   return true;
@@ -3661,6 +3830,10 @@ function mpHandleMessage(msg) {
   if (msg.type === 'state') {
     if (Array.isArray(msg.players)) Net.players = msg.players;
     const opp = (Net.slot === 0 || Net.slot === 1) ? Net.players[1 - Net.slot] : null;
+    if (opp && opp.ready && !Net._oppReadyPrev) playLab2('mp-join'); // opponent ready
+    if (opp && opp.connected === false && Net._oppConnPrev !== false) playLab2('mp-disconnect'); // Round 2 MP disconnect C
+    Net._oppReadyPrev = !!(opp && opp.ready);
+    Net._oppConnPrev = opp ? opp.connected !== false : undefined;
     if (Match.state === 'fighting') {
       if (opp && opp.connected === false) mpShowWait('Opponent left — waiting 30 s…');
       else if (msg.paused) mpShowWait('Paused — waiting for opponent…');
@@ -3712,6 +3885,7 @@ function mpOnWsClose() {
   const inLobby = !document.getElementById('lobbyPanel').hidden;
   if (Match.state !== 'fighting' && !inLobby) return;
   Net.reconnecting = true;
+  playLab2('mp-disconnect'); // Round 2 MP disconnect C — own socket dropped
   mpShowWait('Connection lost — reconnecting…');
   Net.reconnectDeadline = performance.now() + MP_RECONNECT_SECONDS * 1000;
   const attempt = () => {
@@ -3967,7 +4141,7 @@ function mpPlaySnapEvents(snap) {
       case 'damage': playSfx('impact'); break;
       case 'pinStart': playBank('growl', mpCatForSlot(ev.target)); break;
       case 'pinTick': playBell('tick'); break;
-      case 'ko': playSfx('slam'); break;
+      case 'ko': playSfx('slam'); playLab2('ko-sting'); break; // Round 2 KO sting C (guest)
       case 'bell': playBell('start'); break;
       default: break; // kickOut / win: the message + endMatch carry them
     }
@@ -4061,6 +4235,7 @@ function enterNextChallenger() {
     return;
   }
   const next = Match.queue.shift();
+  playLab2('challenger'); // Round 2 Challenger/crown B
   resetCatToSpawn(next, 1);
   next.state = 'in';
   Match.message = `${next.name} enters the ring!`;
@@ -4080,6 +4255,7 @@ function onFall(winner, loser, how) {
   if (how === 'pin') Match.message = `PIN! ${winner ? winner.name : 'Nobody'} beats ${loser.name}`;
   else Match.message = `${loser.name} is knocked out!`;
   crowdReact('fall', 4); // boo/sad/cheer split for the fall
+  if (how === 'ko') playLab2('ko-sting'); // Round 2 KO sting C
   if (how === 'pin') cheerBurst();
   // KO celebration (FFA ends the match right below, and endMatch celebrates there).
   if (how === 'ko' && Match.type !== 'ffa') celebrateWin(winner);
@@ -4087,7 +4263,7 @@ function onFall(winner, loser, how) {
   if (Match.type === 'lcs') { checkWin(); return; }
   // King of the Ring
   if (loser === Match.champion) {
-    if (winner) { Match.champion = winner; Match.message = `${winner.name} takes the crown!`; }
+    if (winner) { Match.champion = winner; Match.message = `${winner.name} takes the crown!`; playLab2('challenger'); }
     enterNextChallenger();
   } else {
     enterNextChallenger();
@@ -4226,6 +4402,7 @@ function updateReentry(cat) {
   // the cat inside on this heading (see catMove's hop lockout).
   cat.hopDirX = -p.x / (r || 1); cat.hopDirZ = -p.z / (r || 1);
   cat.hopUntil = now + 0.35;
+  playLab2('soft-landing', 0.8); // Round 2 Soft landing C — apron hop
   cat.reentryHops = (cat.reentryHops || 0) + 1;
   cat.reentryCooldownUntil = now + 0.8;
 }
@@ -4242,6 +4419,7 @@ function brushRopes(cat) {
   if (Math.hypot(v.x, v.z) < 1.0 * S) return;
   cat.ropeBrushUntil = now + 0.4;
   wobbleRopesNear(p.x, p.z, p.y, 0.25);
+  playLab2('rope-twang', 0.7); // Round 2 Rope twang B (throttled)
 }
 
 // --- Entrances: shared FWF walk-ins at match start ---
@@ -4749,13 +4927,13 @@ upgradeTexture('assets/textures/fwf-crowd-banner.png', (tex) => {
 // canvas/colour version. Colours multiply over the file, so cups keep
 // their red/blue/yellow and dark wood stays dark. See assets/ASSET_SLOTS.md.
 const PROP_TEX_LOADED = {};
-upgradeTexture('assets/textures/props/wood.png', (tex) => {
+upgradeTexture('assets/textures/props/cratewood.webp', (tex) => { // generated crate wood (Kyle, Dec 13)
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   PROP_MATS.wood.map = tex; PROP_MATS.wood.needsUpdate = true;
   PROP_MATS.darkWood.map = tex; PROP_MATS.darkWood.needsUpdate = true;
   PROP_TEX_LOADED.wood = true;
 });
-upgradeTexture('assets/textures/props/cardboard.png', (tex) => {
+upgradeTexture('assets/textures/props/cardboard.webp', (tex) => { // generated cardboard (Kyle, Dec 13)
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   PROP_MATS.cardboard.map = tex; PROP_MATS.cardboard.needsUpdate = true;
   PROP_TEX_LOADED.cardboard = true;
@@ -4777,6 +4955,31 @@ upgradeTexture('assets/textures/props/plastic.png', (tex) => {
     m.map = tex; m.needsUpdate = true;
   }
   PROP_TEX_LOADED.plastic = true;
+});
+
+// Generated arena textures (Kyle, Dec 13): ring-mat canvas + apron banner.
+// Missing files keep the procedural canvas versions.
+upgradeTexture('assets/textures/ringmat.webp', (tex) => {
+  const cv = matTexture.userData.canvas; if (!cv || !tex.image) return;
+  const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  ctx.drawImage(tex.image, 0, 0, w, h);
+  ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 26; ctx.strokeRect(24, 24, w - 48, h - 48);
+  ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 6; ctx.strokeRect(64, 64, w - 128, h - 128);
+  ctx.fillStyle = '#1f2937'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 54px Arial'; ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, 130);
+  ctx.font = 'bold 44px Arial'; ctx.fillText('CATS  \u2022  CLAWS  \u2022  CHAOS', w / 2, h - 130);
+  drawPaw(ctx, w / 2, h / 2 - 150, 150, 'rgba(185,28,28,0.88)');
+  ctx.fillStyle = 'rgba(185,28,28,0.88)'; ctx.font = 'bold 300px Arial';
+  ctx.fillText('FWF', w / 2, h / 2 + 130);
+  matTexture.needsUpdate = true;
+});
+upgradeTexture('assets/textures/apron.webp', (tex) => {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 1);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  M.apron.map = tex; M.apron.emissiveMap = tex; M.apron.emissiveIntensity = 0.32;
+  M.apron.needsUpdate = true;
+  apronTexture.image = tex.image; // keep the scroll-offset handle in sync
+  Object.assign(apronTexture, { offset: tex.offset });
 });
 
 function aimCone(cone, origin, target) {
@@ -4869,6 +5072,7 @@ function celebrateWin(winner) {
   playBell('end');
   playSfx('fanfare'); // victory fanfare (file, synth fallback)
   if (winner) playBank('meow', winner);
+  if (winner) setTimeout(() => playLab2('purr', 0.8), 2600); // Round 2 Purr A — winner settles
 }
 
 // --- Entrance themes (WebAudio) ---
@@ -4972,7 +5176,9 @@ function susG(t, peak, a, dur, rel){ /* held note */
 function tone(s, o){
   var osc = mkOsc(s, o.type || "sine", o.f, o.t, o.t + o.dur);
   if(o.slide) osc.frequency.exponentialRampToValueAtTime(Math.max(o.slide, 1), o.t + (o.slideT || o.dur));
-  var g = envG(o.t, o.v == null ? 0.2 : o.v, o.a || 0.005, o.dur);
+  if(o.detune) osc.detune.value = o.detune;
+  var g = o.sus ? susG(o.t, o.v == null ? 0.2 : o.v, o.a || 0.01, o.dur, o.rel)
+                : envG(o.t, o.v == null ? 0.2 : o.v, o.a || 0.005, o.dur);
   var nodes = [osc];
   if(o.ft) nodes.push(flt(o.ft, o.cutoff || 1200, o.q));
   nodes.push(g, o.dest || s.gain);
@@ -4982,9 +5188,10 @@ function tone(s, o){
 }
 function noiseHit(s, o){
   var n = mkNoise(s, o.t, o.t + o.dur, o.rate);
-  var g = envG(o.t, o.v == null ? 0.2 : o.v, o.a || 0.004, o.dur);
+  var g = o.sus ? susG(o.t, o.v == null ? 0.2 : o.v, o.a || 0.01, o.dur, o.rel)
+                : envG(o.t, o.v == null ? 0.2 : o.v, o.a || 0.004, o.dur);
   var f = flt(o.ft || "bandpass", o.f || 1500, o.q == null ? 0.8 : o.q);
-  if(o.slide) f.frequency.exponentialRampToValueAtTime(o.slide, o.t + o.dur);
+  if(o.slide) f.frequency.exponentialRampToValueAtTime(o.slide, o.t + (o.slideT || o.dur));
   chain([n, f, g, o.dest || s.gain]);
   if(o.echo) g.connect(s.echo);
   return n;
@@ -5126,6 +5333,91 @@ function matSlap(s, t, v){
   thud(s, t, 128, 58, 0.3, v*0.85);
   noiseHit(s, { t:t, dur:0.09, v:v*0.55, a:0.003, f:950, q:0.7 });
   noiseHit(s, { t:t, dur:0.04, v:v*0.3, a:0.002, ft:"highpass", f:2800 });
+}
+
+/* Round-2 lab helpers (verbatim from fwf-sound-lab-round-2) */
+const F = nf;
+function now(){ return audioCtx.currentTime + 0.03; }
+function sweep(s, t, dur, f0, f1, f2, v, q, peakAt){
+  var n = mkNoise(s, t, t + dur);
+  var bp = flt("bandpass", f0, q || 1.1);
+  bp.frequency.exponentialRampToValueAtTime(f1, t + dur*(peakAt || 0.55));
+  bp.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  chain([n, bp, envG(t, v, dur*(peakAt || 0.55), dur), s.gain]);
+}
+function brassChord(s, notes, t, dur, v){ notes.forEach(function(m){ brass(s, m, t, dur, v); }); }
+function chime(s, m, t, v, dur){
+  tone(s, { f:F(m), t:t, dur:dur||0.9, v:v||0.18, a:0.004, echo:true });
+  tone(s, { f:F(m)*2.76, t:t, dur:(dur||0.9)*0.4, v:(v||0.18)*0.22, a:0.003 });
+}
+function arp(s, t, notes, gap, v, type, dur){
+  notes.forEach(function(m, i){
+    if(type === "chime") chime(s, m, t + i*gap, v, dur);
+    else tone(s, { type:type||"triangle", f:F(m), t:t+i*gap, dur:dur||0.35, v:v||0.18, a:0.004,
+                   ft:type==="square" ? "lowpass" : null, cutoff:5200, echo:true });
+  });
+}
+function sparkles(s, t, n, span, seed, v){
+  var rnd = seeded(seed);
+  for(var i=0;i<n;i++)
+    tone(s, { f:3400 + rnd()*5600, t:t + Math.pow(rnd(),1.3)*span, dur:0.1+rnd()*0.3,
+              v:(v||0.06)*(0.5+rnd()), a:0.002, echo:true });
+}
+function crackle(s, t, n, span, seed, v, fLo, fHi){
+  var rnd = seeded(seed);
+  for(var i=0;i<n;i++)
+    noiseHit(s, { t:t + Math.pow(rnd(),1.5)*span, dur:0.025+rnd()*0.05, v:(v||0.16)*(0.4+rnd()),
+                  a:0.002, f:(fLo||900) + rnd()*((fHi||4200)-(fLo||900)), q:2.4, echo:true });
+}
+function snareHit(s, t, v, big){
+  noiseHit(s, { t:t, dur:big?0.34:0.16, v:v*0.42, f:1900, q:0.7, echo:!!big });
+  tone(s, { type:"triangle", f:196, slide:168, t:t, dur:0.1, v:v*0.26 });
+}
+function drumRoll(s, t, dur, v, big){
+  var n = Math.max(4, Math.round(dur / 0.055));
+  for(var i=0;i<n;i++){
+    var p = i/(n-1);
+    snareHit(s, t + dur*(p*p*0.35 + p*0.65), v*(0.3 + p*0.7), big && i===n-1);
+  }
+}
+function metalHit(s, t, base, v, dur, bright){
+  [[1,1],[1.34,.7],[1.97,.55],[2.61,.4],[3.43,.28],[4.71,.18],[6.13,.1]].forEach(function(p, i){
+    tone(s, { f:base*p[0], t:t, dur:dur*(1 - i*0.1), v:v*0.3*p[1]*(i>3?(bright||1):1), a:0.002, echo:true });
+  });
+  noiseHit(s, { t:t, dur:0.06, v:v*0.4, a:0.002, ft:"highpass", f:2600 });
+}
+function crowdSwell(s, t, dur, v, a){
+  var g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(v, t + a);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  g.connect(s.gain);
+  [[430,.9],[820,1],[1450,.55],[2600,.22]].forEach(function(b, i){
+    var n = mkNoise(s, t, t + dur, 0.9 + i*0.13);
+    var bg = audioCtx.createGain(); bg.gain.value = b[1];
+    chain([n, flt("bandpass", b[0], 0.6), bg, g]);
+  });
+}
+function pop(s, t, f, v, slideTo){
+  tone(s, { f:f, slide:slideTo || f*0.62, slideT:0.06, t:t, dur:0.12, v:v||0.3, a:0.003 });
+  noiseHit(s, { t:t, dur:0.025, v:(v||0.3)*0.3, a:0.002, f:2400, q:1.2 });
+}
+function purrSound(s, t, dur, f0, rate, v){
+  var am = audioCtx.createGain(); am.gain.value = 0.52;
+  var lfo = mkOsc(s, "sine", rate, t, t + dur);
+  var lg = audioCtx.createGain(); lg.gain.value = 0.48;
+  lfo.connect(lg); lg.connect(am.gain);
+  var out = susG(t, v, 0.18, dur, 0.3);
+  chain([am, flt("lowpass", 420, 2.2), out, s.gain]);
+  [[1,"sawtooth",0.6],[1,"sine",1],[2,"triangle",0.35],[3.01,"sine",0.14]].forEach(function(p){
+    var o = mkOsc(s, p[1], f0*p[0], t, t + dur);
+    o.frequency.linearRampToValueAtTime(f0*p[0]*1.05, t + dur*0.5);
+    o.frequency.linearRampToValueAtTime(f0*p[0], t + dur);
+    var g = audioCtx.createGain(); g.gain.value = p[2]; chain([o, g, am]);
+  });
+  var n = mkNoise(s, t, t + dur);
+  var ng = audioCtx.createGain(); ng.gain.value = 0.12;
+  chain([n, flt("lowpass", 380), ng, am]);
 }
 
 /* Destructible breaks — crate, glass, cardboard, in three styles */
@@ -5409,6 +5701,131 @@ function labCrowd() {
   return slPlay(s => crowdSound(s, { dur:3.0, a:0.9, rel:0.9, v:0.5, claps:26, whistles:[[1.2,2350]] }), 1, 5000);
 }
 function labPinSlap() { return slPlay(s => matSlap(s, slNow(), 1.0)); }
+
+// --- Kyle's Sound Lab Round 2 picks (exact recipes from
+// fwf-sound-lab-round-2; ui-tap preview repeated 3x for judging, so the
+// game plays a single blip; throw-charge ticks run in a stoppable
+// session while charging) ---
+const LAB2_PICKS = { pyro:'B', fanfare:'A', 'break-metal':'C', scratch:'B',
+  dodge:'A', 'kick-out':'B', 'rope-twang':'B', 'apron-rumble':'C',
+  'soft-landing':'C', 'throw-charge':'A', 'sweet-spot':'C', perfect:'C',
+  fumble:'C', 'ui-tap':'C', 'ui-confirm':'A', 'ui-back':'A',
+  'belt-unlock':'A', 'training-complete':'C', 'mp-join':'A',
+  'mp-disconnect':'C', 'ko-sting':'C', purr:'A', bite:'C', challenger:'B' };
+const LAB2_RECIPES = {
+  'pyro': function(s){ var t=now();
+        var o=tone(s,{f:900,slide:2600,slideT:0.17,t:t,dur:0.2,v:0.1,a:0.02});
+        vibrato(s,o,t,0.2,30,70,0.02);
+        noiseHit(s,{t:t,dur:0.18,v:0.08,a:0.05,f:3200,slide:6000,q:2});
+        var b=t+0.19; thud(s,b,96,32,1.0,1.1);
+        noiseHit(s,{t:b,dur:0.42,v:0.55,a:0.003,ft:"lowpass",f:1700,echo:true});
+        sparkles(s,b+0.05,30,1.35,9137,0.055); crackle(s,b+0.05,18,1.2,4242,0.1,2400,7000); }, // B Firework burst
+  'fanfare': function(s){ var t=now(); timpani(s,t,36,1,1.2);
+        [[60,0,.24],[64,.16,.24],[67,.32,.3]].forEach(function(n){ brass(s,n[0],t+n[1],n[2],0.2); brass(s,n[0]-12,t+n[1],n[2],0.12); });
+        brassChord(s,[48,60,64,67,72],t+0.52,1.7,0.16); crash(s,t+0.52,0.8); timpani(s,t+0.52,36,1.05,1.4);
+        sparkles(s,t+0.6,10,1.2,3313,0.035); }, // A Brass champion
+  'break-metal': function(s){ var t=now(); metalHit(s,t,659,0.9,0.9,1.4); thud(s,t,110,52,0.35,0.6);
+        var o=mkOsc(s,"sine",480,t+0.04,t+0.75);
+        o.frequency.exponentialRampToValueAtTime(190,t+0.7); vibrato(s,o,t+0.04,0.7,19,300,0.02);
+        chain([o,envG(t+0.04,0.14,0.008,0.7),s.gain]);
+        [0.16,0.28,0.42,0.6,0.82].forEach(function(off,i){ metalHit(s,t+off,880-i*90,0.42-i*0.05,0.4,1.5); }); }, // C Tinny cartoon clatter
+  'scratch': function(s){ var t=now(); sweep(s,t,0.22,700,3400,1200,0.4,1.3,0.65);
+        noiseHit(s,{t:t+0.18,dur:0.06,v:0.22,a:0.002,ft:"highpass",f:4200}); }, // B Single fast swipe
+  'dodge': function(s){ sweep(s,now(),0.3,2400,700,380,0.3,1.0,0.3); }, // A Air slip
+  'kick-out': function(s){ var t=now(); matSlap(s,t,0.9);
+        var o=mkOsc(s,"sine",150,t+0.02,t+0.8);
+        o.frequency.exponentialRampToValueAtTime(320,t+0.18);
+        o.frequency.exponentialRampToValueAtTime(210,t+0.75);
+        vibrato(s,o,t+0.02,0.75,13,240,0.03);
+        chain([o,envG(t+0.02,0.2,0.01,0.75),s.gain]); }, // B Spring escape
+  'rope-twang': function(s){ var t=now();
+        var o=mkOsc(s,"sine",260,t,t+0.85);
+        o.frequency.exponentialRampToValueAtTime(120,t+0.8); vibrato(s,o,t,0.85,11,320,0.02);
+        chain([o,envG(t,0.26,0.006,0.85),s.gain]);
+        noiseHit(s,{t:t,dur:0.06,v:0.12,a:0.002,f:1200,q:1.2}); }, // B Elastic boing
+  'apron-rumble': function(s){ var t=now(); thud(s,t,54,23,1.5,1.15);
+        noiseHit(s,{t:t,dur:1.5,v:0.3,a:0.02,ft:"lowpass",f:150});
+        tone(s,{f:36,t:t,dur:1.4,v:0.35,a:0.02}); }, // C Cinematic sub shake
+  'soft-landing': function(s){ var t=now(); thud(s,t,124,62,0.25,0.45);
+        var o=mkOsc(s,"sine",210,t+0.01,t+0.55);
+        o.frequency.exponentialRampToValueAtTime(340,t+0.12);
+        o.frequency.exponentialRampToValueAtTime(240,t+0.5);
+        vibrato(s,o,t+0.01,0.5,15,160,0.02);
+        chain([o,envG(t+0.01,0.11,0.008,0.5),s.gain]); }, // C Springy hop
+  'throw-charge': function(s){ var t=now();
+        for(var i=0;i<14;i++){ var p=i/13;
+          tone(s,{type:"square",f:440*Math.pow(2,p*1.2),t:t+1.55*(p*p*0.3+p*0.7),dur:0.07,v:0.07+p*0.05,a:0.003,ft:"lowpass",cutoff:6000}); } }, // A Rising ticks
+  'sweet-spot': function(s){ arp(s,now(),[72,76,79,84],0.055,0.15,"chime",0.8); }, // C Harp glint
+  'perfect': function(s){ var t=now();
+        arp(s,t,[69,72,76,79,81,84,88,93],0.055,0.1,"square",0.3);
+        tone(s,{type:"square",f:F(93),t:t+0.44,dur:0.45,v:0.09,a:0.004,ft:"lowpass",cutoff:7000,echo:true}); }, // C Arcade perfect
+  'fumble': function(s){ var t=now(); thud(s,t,98,44,0.4,0.75);
+        noiseHit(s,{t:t,dur:0.12,v:0.25,a:0.004,ft:"lowpass",f:800});
+        arp(s,t+0.08,[64,60,55],0.13,0.13,"triangle",0.35); }, // C Dull drop
+  'ui-tap': function(s){ chime(s,84,now(),0.13,0.35); }, // single blip (lab preview tapped 3x) // C Glass blip
+  'ui-confirm': function(s){ var t=now();
+        tone(s,{type:"triangle",f:F(69),t:t,dur:0.3,v:0.2,a:0.005,echo:true});
+        tone(s,{type:"triangle",f:F(76),t:t+0.1,dur:0.55,v:0.2,a:0.005,echo:true}); }, // A Two-note confirm
+  'ui-back': function(s){ pop(s,now(),380,0.3,210); }, // A Low pop down
+  'belt-unlock': function(s){ var t=now(); arp(s,t,[72,76,79,84,88,91],0.09,0.15,"chime",1.1);
+        sparkles(s,t+0.4,14,1.0,6161,0.04); }, // A Gold arpeggio
+  'training-complete': function(s){ var t=now();
+        arp(s,t,[72,72,72,76,79,84],0.11,0.1,"square",0.22);
+        tone(s,{type:"square",f:F(84),t:t+0.66,dur:0.45,v:0.09,a:0.004,ft:"lowpass",cutoff:6500,echo:true});
+        tone(s,{type:"triangle",f:F(48),t:t,dur:1.0,v:0.14,a:0.01}); }, // C Level-up chiptune
+  'mp-join': function(s){ var t=now(); chime(s,76,t,0.18,0.7); chime(s,72,t+0.18,0.18,0.85); }, // A Friendly doorbell
+  'mp-disconnect': function(s){ var t=now(); chime(s,67,t,0.16,0.8); chime(s,63,t+0.22,0.16,0.9); }, // C Soft warning chime
+  'ko-sting': function(s){ var t=now();
+        tone(s,{type:"sawtooth",f:740,slide:92,slideT:0.5,t:t,dur:0.6,v:0.14,a:0.008,ft:"lowpass",cutoff:2600,q:2,echo:true});
+        arp(s,t,[84,79,76,72,67],0.07,0.09,"square",0.25);
+        thud(s,t+0.5,80,30,0.8,1.05); crash(s,t+0.5,0.7); }, // C Arcade KO
+  'purr': function(s){ purrSound(s,now(),2.0,52,25,0.8); }, // A Real low purr
+  'bite': function(s){ var t=now();
+        noiseHit(s,{t:t,dur:0.05,v:0.45,a:0.002,ft:"highpass",f:1800});
+        var o=mkOsc(s,"sine",420,t,t+0.5);
+        o.frequency.exponentialRampToValueAtTime(150,t+0.45); vibrato(s,o,t,0.5,17,220,0.02);
+        chain([o,envG(t,0.2,0.005,0.5),s.gain]);
+        thud(s,t,150,70,0.18,0.55); }, // C Cartoon snap
+  'challenger': function(s){ var t=now(); drumRoll(s,t,0.85,0.9,true);
+        chime(s,84,t+0.9,0.2,0.9); chime(s,88,t+0.98,0.15,0.9); crash(s,t+0.9,0.55);
+        brassChord(s,[53,57,60],t+0.9,0.8,0.11); }, // B Drum roll & crown chime
+};
+const LAB2_THROTTLE = { 'rope-twang':0.9, scratch:0.35, dodge:0.5,
+  'apron-rumble':0.9, 'soft-landing':0.4, 'ui-tap':0.06, 'sweet-spot':0.3,
+  challenger:1.5, 'mp-disconnect':2.0, bite:0.8, purr:3.0 };
+const _lab2Last = {};
+function playLab2(name, vol = 1) {
+  const recipe = LAB2_RECIPES[name]; if (!recipe) return false;
+  const t = performance.now() / 1000, gap = LAB2_THROTTLE[name] || 0;
+  if (gap && _lab2Last[name] && t - _lab2Last[name] < gap) return false;
+  _lab2Last[name] = t;
+  const life = Math.max(2500, ((picksDur(name) || 1) + 1) * 1000);
+  return slPlay(s => recipe(s), vol, life);
+}
+function picksDur(name) { return LAB2_DUR[name] || 1; }
+const LAB2_DUR = { 'pyro':2.0, 'fanfare':2.6, 'break-metal':1.6, 'scratch':0.5, 'dodge':0.5, 'kick-out':1.0, 'rope-twang':1.0, 'apron-rumble':1.8, 'soft-landing':0.7, 'throw-charge':1.8, 'sweet-spot':1.0, 'perfect':1.0, 'fumble':1.0, 'ui-tap':1.0, 'ui-confirm':0.8, 'ui-back':0.5, 'belt-unlock':1.8, 'training-complete':1.2, 'mp-join':1.0, 'mp-disconnect':1.1, 'ko-sting':1.4, 'purr':2.2, 'bite':0.7, 'challenger':1.8 };
+// Throw-charge ticks: own session so release/cancel stops them dead.
+let chargeSession = null;
+function startChargeSound() {
+  stopChargeSound();
+  const ctx = ensureAudio(); if (!ctx) return;
+  chargeSession = slSession(1);
+  try { LAB2_RECIPES['throw-charge'](chargeSession); } catch (e) { chargeSession = null; }
+}
+function stopChargeSound() {
+  if (chargeSession) { slStopSession(chargeSession, 0.05); chargeSession = null; }
+}
+// UI sounds: one delegated listener classifies every menu tap.
+// Confirm = start/rematch; back = setup/end/leave/exit/done; cat cards
+// confirm via selectPlayer; everything else button-like gets the tap.
+document.addEventListener('click', (e) => {
+  const el = e.target.closest ? e.target.closest('button, .type-btn') : null;
+  if (!el || el.disabled) return;
+  if (['startBtn','rematchBtn'].includes(el.id)) { playLab2('ui-confirm'); return; }
+  if (['setupBtn','endMatchBtn','mpLeaveBtn','exitTrainingBtn','beltDoneBtn','wizBack2','wizBack3'].includes(el.id)) { playLab2('ui-back'); return; }
+  if (el.id === 'mpReadyBtn') return; // mp-join plays on ready success
+  playLab2('ui-tap');
+});
 function stopTheme() {
   if (themeTimer) { clearInterval(themeTimer); themeTimer = null; }
   if (themeSrc) { try { themeSrc.stop(); } catch (e) {} themeSrc.disconnect(); themeSrc = null; }
@@ -5658,15 +6075,36 @@ const SFX_DEFS = {
   'bell-start': { synth: () => labBell(true) },
   'bell-end':   { synth: () => labBell(false) }, // Bell C triple
   cheer:  { synth: () => labCrowd() }, // Crowd A
-  pyro:   { file: 'assets/sfx/pyro.mp3', synth: synthPyroBoom },
+  pyro:   { synth: () => playLab2('pyro') }, // Round 2 Pyro B
   'count-beep': { synth: () => labPinSlap() }, // Pin count A mat slap
-  fanfare: { file: 'assets/sfx/fanfare.mp3', synth: synthFanfare },
+  fanfare: { synth: () => playLab2('fanfare') }, // Round 2 Fanfare A
   'break-cardboard': { synth: () => labBreak('break-cardboard') }, // Breaks A
   'break-wood': { synth: () => labBreak('break-wood') },
   'break-ceramic': { synth: () => labBreak('break-ceramic') },
   'break-glass': { synth: () => labBreak('break-glass') },
-  'break-metal': { file: 'assets/sfx/break-metal.mp3', synth: synthBreakMetal },
+  'break-metal': { synth: () => playLab2('break-metal') }, // Round 2 Break metal C
   'break-cups': { synth: () => labBreak('break-cups') },
+  'scratch': { synth: () => playLab2('scratch') },
+  'dodge': { synth: () => playLab2('dodge') },
+  'kick-out': { synth: () => playLab2('kick-out') },
+  'rope-twang': { synth: () => playLab2('rope-twang') },
+  'apron-rumble': { synth: () => playLab2('apron-rumble') },
+  'soft-landing': { synth: () => playLab2('soft-landing') },
+  'throw-charge': { synth: () => playLab2('throw-charge') },
+  'sweet-spot': { synth: () => playLab2('sweet-spot') },
+  'perfect': { synth: () => playLab2('perfect') },
+  'fumble': { synth: () => playLab2('fumble') },
+  'ui-tap': { synth: () => playLab2('ui-tap') },
+  'ui-confirm': { synth: () => playLab2('ui-confirm') },
+  'ui-back': { synth: () => playLab2('ui-back') },
+  'belt-unlock': { synth: () => playLab2('belt-unlock') },
+  'training-complete': { synth: () => playLab2('training-complete') },
+  'mp-join': { synth: () => playLab2('mp-join') },
+  'mp-disconnect': { synth: () => playLab2('mp-disconnect') },
+  'ko-sting': { synth: () => playLab2('ko-sting') },
+  'purr': { synth: () => playLab2('purr') },
+  'bite': { synth: () => playLab2('bite') },
+  'challenger': { synth: () => playLab2('challenger') },
 };
 const sfxCache = {}; // name -> AudioBuffer | 'synth'
 async function playSfx(name) {
@@ -6188,6 +6626,7 @@ function updateSlingBand() {
 }
 let perfectTimer = null;
 function flashPerfect() {
+  playLab2('perfect'); // Round 2 Perfect C
   const el = document.getElementById('perfectFlash');
   el.classList.add('on');
   clearTimeout(perfectTimer);
@@ -6258,11 +6697,14 @@ function beginCharge() {
   Touch.mode = 'charge';
   Touch.chargeStart = performance.now();
   Touch.power = 0;
+  Touch._sweetCued = false;
+  startChargeSound(); // Round 2 Throw charge A rising ticks
   // Auto-grab a nearby opponent so the throw has someone to throw.
   if (!p.grabbing && !mpAct('grab', p)) tryGrab(p);
   updatePowerMeter();
 }
 function endCharge(cancelled) {
+  stopChargeSound();
   const p = playerCat();
   const power = Touch.power;
   Touch.mode = 'none';
@@ -6277,6 +6719,7 @@ function endCharge(cancelled) {
     if (p.grabbing) { if (!mpAct('throw', p, Touch.aimX, Touch.aimZ, 0.25)) doThrow(p, { x: Touch.aimX, z: Touch.aimZ }, 0.25); }
     else if (!mpAct('pounce', p, Touch.aimX, Touch.aimZ, 0.25)) doPounce(p, null, { x: Touch.aimX, z: Touch.aimZ }, 0.25);
     p.staggerUntil = performance.now() / 1000 + 0.8;
+    playLab2('fumble'); // Round 2 Fumble C
     Match.message = `${p.name} fumbled it!`;
     return;
   }
@@ -6456,7 +6899,7 @@ function onCanvasPointerCancel(e) {
   Touch.moveMag = 0;
   hideJoystick();
   slingBand.visible = false;
-  if (wasCharge) { updatePowerMeter(); aimArrow.visible = false; }
+  if (wasCharge) { stopChargeSound(); updatePowerMeter(); aimArrow.visible = false; }
 }
 renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown);
 renderer.domElement.addEventListener('pointermove', onCanvasPointerMove);
@@ -6480,6 +6923,10 @@ function updateTouch(dt) {
   }
   if (Touch.mode === 'charge') {
     Touch.power = chargePower();
+    if (!Touch._sweetCued && Touch.power >= SWEET_LO && Touch.power <= SWEET_HI) {
+      Touch._sweetCued = true;
+      playLab2('sweet-spot', 0.9); // Round 2 Sweet-spot C — entering the band
+    }
     updatePowerMeter();
     updateAimArrow();
   }
@@ -6804,6 +7251,11 @@ function updateCatClips() {
       }
       continue;
     }
+    // 1b. Backstage segment: the segment director owns this cat's clip.
+    if (cat.segmentClip) {
+      setRagdollMode(cat, false);
+      playCatClip(cat, cat.segmentClip, true); continue;
+    }
     // 2. Taunt (entrance ramp-top beat).
     if (cat.taunting) {
       setRagdollMode(cat, false);
@@ -6835,6 +7287,7 @@ function updateCatClips() {
     // 9. Pounce missed: dodge once as the evade/recover.
     if (cat.pounceAt >= 0 && now - cat.pounceAt > 0.9) {
       cat.pounceAt = -1; // window expired with no hit (a hit sets -1 too)
+      playLab2('dodge', 0.8); // Round 2 Dodge A — pounce missed
       if (cat.clips['dodge']) { playCatClip(cat, 'dodge', false); continue; }
     }
     // 10. Close encounter: alternating paw attacks on a ~0.7 s cooldown
@@ -6853,6 +7306,7 @@ function updateCatClips() {
             cat._attackSide = cat._attackSide ? 0 : 1;
             faceBoost(cat);
             playCatClip(cat, cat._attackSide ? 'right paw attack' : 'left paw attack', false);
+            playLab2('scratch', 0.8); // Round 2 Scratch B — paw attack
             if (cat.isPlayer) trainingTick('scratch');
             continue;
           }
@@ -6931,6 +7385,7 @@ function updateSelectPreviews(dt) {
 }
 function selectPlayer(cat) {
   if (!cat || !cats.includes(cat)) return false;
+  playLab2('ui-confirm'); // Round 2 UI confirm A — select cat
   for (const c of cats) c.isPlayer = (c === cat);
   refreshSetupPanel();
   return true;
@@ -6938,11 +7393,66 @@ function selectPlayer(cat) {
 
 // --- Setup panel + HUD ---
 const MATCH_DESCS = {
-  ffa: 'First pin or KO wins. 2–4 cats. Extreme rules — no count-out.',
-  kotR: 'One champion defends the crown. Challengers enter one at a time — pin or KO the champion to take it. Extreme rules — no count-out.',
+  story: 'Three chapters against your rivals. Interviews, ambushes, and a championship belt at the end.',
+  ffa: 'First pin or KO wins. Extreme rules — no count-out.',
+  kotR: 'You defend the crown. Challengers enter one at a time — pin or KO the champion to take it. Extreme rules — no count-out.',
   lcs: 'Pin or KO your rivals. Last cat in the ring wins. Extreme rules — no count-out.',
+  training: 'Practice every move on the dummy. No HP loss, no KO, no winner.',
+  multiplayer: 'Online 1v1 with a room code. Pick your cat, then create or join a room.',
+  belt: 'Design your championship belt. Earned unlocks from match wins appear here.',
 };
 let selectedMatchType = 'ffa';
+// Menu wizard state (Kyle, Dec 13): step 1 match type, step 2 options,
+// step 3 pick your cat; opponents are then chosen automatically.
+const Wizard = { step: 1, type: 'ffa', count: 3, storyMode: 'continue' };
+function showWizard(step) {
+  Wizard.step = step;
+  document.getElementById('wizStep1').hidden = step !== 1;
+  document.getElementById('wizStep2').hidden = step !== 2;
+  document.getElementById('wizStep3').hidden = step !== 3;
+  document.getElementById('wizTitle').textContent =
+    step === 1 ? 'Feline Wrestling Federation' :
+    step === 2 ? ({ story: 'Story Mode', ffa: 'Free-for-all', kotR: 'King of the Ring', lcs: 'Last Cat Standing' }[Wizard.type] || 'Options') :
+    'Choose your cat';
+  if (step === 2) renderWizardOptions();
+  if (step === 3) refreshSetupPanel();
+}
+function renderWizardOptions() {
+  const box = document.getElementById('wizOptions');
+  box.innerHTML = '';
+  const note = (t) => { const p = document.createElement('p'); p.className = 'note'; p.textContent = t; box.appendChild(p); };
+  const optRow = (options, current, onPick) => {
+    const row = document.createElement('div'); row.className = 'wiz-opt-row';
+    for (const [val, label] of options) {
+      const b = document.createElement('button');
+      b.className = 'type-btn' + (val === current ? ' selected' : '');
+      b.textContent = label; b.dataset.val = val;
+      b.addEventListener('click', () => { onPick(val); renderWizardOptions(); });
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  };
+  if (Wizard.type === 'story') {
+    const save = typeof storySave === 'function' ? storySave() : null;
+    if (save && save.chapter <= 3) {
+      note(`Story in progress: ${save.cat}, Chapter ${save.chapter} of 3. Heat with rivals: ${Object.entries(save.heat || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none yet'}.`);
+      optRow([['continue', 'Continue story'], ['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
+      note('Continue keeps your cat and chapter. New story starts over with the cat you pick next.');
+    } else if (save && save.chapter > 3) {
+      note(`${save.cat} already won the belt. Run it back from Chapter 1?`);
+      Wizard.storyMode = 'new';
+    } else {
+      note('Chapter 1: first rival. Chapter 2: the grudge. Chapter 3: championship match, belt on the line.');
+      Wizard.storyMode = 'new';
+    }
+    return;
+  }
+  // Existing setting only: how many cats are on the card (2-4, roster-capped).
+  note(Wizard.type === 'kotR' ? 'How many cats enter the King of the Ring? Challengers come one at a time.' : 'How many cats in the match? Opponents are chosen automatically.');
+  const max = Math.min(4, Math.max(2, cats.length));
+  Wizard.count = Math.max(2, Math.min(Wizard.count, max));
+  optRow(Array.from({ length: max - 1 }, (_, i) => [i + 2, `${i + 2} cats`]), Wizard.count, (v) => { Wizard.count = v; });
+}
 
 function refreshSetupPanel() {
   const list = document.getElementById('catList');
@@ -6950,7 +7460,7 @@ function refreshSetupPanel() {
   for (const cat of [...selectPreviews.keys()]) if (!cats.includes(cat)) disposeSelectPreview(cat);
   list.innerHTML = '';
   if (cats.length === 0) {
-    list.innerHTML = '<p class="note">No cats loaded yet. Load a cat GLB to get in the ring.</p>';
+    list.innerHTML = '<p class="note">The roster is still loading…</p>';
   }
   const isKotR = selectedMatchType === 'kotR';
   for (const cat of cats) {
@@ -6978,8 +7488,8 @@ function refreshSetupPanel() {
       name.appendChild(b);
     }
     card.appendChild(name);
-    // King of the Ring: the champion is fighters[0] (see startMatch).
-    if (isKotR && cat === cats[0]) {
+    // King of the Ring: you defend the crown (fighters[0] = your cat).
+    if (isKotR && cat.isPlayer) {
       const champ = document.createElement('div');
       champ.className = 'champ-badge';
       champ.innerHTML = '<img src="assets/textures/fwf-belt.png" alt=""> Champion';
@@ -6999,62 +7509,56 @@ function refreshSetupPanel() {
     beltCv.width = 220; beltCv.height = 64;
     card.appendChild(beltCv);
     drawBeltToCanvas(beltCv, beltConfigFor(cat), cat.name);
-    const rm = document.createElement('button');
-    rm.className = 'card-remove'; rm.textContent = 'Remove';
-    rm.addEventListener('click', (e) => { e.stopPropagation(); removeCat(cat); });
-    card.appendChild(rm);
+    // No load/remove UI (Kyle, Dec 13 wizard): the roster is the roster.
     card.addEventListener('click', () => selectPlayer(cat));
     list.appendChild(card);
   }
-  // Empty 4th slot: invite another cat (max 4).
-  if (cats.length < MAX_CATS) {
-    const slot = document.createElement('div');
-    slot.className = 'select-card add-slot';
-    slot.innerHTML = PAW_SVG + '<div class="add-plus">+</div><div>Add a cat</div><div class="add-note">Drop a .glb here or tap to load</div>';
-    slot.addEventListener('click', () => document.getElementById('glbFile').click());
-    list.appendChild(slot);
-  }
   document.getElementById('startBtn').disabled = cats.length < 2;
-  document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[selectedMatchType];
+  document.getElementById('startBtn').textContent =
+    Wizard.type === 'story' ? (storySave() && storySave().chapter <= 3 && storySave().cat === (playerCat() || {}).name ? 'Continue story' : 'Start story') :
+    Wizard.type === 'training' ? 'Start training' :
+    Wizard.type === 'multiplayer' ? 'Open lobby' : 'Start match';
+  document.getElementById('wizOpponentNote').textContent =
+    Wizard.type === 'story' ? 'Your rivals are waiting. The story picks who you face.' :
+    Wizard.type === 'training' ? 'The training dummy is waiting. It has never won a match.' :
+    Wizard.type === 'multiplayer' ? 'Then enter a room code to face a real opponent online.' :
+    'Your opponent is chosen automatically.';
+  document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[Wizard.type] || MATCH_DESCS[selectedMatchType];
   updateBeltStand(playerCat());
 }
 
 document.getElementById('matchTypeRow').addEventListener('click', (e) => {
   const btn = e.target.closest('.type-btn');
   if (!btn) return;
-  if (btn.dataset.type === 'belt') { openBeltStudio(); return; } // Belt Studio is not a match type either.
-  if (btn.dataset.type === 'multiplayer') { openLobby(); return; } // Online 1v1 lobby — not a match type either.
-  if (btn.dataset.type === 'training') { startTraining(); return; } // Training is not a match type — it starts at once, no entrances.
-  document.querySelectorAll('.type-btn').forEach((b) => b.classList.remove('selected'));
+  document.querySelectorAll('#matchTypeRow .type-btn').forEach((b) => b.classList.remove('selected'));
   btn.classList.add('selected');
-  selectedMatchType = btn.dataset.type;
-  document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[selectedMatchType];
-  refreshSetupPanel(); // champion belt marker follows the match type
+  Wizard.type = btn.dataset.type;
+  if (['ffa', 'kotR', 'lcs'].includes(Wizard.type)) selectedMatchType = Wizard.type;
+  document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[Wizard.type];
 });
-document.getElementById('loadGlbBtn').addEventListener('click', () => document.getElementById('glbFile').click());
-document.getElementById('glbFile').addEventListener('change', (e) => {
-  for (const f of e.target.files) loadCatGLB(f);
-  e.target.value = '';
+document.getElementById('wizNext1').addEventListener('click', () => {
+  if (Wizard.type === 'belt') { openBeltStudio(); return; }
+  // Training and multiplayer have no options step — straight to cat pick.
+  showWizard(['training', 'multiplayer'].includes(Wizard.type) ? 3 : 2);
 });
-document.getElementById('removeAllBtn').addEventListener('click', () => { [...cats].forEach(removeCat); });
-document.getElementById('startBtn').addEventListener('click', () => { if (startMatch(selectedMatchType)) refreshSetupPanel(); });
+document.getElementById('wizBack2').addEventListener('click', () => showWizard(1));
+document.getElementById('wizNext2').addEventListener('click', () => showWizard(3));
+document.getElementById('wizBack3').addEventListener('click', () =>
+  showWizard(['training', 'multiplayer'].includes(Wizard.type) ? 1 : 2));
+document.getElementById('startBtn').addEventListener('click', () => {
+  if (Wizard.type === 'training') { startTraining(); return; }
+  if (Wizard.type === 'multiplayer') { openLobby(); return; }
+  if (Wizard.type === 'story') { storyStartFromWizard(); return; }
+  if (startMatch(Wizard.type, { count: Wizard.count })) refreshSetupPanel();
+});
 document.getElementById('skipEntranceBtn').addEventListener('click', () => skipEntrances());
 document.getElementById('endMatchBtn').addEventListener('click', () => { if (Net.active) mpExitToSetup(); else endMatchToSetup(); });
-document.getElementById('rematchBtn').addEventListener('click', () => { if (Net.active) return; startMatch(Match.type); }); // no rematch in 1v1 — back to the lobby instead
+document.getElementById('rematchBtn').addEventListener('click', () => {
+  if (Net.active) return;
+  if (typeof Story !== 'undefined' && Story.pendingAction) { const fn = Story.pendingAction; Story.pendingAction = null; fn(); return; }
+  startMatch(Match.type, { count: Match.fighters.length });
+}); // no rematch in 1v1 — back to the lobby instead
 document.getElementById('setupBtn').addEventListener('click', () => { if (Net.active) mpExitToSetup(); else endMatchToSetup(); });
-
-// Drag-and-drop a .glb anywhere on the page.
-const dropOverlay = document.getElementById('dropOverlay');
-let dragDepth = 0;
-window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; dropOverlay.style.display = 'flex'; });
-window.addEventListener('dragover', (e) => { e.preventDefault(); });
-window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) dropOverlay.style.display = 'none'; });
-window.addEventListener('drop', (e) => {
-  e.preventDefault();
-  dragDepth = 0;
-  dropOverlay.style.display = 'none';
-  for (const f of e.dataTransfer.files) loadCatGLB(f);
-});
 
 // Health bars: one per fighter, rebuilt when the fighter set changes.
 function updateHealthBars() {
@@ -7159,7 +7663,717 @@ function spawnTestDummies(n) {
     })();
   }
 }
+// ===========================================================================
+// Backstage segments + Story Mode (Kyle, Dec 13, 2026)
+// Phase 1 interview set + ALL segment sets built procedurally (interview,
+// backstage corridor, locker room, parking lot; garden deferred), wired
+// into Story Mode beats and reachable via __fwfArena.test.segment(kind).
+// Captions are ALWAYS funny (Kyle final direction): deadpan broadcast
+// questions, absurd cat-priority answers played straight. No fake people:
+// the interviewer is an off-camera voice + mic boom only; corridor
+// officials are Kyle's real photo crowd people.
+// ===========================================================================
+const SEGMENT_SETS = {};
+function segMat(color, opts = {}) { return new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05, ...opts }); }
+function segBox(group, w, h, d, x, y, z, mat, ry = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); m.rotation.y = ry; group.add(m); return m;
+}
+function segCanvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function buildInterviewSet() {
+  const g = new THREE.Group(); g.position.set(0, 0, 70);
+  const backdropTex = segCanvasTex(1024, 448, (x, w, h) => {
+    x.fillStyle = '#101018'; x.fillRect(0, 0, w, h);
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+      const px = c * 256 + (r % 2 ? 60 : 10), py = r * 112 + 18;
+      x.fillStyle = (r + c) % 2 ? '#e11d2e' : '#f5b301';
+      x.font = '900 54px Arial'; x.fillText('FWF', px, py + 52);
+      x.fillStyle = 'rgba(255,255,255,0.75)'; x.font = '700 13px Arial';
+      x.fillText('FELINE WRESTLING FED.', px, py + 78);
+      // paw print
+      x.fillStyle = 'rgba(255,255,255,0.5)';
+      x.beginPath(); x.ellipse(px + 190, py + 42, 17, 13, 0, 0, 7); x.fill();
+      for (const [ox, oy] of [[-24, -14], [-8, -22], [9, -22], [24, -13]]) {
+        x.beginPath(); x.ellipse(px + 190 + ox, py + 42 + oy, 7, 9, 0, 0, 7); x.fill();
+      }
+    }
+  });
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(15, 6.6),
+    new THREE.MeshBasicMaterial({ map: backdropTex }));
+  backdrop.position.set(0, 3.3, -2.6); g.add(backdrop);
+  g.userData.backdropMat = backdrop.material;
+  segBox(g, 15.4, 0.25, 0.25, 0, 6.7, -2.6, segMat(0x2a2a34));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 12), segMat(0x1a1a22));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; g.add(floor);
+  const platform = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.5, 0.4, 28), segMat(0x8c1220));
+  platform.position.y = 0.2; g.add(platform);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.06, 8, 40), segMat(0xf5b301, { emissive: 0x664d00 }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.42; g.add(ring);
+  // Mic boom: stand + angled arm + mic with FWF flag. No interviewer body.
+  const dark = segMat(0x22222c, { metalness: 0.5, roughness: 0.4 });
+  segBox(g, 0.5, 0.08, 0.5, 2.1, 0.04, 1.5, dark);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.6, 10), dark);
+  pole.position.set(2.1, 1.3, 1.5); g.add(pole);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.6, 10), dark);
+  arm.position.set(1.15, 2.45, 0.95); arm.rotation.z = 1.12; arm.rotation.x = 0.35; g.add(arm);
+  const mic = new THREE.Group(); mic.position.set(0.85, 1.95, 0.8); mic.rotation.z = 0.7; g.add(mic);
+  const micBody = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.55, 12), dark); mic.add(micBody);
+  const micHead = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), segMat(0x333340, { roughness: 1 }));
+  micHead.position.y = 0.38; mic.add(micHead);
+  const flagTex = segCanvasTex(128, 128, (x) => {
+    x.fillStyle = '#e11d2e'; x.fillRect(0, 0, 128, 128);
+    x.fillStyle = '#fff'; x.font = '900 44px Arial'; x.textAlign = 'center'; x.fillText('FWF', 64, 80);
+  });
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42),
+    new THREE.MeshBasicMaterial({ map: flagTex }));
+  flag.position.y = 0.05; mic.add(flag);
+  for (const sx of [-4.6, 4.6]) { // softbox lights
+    segBox(g, 0.08, 3.2, 0.08, sx, 1.6, 2.2, dark);
+    const soft = segBox(g, 1.1, 1.4, 0.12, sx, 3.4, 2.2,
+      new THREE.MeshBasicMaterial({ color: 0xfff3d6 }));
+    soft.rotation.y = sx < 0 ? 0.5 : -0.5;
+  }
+  const key = new THREE.PointLight(0xfff1d8, 260, 30, 1.8); key.position.set(0, 5.5, 5); g.add(key);
+  g.visible = false; scene.add(g);
+  return { group: g, origin: new THREE.Vector3(0, 0, 70),
+    cam: new THREE.Vector3(0.4, 2.5, 9.4), look: new THREE.Vector3(0, 1.3, 0), fov: 44 };
+}
+function buildCorridorSet() {
+  const g = new THREE.Group(); g.position.set(70, 0, 70);
+  const wall = segMat(0x3d4148), wallLow = segMat(0x274b63), floorM = segMat(0x2b2b31);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 8), floorM);
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; g.add(floor);
+  segBox(g, 24, 0.06, 0.5, 0, 0.04, 0, segMat(0xf5b301)); // centre stripe
+  g.userData.wallMat = wall;
+  segBox(g, 24, 5.2, 0.3, 0, 2.6, -3.6, wall);            // back wall
+  segBox(g, 24, 1.3, 0.34, 0, 0.65, -3.6, wallLow);       // wainscot stripe
+  segBox(g, 0.3, 5.2, 8, -11, 2.6, 0, wall);
+  segBox(g, 0.3, 5.2, 8, 11, 2.6, 0, wall);
+  const doorM = segMat(0x5a4632);
+  for (const dx of [-7.5, -2.5, 6.5]) {
+    segBox(g, 1.7, 3.6, 0.14, dx, 1.8, -3.4, doorM);
+    segBox(g, 0.5, 0.7, 0.16, dx, 2.7, -3.4, segMat(0xbfd9e8, { emissive: 0x223a44 }));
+    segBox(g, 0.28, 0.07, 0.2, dx + 0.55, 1.7, -3.36, segMat(0xc9a227, { metalness: 0.7, roughness: 0.3 }));
+  }
+  const exitTex = segCanvasTex(256, 80, (x) => {
+    x.fillStyle = '#0a2a12'; x.fillRect(0, 0, 256, 80);
+    x.fillStyle = '#51ff7a'; x.font = '900 52px Arial'; x.textAlign = 'center'; x.fillText('EXIT', 128, 58);
+  });
+  const exit = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.47), new THREE.MeshBasicMaterial({ map: exitTex }));
+  exit.position.set(9.2, 4.3, -3.42); g.add(exit);
+  const signTex = segCanvasTex(512, 128, (x) => {
+    x.fillStyle = '#14141c'; x.fillRect(0, 0, 512, 128);
+    x.fillStyle = '#f5b301'; x.font = '900 38px Arial'; x.textAlign = 'center';
+    x.fillText('CATS ONLY BEYOND THIS POINT', 256, 80);
+  });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.35), new THREE.MeshBasicMaterial({ map: signTex }));
+  sign.position.set(-3.4, 4.2, -3.42); g.add(sign);
+  // Crate stack to hide behind + cardboard boxes (destructible look).
+  const crateM = segMat(0x8a6b42), boxM = segMat(0xb08d5a);
+  segBox(g, 1.8, 1.8, 1.8, 2.6, 0.9, -2.3, crateM);
+  segBox(g, 1.5, 1.5, 1.5, 2.5, 2.55, -2.4, crateM, 0.3);
+  segBox(g, 1.4, 1.4, 1.4, 4.5, 0.7, -2.5, boxM, -0.2);
+  segBox(g, 1.1, 1.1, 1.1, 4.4, 1.95, -2.5, boxM, 0.4);
+  segBox(g, 1.3, 1.3, 1.3, -5.5, 0.65, -2.6, boxM, 0.15);
+  segBox(g, 1.6, 1.0, 1.0, 8.2, 0.5, -2.7, crateM);
+  for (const lx of [-6, 0, 6]) { // hanging lights
+    segBox(g, 0.05, 1.0, 0.05, lx, 5.4, 0, segMat(0x22222c));
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffe9b8 }));
+    bulb.position.set(lx, 4.85, 0); g.add(bulb);
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.4, 16, 1, true), segMat(0x274b63));
+    shade.position.set(lx, 5.05, 0); g.add(shade);
+  }
+  const key = new THREE.PointLight(0xffe2b0, 220, 34, 1.8); key.position.set(0, 4.6, 2.5); g.add(key);
+  g.visible = false; scene.add(g);
+  return { group: g, origin: new THREE.Vector3(70, 0, 70),
+    cam: new THREE.Vector3(-9.5, 4.7, 6.4), look: new THREE.Vector3(0.5, 1.0, -0.6), fov: 50 };
+}
+function buildLockerSet() {
+  const g = new THREE.Group(); g.position.set(-70, 0, 70);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 13), segMat(0x35383f));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; g.add(floor);
+  g.userData.wallMat = segMat(0x444a54);
+  segBox(g, 20, 6, 0.3, 0, 3, -4.2, g.userData.wallMat);
+  segBox(g, 20, 1.2, 0.34, 0, 0.6, -4.2, segMat(0x8c1220));
+  const lockerTex = segCanvasTex(128, 320, (x, w, h) => {
+    x.fillStyle = '#2e5f7a'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = 'rgba(0,0,0,0.45)'; x.lineWidth = 5; x.strokeRect(7, 7, w - 14, h - 14);
+    x.fillStyle = 'rgba(0,0,0,0.5)';
+    for (let i = 0; i < 4; i++) x.fillRect(28, 34 + i * 16, 72, 7);
+    x.fillStyle = '#d7dde3'; x.fillRect(96, 150, 14, 42);
+    x.fillStyle = '#f5b301'; x.beginPath(); x.arc(64, 268, 17, 0, 7); x.fill();
+    x.fillStyle = '#14141c'; x.font = '900 20px Arial'; x.textAlign = 'center'; x.fillText('FWF', 64, 275);
+  });
+  for (let i = 0; i < 9; i++) {
+    const lx = -6.4 + i * 1.6;
+    segBox(g, 1.5, 4.4, 0.9, lx, 2.2, -3.6, segMat(0x27536b));
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(1.34, 4.2),
+      new THREE.MeshBasicMaterial({ map: lockerTex }));
+    door.position.set(lx, 2.2, -3.13); g.add(door);
+  }
+  // Bench + folding chairs + belt on a stand.
+  segBox(g, 7, 0.18, 0.9, 0, 0.85, -1.7, segMat(0x8a6b42));
+  for (const bx of [-3, 0, 3]) segBox(g, 0.16, 0.85, 0.8, bx, 0.42, -1.7, segMat(0x22222c));
+  for (const cx of [-4.6, 4.6]) {
+    segBox(g, 0.95, 0.1, 0.95, cx, 0.95, 0.6, segMat(0x9aa0a8, { metalness: 0.6, roughness: 0.35 }), cx < 0 ? 0.4 : -0.4);
+    segBox(g, 0.95, 1.0, 0.1, cx, 1.75, 0.15, segMat(0x9aa0a8, { metalness: 0.6, roughness: 0.35 }), cx < 0 ? 0.4 : -0.4);
+    for (const [ox, oz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]])
+      segBox(g, 0.08, 0.95, 0.08, cx + ox, 0.47, 0.6 + oz, segMat(0x555b63));
+  }
+  const posterTex = segCanvasTex(384, 512, (x, w, h) => {
+    x.fillStyle = '#f2ead8'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#e11d2e'; x.font = '900 92px Arial'; x.textAlign = 'center';
+    x.fillText('NO', 192, 130); x.fillText('DOGS', 192, 232);
+    x.fillStyle = '#14141c'; x.font = '800 40px Arial';
+    x.fillText('ALLOWED', 192, 300); x.fillText('IN THE', 192, 356); x.fillText('LOCKER ROOM', 192, 412);
+    x.fillStyle = '#f5b301'; x.font = '900 44px Arial'; x.fillText('— FWF —', 192, 478);
+  });
+  const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.95), new THREE.MeshBasicMaterial({ map: posterTex }));
+  poster.position.set(7.7, 3.2, -4.0); poster.rotation.z = 0.03; g.add(poster);
+  segBox(g, 0.14, 1.5, 0.14, 0, 0.75, -2.9, segMat(0x22222c)); // belt stand post
+  const beltCv = document.createElement('canvas'); beltCv.width = 440; beltCv.height = 140;
+  const beltTex = new THREE.CanvasTexture(beltCv); beltTex.colorSpace = THREE.SRGBColorSpace;
+  const beltPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.83),
+    new THREE.MeshBasicMaterial({ map: beltTex, transparent: true }));
+  beltPlane.position.set(0, 1.85, -2.9); g.add(beltPlane);
+  g.userData.beltCv = beltCv; g.userData.beltTex = beltTex;
+  const key = new THREE.PointLight(0xfff1d8, 240, 32, 1.8); key.position.set(0, 5.4, 4.5); g.add(key);
+  g.visible = false; scene.add(g);
+  return { group: g, origin: new THREE.Vector3(-70, 0, 70),
+    cam: new THREE.Vector3(0, 2.6, 8.6), look: new THREE.Vector3(0, 1.5, -1), fov: 46 };
+}
+function buildParkingSet() {
+  const g = new THREE.Group(); g.position.set(0, 0, 120);
+  const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(30, 19), segMat(0x232329, { roughness: 1 }));
+  g.userData.floorMat = asphalt.material;
+  asphalt.rotation.x = -Math.PI / 2; asphalt.position.y = 0.01; g.add(asphalt);
+  for (let i = 0; i < 6; i++) segBox(g, 0.28, 0.03, 7, -10 + i * 4, 0.03, -4.5, segMat(0xd8d8ce));
+  segBox(g, 24, 0.03, 0.28, 0, 0.03, -1, segMat(0xd8d8ce));
+  segBox(g, 3.4, 0.03, 0.28, -6, 0.03, 3.4, segMat(0xf5b301));
+  // Dumpster with one lid open — ambush perch.
+  const dumpM = segMat(0x1f5c3a, { metalness: 0.35, roughness: 0.55 });
+  segBox(g, 4.6, 2.2, 2.4, 4.2, 1.1, -3.4, dumpM);
+  segBox(g, 4.7, 0.18, 2.5, 4.2, 2.28, -3.4, segMat(0x17452c));
+  const lid = segBox(g, 2.25, 0.12, 2.4, 3.05, 2.9, -4.35, dumpM); lid.rotation.x = -0.85;
+  segBox(g, 2.25, 0.12, 2.4, 5.35, 2.42, -3.4, dumpM);
+  const dumpTex = segCanvasTex(512, 160, (x) => {
+    x.fillStyle = 'rgba(0,0,0,0)'; x.clearRect(0, 0, 512, 160);
+    x.fillStyle = '#e8f2e8'; x.font = '900 54px Arial'; x.textAlign = 'center';
+    x.fillText('TUNA DISPOSAL CO.', 256, 72);
+    x.font = '700 34px Arial'; x.fillText('NO CATS. SERIOUSLY.', 256, 126);
+  });
+  const dumpSign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.3),
+    new THREE.MeshBasicMaterial({ map: dumpTex, transparent: true }));
+  dumpSign.position.set(4.2, 1.25, -2.18); g.add(dumpSign);
+  const crateM = segMat(0x8a6b42), boxM = segMat(0xb08d5a);
+  segBox(g, 1.7, 1.7, 1.7, -3.4, 0.85, -3.2, crateM, 0.2);
+  segBox(g, 1.3, 1.3, 1.3, -3.3, 2.35, -3.3, boxM, -0.3);
+  segBox(g, 1.5, 1.5, 1.5, -5.4, 0.75, -2.6, boxM, 0.5);
+  segBox(g, 1.4, 1.4, 1.4, 8.6, 0.7, -2.4, crateM, -0.15);
+  // Lamp post + fence + arena wall behind.
+  segBox(g, 0.16, 6.4, 0.16, -7.5, 3.2, 1.5, segMat(0x2c2c34, { metalness: 0.5 }));
+  segBox(g, 1.6, 0.14, 0.14, -6.8, 6.35, 1.5, segMat(0x2c2c34));
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffe9b8 }));
+  lamp.position.set(-6.05, 6.2, 1.5); g.add(lamp);
+  const lampLight = new THREE.PointLight(0xffdf9e, 200, 30, 1.8);
+  lampLight.position.set(-6.05, 6.0, 1.5); g.add(lampLight);
+  segBox(g, 30, 5.5, 0.4, 0, 2.75, -8.6, segMat(0x3a3e46));
+  const wallTex = segCanvasTex(1024, 160, (x) => {
+    x.fillStyle = '#14141c'; x.fillRect(0, 0, 1024, 160);
+    x.fillStyle = '#e11d2e'; x.font = '900 68px Arial'; x.textAlign = 'center';
+    x.fillText('FELINE WRESTLING FEDERATION', 512, 102);
+  });
+  const wallSign = new THREE.Mesh(new THREE.PlaneGeometry(17, 2.65), new THREE.MeshBasicMaterial({ map: wallTex }));
+  wallSign.position.set(0, 4.1, -8.38); g.add(wallSign);
+  for (let i = 0; i < 15; i++) segBox(g, 0.09, 2.4, 0.09, -14 + i * 2, 1.2, -7.7, segMat(0x6a7078, { metalness: 0.6 }));
+  segBox(g, 29, 0.09, 0.09, 0, 2.35, -7.7, segMat(0x6a7078, { metalness: 0.6 }));
+  const key = new THREE.PointLight(0xcfe0ff, 150, 36, 1.8); key.position.set(3, 7, 6); g.add(key);
+  g.visible = false; scene.add(g);
+  return { group: g, origin: new THREE.Vector3(0, 0, 120),
+    cam: new THREE.Vector3(-1.5, 3.1, 11.5), look: new THREE.Vector3(0.8, 1.2, -2), fov: 48 };
+}
+SEGMENT_SETS.interview = buildInterviewSet();
+SEGMENT_SETS.corridor = buildCorridorSet();
+SEGMENT_SETS.locker = buildLockerSet();
+SEGMENT_SETS.parking = buildParkingSet();
+// Generated set textures (Kyle, Dec 13); missing files keep procedural.
+upgradeTexture('assets/textures/interview-backdrop.webp', (tex) => {
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  SEGMENT_SETS.interview.group.userData.backdropMat.map = tex;
+  SEGMENT_SETS.interview.group.userData.backdropMat.needsUpdate = true;
+});
+upgradeTexture('assets/textures/locker-wall.webp', (tex) => {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(4, 1.2);
+  const m = SEGMENT_SETS.locker.group.userData.wallMat;
+  m.map = tex; m.color.set(0xffffff); m.needsUpdate = true;
+});
+upgradeTexture('assets/textures/corridor-wall.webp', (tex) => {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(6, 1.4);
+  const m = SEGMENT_SETS.corridor.group.userData.wallMat;
+  m.map = tex; m.color.set(0xffffff); m.needsUpdate = true;
+});
+upgradeTexture('assets/textures/asphalt.webp', (tex) => {
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 2);
+  const m = SEGMENT_SETS.parking.group.userData.floorMat;
+  m.map = tex; m.color.set(0xffffff); m.needsUpdate = true;
+});
+
+// --- Funny caption pools (always funny — Kyle, Dec 13). {cat} = featured
+// cat, {opp} = opponent. Rotated without repeats until the pool is used up.
+const PRE_INTERVIEW_QA = [
+  { q: '{cat}, {opp} says you have been avoiding this match. Your response?',
+    a: 'I was not avoiding anyone. I was asleep in a sunbeam. There is a difference, and the difference is warm.',
+    bank: 'meow' },
+  { q: 'What is your game plan tonight against {opp}?',
+    a: 'Step one: knock something off a table. Step two: the match. I have not planned step three.',
+    bank: 'meow' },
+  { q: 'You missed media day this week. Where were you?',
+    a: 'Inside a cardboard box. It was a very good box. I regret nothing and I would do it again.',
+    bank: 'meow' },
+  { q: '{opp} called you, and I quote, "a house cat." Thoughts?',
+    a: 'I am a house cat. This is my house now. {opp} is standing in my house.',
+    bank: 'growl' },
+  { q: 'How is training camp going? Any injuries we should know about?',
+    a: 'I pulled something chasing my own tail. The tail has been fined and suspended for one match.',
+    bank: 'meow' },
+  { q: 'What did you eat to prepare for a match of this magnitude?',
+    a: 'Tuna. Then more tuna. Then I knocked the empty can off the counter so everyone would know.',
+    bank: 'meow' },
+  { q: 'There are rumors of a litter box incident backstage. Care to comment?',
+    a: 'No comment. Also, whoever did that should be ashamed. Also, it was me. No further questions.',
+    bank: 'hiss' },
+  { q: 'You have napped through three of your last five entrances. Is that strategy?',
+    a: 'A cat who naps sixteen hours a day is not lazy. She is charging. {opp} should be terrified.',
+    bank: 'meow' },
+  { q: 'What does the championship belt mean to you personally?',
+    a: 'It is shiny, it dangles, and I intend to sit on it. In that order.',
+    bank: 'meow' },
+  { q: 'Final question. Any message for {opp} before the bell?',
+    a: 'I have seen the bottom of my food bowl, and I survived. You are not scarier than that.',
+    bank: 'yowl' },
+];
+const POST_INTERVIEW_QA = [
+  { q: '{cat}, you just won. Walk us through the finish.',
+    a: 'I hit her with the thing, then the other thing. Then I sat down, because sitting is also a move.',
+    bank: 'meow' },
+  { q: 'What was going through your mind at the two-count?',
+    a: 'Mostly: is it dinner yet. Then I remembered it was not, and that made me angry enough to kick out.',
+    bank: 'meow' },
+  { q: 'You celebrated by knocking the trophy off its stand. Why?',
+    a: 'It was on a table. Things on tables get knocked off. This is science and I will not apologize for science.',
+    bank: 'meow' },
+  { q: 'Who do you want next?',
+    a: 'Whoever has the tuna. I do not care about rankings. I care about the tuna situation.',
+    bank: 'growl' },
+  { q: 'That was a career performance. How do you celebrate tonight?',
+    a: 'A nap in the exact center of the bed. Not my bed. Anyone\'s bed. All beds are mine now.',
+    bank: 'meow' },
+  { q: 'Any words for {opp} after that loss?',
+    a: 'She fought bravely. She may have the small cardboard box. I keep the big one. Those are the rules.',
+    bank: 'meow' },
+  { q: 'The crowd chanted your name for a full minute. Did you hear it?',
+    a: 'I heard a can opening somewhere in the building. Everything else is background noise.',
+    bank: 'meow' },
+  { q: 'Championship gold is next. Are you ready for that pressure?',
+    a: 'I have stared at a wall for six hours for no reason. Pressure is not a thing I experience.',
+    bank: 'yowl' },
+];
+const _qaQueues = { pre: [], post: [] };
+function nextQA(kind) {
+  if (!_qaQueues[kind].length) {
+    _qaQueues[kind] = (kind === 'pre' ? PRE_INTERVIEW_QA : POST_INTERVIEW_QA).slice();
+    for (let i = _qaQueues[kind].length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [_qaQueues[kind][i], _qaQueues[kind][j]] = [_qaQueues[kind][j], _qaQueues[kind][i]];
+    }
+  }
+  return _qaQueues[kind].pop();
+}
+const fillCap = (t, cat, opp) => t.replaceAll('{cat}', cat ? cat.name : 'Champion')
+  .replaceAll('{opp}', opp ? opp.name : 'your opponent');
+
+// --- Segment director -------------------------------------------------------
+const Segment = { active: false, kind: null, t: 0, dur: 0, beats: [], actors: [],
+  beatIdx: 0, onDone: null, set: null, stamp: false, title: '' };
+const SEG_TORSO_OFF = 0.51 * CAT_H;
+function segCaption(who, text, isAnswer) {
+  const el = document.getElementById('segmentCaption');
+  el.innerHTML = '';
+  const w = document.createElement('span'); w.className = 'cap-who'; w.textContent = who;
+  const b = document.createElement('span'); if (isAnswer) b.className = 'cap-answer';
+  b.textContent = text;
+  el.append(w, b); el.style.display = 'block';
+}
+function segActor(cat, keys) {
+  // keys: [{t,x,y,z,heading,clip,visible}] in set-local coords, y = floor height.
+  return { cat, keys };
+}
+function segPoseActors(seg, t) {
+  const o = seg.set.origin;
+  for (const actor of seg.actors) {
+    const keys = actor.keys;
+    let a = keys[0], b = keys[keys.length - 1];
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (t >= keys[i].t && t <= keys[i + 1].t) { a = keys[i]; b = keys[i + 1]; break; }
+    }
+    if (t <= keys[0].t) { a = b = keys[0]; }
+    if (t >= keys[keys.length - 1].t) { a = b = keys[keys.length - 1]; }
+    const span = Math.max(0.0001, b.t - a.t);
+    const k = a === b ? 0 : Math.min(1, Math.max(0, (t - a.t) / span));
+    const ease = actor.arc && k > 0 && k < 1 ? Math.sin(k * Math.PI) * actor.arc : 0;
+    const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k + ease, z = a.z + (b.z - a.z) * k;
+    const heading = a.heading + (b.heading - a.heading) * k;
+    const tilt = (a.tilt || 0) + ((b.tilt || 0) - (a.tilt || 0)) * k;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
+    if (tilt) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), tilt));
+    if (actor.cat) {
+      actor.cat.visual.visible = (k < 1 ? a.visible !== false : b.visible !== false);
+      poseCat(actor.cat, o.x + x, y + SEG_TORSO_OFF, o.z + z, new CANNON.Quaternion(q.x, q.y, q.z, q.w));
+      const clip = (k < 0.5 ? a.clip : b.clip) || a.clip;
+      if (clip) actor.cat.segmentClip = clip;
+    } else if (actor.person) {
+      actor.person.segPos = { x: o.x + x, y, z: o.z + z, ry: heading + Math.PI };
+    }
+  }
+}
+function runSegment(kind, ctx = {}, onDone = null) {
+  if (Segment.active) { if (onDone) onDone(); return false; }
+  const script = buildSegmentScript(kind, ctx);
+  if (!script) { if (onDone) onDone(); return false; }
+  Segment.active = true; Segment.kind = kind; Segment.t = 0;
+  Segment.dur = script.dur; Segment.beats = script.beats; Segment.actors = script.actors;
+  Segment.beatIdx = 0; Segment.onDone = onDone; Segment.set = script.set;
+  Segment.stamp = !!script.stamp; Segment.title = script.title || '';
+  Segment.camPush = script.camPush || 0;
+  script.set.group.visible = true;
+  if (script.set === SEGMENT_SETS.locker) {
+    const beltCat = ctx.beltCat || playerCat() || cats[0];
+    if (beltCat) {
+      drawBeltToCanvas(script.set.group.userData.beltCv, beltConfigFor(beltCat), beltCat.name);
+      script.set.group.userData.beltTex.needsUpdate = true;
+    }
+  }
+  for (const actor of Segment.actors) {
+    if (actor.cat) { setCatGhost(actor.cat, true); actor.cat.state = 'segment'; }
+  }
+  document.getElementById('setupPanel').hidden = true;
+  document.getElementById('winnerPanel').hidden = true;
+  const ui = document.getElementById('segmentUi'); ui.classList.add('on');
+  document.getElementById('segmentCaption').style.display = 'none';
+  const stamp = document.getElementById('segmentStamp');
+  stamp.style.display = Segment.stamp ? 'block' : 'none';
+  const title = document.getElementById('segmentTitle');
+  title.textContent = Segment.title; title.style.display = Segment.title ? 'block' : 'none';
+  controls.enabled = false; introDone = true;
+  camera.fov = script.set.fov; camera.updateProjectionMatrix();
+  segPoseActors(Segment, 0);
+  return true;
+}
+function endSegment() {
+  if (!Segment.active) return;
+  const done = Segment.onDone;
+  for (const actor of Segment.actors) {
+    if (actor.cat) {
+      actor.cat.segmentClip = null;
+      setCatGhost(actor.cat, false);
+      if (actor.cat.state === 'segment') actor.cat.state = 'in';
+    } else if (actor.person) actor.person.segPos = null;
+  }
+  if (Segment.set) Segment.set.group.visible = false;
+  Segment.active = false; Segment.kind = null; Segment.actors = []; Segment.beats = [];
+  Segment.onDone = null;
+  document.getElementById('segmentUi').classList.remove('on');
+  hideNameCard();
+  if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
+  if (done) done();
+}
+function segmentUpdate(dt) {
+  if (!Segment.active) return;
+  Segment.t += dt;
+  const t = Segment.t;
+  while (Segment.beatIdx < Segment.beats.length && Segment.beats[Segment.beatIdx].at <= t) {
+    const beat = Segment.beats[Segment.beatIdx++];
+    if (beat.who) segCaption(beat.who, beat.text, beat.answer);
+    if (beat.cat && beat.clip) beat.cat.segmentClip = beat.clip;
+    if (beat.bank) playBank(beat.bank, beat.cat || null);
+    if (beat.sfx) playLab2(beat.sfx);
+    if (beat.nameCard) showNameCard(beat.nameCard);
+    if (beat.hideTitle) document.getElementById('segmentTitle').style.display = 'none';
+    if (beat.react) crowdReact(beat.react, 3);
+  }
+  segPoseActors(Segment, t);
+  const set = Segment.set;
+  const push = Segment.camPush * Math.min(1, t / Segment.dur);
+  camera.position.copy(set.origin).add(set.cam).lerp(
+    new THREE.Vector3().copy(set.origin).add(set.look), push);
+  camera.lookAt(new THREE.Vector3().copy(set.origin).add(set.look));
+  if (Segment.stamp) {
+    const base = 21 * 3600 + 47 * 60 + 3 + t;
+    const hh = String(Math.floor(base / 3600) % 24).padStart(2, '0');
+    const mm = String(Math.floor(base / 60) % 60).padStart(2, '0');
+    const ss = String(Math.floor(base) % 60).padStart(2, '0');
+    document.getElementById('segmentStamp').textContent =
+      `CAM 03 — BACKSTAGE CORRIDOR\n${hh}:${mm}:${ss} REC`;
+  }
+  if (t >= Segment.dur) endSegment();
+}
+document.getElementById('skipSegmentBtn').addEventListener('click', () => endSegment());
+
+function interviewScript(cat, opp, kind, title) {
+  const qa1 = nextQA(kind), qa2 = nextQA(kind);
+  const beats = [
+    { at: 0.2, nameCard: cat },
+    { at: 1.0, hideTitle: true, who: 'FWF Interviewer (off camera)', text: fillCap(qa1.q, cat, opp) },
+    { at: 3.8, who: `${cat.name} (translated)`, text: `"${fillCap(qa1.a, cat, opp)}"`, answer: true,
+      cat, clip: 'stand on hind legs', bank: qa1.bank },
+    { at: 6.6, who: 'FWF Interviewer (off camera)', text: fillCap(qa2.q, cat, opp), cat, clip: 'idle' },
+    { at: 9.2, who: `${cat.name} (translated)`, text: `"${fillCap(qa2.a, cat, opp)}"`, answer: true,
+      cat, clip: 'stand on hind legs', bank: qa2.bank },
+  ];
+  if (kind === 'post') beats.push({ at: 11.4, sfx: 'purr' });
+  return { set: SEGMENT_SETS.interview, dur: 12.5, title, camPush: 0.22,
+    actors: [segActor(cat, [{ t: 0, x: 0, y: 0.4, z: 0, heading: 0.15, clip: 'idle' },
+                            { t: 12.5, x: 0, y: 0.4, z: 0, heading: -0.1, clip: 'idle' }])],
+    beats };
+}
+function buildSegmentScript(kind, ctx) {
+  const fighters = ctx.fighters || Match.fighters;
+  const player = playerCat() || cats[0];
+  const oppOf = (c) => fighters.find((f) => f !== c) || cats.find((f) => f !== c);
+  if (kind === 'pre-interview' || kind === 'post-interview' ||
+      kind === 'story-interview-1' || kind === 'story-interview-2' || kind === 'story-victory-interview') {
+    const post = kind.includes('post') || kind.includes('victory');
+    // Pre-match: vary featured cat (player or first opponent). Post: winner.
+    const cat = ctx.cat || (post ? (ctx.winner || player)
+      : (Math.random() < 0.5 ? player : (oppOf(player) || player)));
+    if (!cat) return null;
+    const title = kind === 'story-interview-1' ? 'Chapter 1 — The Interview'
+      : kind === 'story-interview-2' ? 'Chapter 2 — The Call-Out'
+      : kind === 'story-victory-interview' ? 'Champion Interview'
+      : post ? 'Post-Match Interview' : 'Backstage Interview';
+    return interviewScript(cat, oppOf(cat), post ? 'post' : 'pre', title);
+  }
+  if (kind === 'corridor-sneak') {
+    const victim = ctx.victim || player;
+    const attacker = ctx.attacker || oppOf(victim);
+    if (!victim || !attacker) return null;
+    const officials = cutoutCrowd.realPeople.slice(0, 2).map((person, i) => ({
+      person, keys: [
+        { t: 0, x: -14, y: 0, z: 2.2 - i * 1.6, heading: Math.PI / 2 },
+        { t: 8.2, x: -14, y: 0, z: 2.2 - i * 1.6, heading: Math.PI / 2 },
+        { t: 11.5, x: -2.2 - i * 1.4, y: 0, z: 1.6 - i * 1.2, heading: Math.PI / 2 },
+        { t: 14, x: -2.2 - i * 1.4, y: 0, z: 1.6 - i * 1.2, heading: Math.PI / 2 },
+      ] }));
+    const pounce = segActor(attacker, [
+      { t: 0, x: 2.6, y: 0, z: -2.3, heading: -Math.PI / 2, clip: 'defensive scared', visible: true },
+      { t: 5.4, x: 2.6, y: 0, z: -2.3, heading: -Math.PI / 2, clip: 'defensive scared' },
+      { t: 6.1, x: 0.4, y: 0.4, z: -0.3, heading: -Math.PI / 2, clip: 'running leap' },
+      { t: 7.4, x: 0.2, y: 0, z: 0.2, heading: Math.PI / 2, clip: 'left paw attack' },
+      { t: 9.2, x: 8.6, y: 0, z: 0.6, heading: Math.PI / 2, clip: 'gallop' },
+      { t: 14, x: 10.4, y: 0, z: 0.6, heading: Math.PI / 2, clip: 'idle' },
+    ]);
+    pounce.arc = 0;
+    return { set: SEGMENT_SETS.corridor, dur: 14, stamp: true, camPush: 0.05,
+      title: 'Backstage — Security Camera',
+      actors: [
+        segActor(victim, [
+          { t: 0, x: -8.5, y: 0, z: 0, heading: Math.PI / 2, clip: 'slow walk' },
+          { t: 5.8, x: -0.4, y: 0, z: 0, heading: Math.PI / 2, clip: 'slow walk' },
+          { t: 6.3, x: 0.3, y: 0.2, z: 0.5, heading: Math.PI / 2, clip: 'dodge', tilt: 0.9 },
+          { t: 7.6, x: 0.9, y: 0, z: 0.9, heading: Math.PI / 2, clip: 'laying', tilt: 1.35 },
+          { t: 11, x: 0.9, y: 0, z: 0.9, heading: Math.PI / 2, clip: 'from laying to sitting', tilt: 0.4 },
+          { t: 14, x: 0.9, y: 0, z: 0.9, heading: Math.PI / 2, clip: 'idle', tilt: 0 },
+        ]),
+        pounce, ...officials,
+      ],
+      beats: [
+        { at: 0.4, who: 'FWF Security Feed', text: `${victim.name} is heading to the ring. Nothing unusual. The corridor is empty. The crates are just crates.` },
+        { at: 4.6, hideTitle: true, who: 'FWF Security Feed', text: 'The crates are moving. Repeat: the crates are moving.' },
+        { at: 6.1, who: 'Announcer', text: `${attacker.name} WAS HIDING BEHIND THE CRATES! ${victim.name} NEVER SAW IT COMING!`,
+          cat: attacker, bank: 'yowl', sfx: 'scratch', react: 'shock' },
+        { at: 8.4, who: 'Announcer', text: `${attacker.name} is gone. Officials are on the scene. ${victim.name} is up, and she is furious, and frankly, she has a point.`,
+          cat: victim, bank: 'growl' },
+        { at: 11.4, who: `${victim.name} (translated)`, text: `"Tell ${attacker.name} to bring a bigger crate next time. She is going to need somewhere to hide."`,
+          answer: true, cat: victim, bank: 'hiss' },
+      ] };
+  }
+  if (kind === 'locker-staredown') {
+    const a = ctx.a || player, b = ctx.b || oppOf(a);
+    if (!a || !b) return null;
+    return { set: SEGMENT_SETS.locker, dur: 11, title: 'Locker Room — The Staredown', camPush: 0.16,
+      actors: [
+        segActor(a, [{ t: 0, x: -4.4, y: 0, z: 0.4, heading: Math.PI / 2, clip: 'slow walk' },
+                     { t: 3.4, x: -1.5, y: 0, z: 0.2, heading: Math.PI / 2, clip: 'idle' },
+                     { t: 11, x: -1.5, y: 0, z: 0.2, heading: Math.PI / 2, clip: 'idle' }]),
+        segActor(b, [{ t: 0, x: 4.4, y: 0, z: 0.4, heading: -Math.PI / 2, clip: 'slow walk' },
+                     { t: 3.4, x: 1.5, y: 0, z: 0.2, heading: -Math.PI / 2, clip: 'idle' },
+                     { t: 11, x: 1.5, y: 0, z: 0.2, heading: -Math.PI / 2, clip: 'idle' }]),
+      ],
+      beats: [
+        { at: 0.4, who: 'Announcer', text: `${a.name} and ${b.name}. One locker room. One bench. One belt. Zero personal space.` },
+        { at: 3.8, hideTitle: true, who: `${b.name} (translated)`, text: `"That is my bench. It has always been my bench. I napped on it in 2019."`,
+          answer: true, cat: b, bank: 'growl', clip: 'defensive scared' },
+        { at: 6.6, who: `${a.name} (translated)`, text: '"Then you should have put your name on it. Oh wait. You cannot hold a pen. None of us can."',
+          answer: true, cat: a, bank: 'hiss', clip: 'left paw attack' },
+        { at: 9.2, who: 'Announcer', text: 'Officials are separating them. The final cannot come soon enough. Somebody please move the bench.',
+          sfx: 'challenger', react: 'shock' },
+      ] };
+  }
+  if (kind === 'parking-ambush') {
+    const victim = ctx.victim || player;
+    const attacker = ctx.attacker || oppOf(victim);
+    if (!victim || !attacker) return null;
+    const drop = segActor(attacker, [
+      { t: 0, x: 4.2, y: 2.35, z: -3.4, heading: -0.4, clip: 'defensive scared' },
+      { t: 4.8, x: 4.2, y: 2.35, z: -3.4, heading: -0.4, clip: 'defensive scared' },
+      { t: 5.7, x: 1.6, y: 0, z: -0.6, heading: -Math.PI / 2, clip: 'running leap' },
+      { t: 7.2, x: 1.4, y: 0, z: -0.2, heading: -Math.PI / 2, clip: 'stand on hind legs' },
+      { t: 12, x: 1.4, y: 0, z: -0.2, heading: -Math.PI / 2, clip: 'idle' },
+    ]);
+    return { set: SEGMENT_SETS.parking, dur: 12, title: 'Parking Lot — After Hours', camPush: 0.1,
+      actors: [
+        segActor(victim, [
+          { t: 0, x: -7.5, y: 0, z: 0.6, heading: Math.PI / 2, clip: 'slow walk' },
+          { t: 5.4, x: -0.6, y: 0, z: 0.2, heading: Math.PI / 2, clip: 'slow walk' },
+          { t: 6.0, x: -0.9, y: 0, z: 0.4, heading: Math.PI / 2, clip: 'dodge' },
+          { t: 12, x: -0.9, y: 0, z: 0.4, heading: Math.PI / 2, clip: 'idle' },
+        ]),
+        drop,
+      ],
+      beats: [
+        { at: 0.4, who: 'Announcer', text: `${victim.name} is leaving the arena. The parking lot is quiet. The dumpster says "No cats." The dumpster is lying.` },
+        { at: 4.4, hideTitle: true, who: 'Announcer', text: 'Something is on top of the dumpster. Something with a championship match tomorrow.' },
+        { at: 5.7, who: 'Announcer', text: `${attacker.name} FROM THE TOP OF THE DUMPSTER! ${victim.name} dodges at the last second!`,
+          cat: attacker, bank: 'yowl', sfx: 'dodge', react: 'shock' },
+        { at: 8.2, who: `${attacker.name} (translated)`, text: '"That was a warning. The belt stays with me. Also I live in this dumpster now. Do not tell anyone."',
+          answer: true, cat: attacker, bank: 'growl' },
+        { at: 10.4, who: `${victim.name} (translated)`, text: '"Tomorrow. In the ring. Bring the belt, and maybe a bath."',
+          answer: true, cat: victim, bank: 'hiss' },
+      ] };
+  }
+  return null;
+}
+
+// --- Story Mode -------------------------------------------------------------
+// Three chapters vs the other roster cats. With the 3-cat roster: Ch.1 vs
+// rival A, corridor sneak attack, Ch.2 grudge rematch vs A, locker-room
+// staredown + parking-lot ambush tease vs champion B, Ch.3 title match vs B.
+// A 4th roster cat becomes the Chapter 2 rival and B/C shift up.
+const Story = { active: false, chapter: 0, rivals: [], catName: null, pendingAction: null };
+const STORY_KEY = 'fwf-story-v1';
+function storySave() {
+  try { return JSON.parse(localStorage.getItem(STORY_KEY) || 'null'); } catch (e) { return null; }
+}
+function storyWrite(patch) {
+  const save = { ...(storySave() || {}), ...patch };
+  try { localStorage.setItem(STORY_KEY, JSON.stringify(save)); } catch (e) {}
+  return save;
+}
+function storyOpponentName(chapter) {
+  const r = Story.rivals;
+  if (chapter === 1) return r[0];
+  if (chapter === 2) return r[1] && r.length > 2 ? r[1] : r[0];
+  return r[r.length - 1];
+}
+function storyCatByName(name) { return cats.find((c) => c.name === name) || null; }
+function storyStartFromWizard() {
+  const player = playerCat() || cats[0];
+  if (!player) return false;
+  const save = storySave();
+  if (Wizard.storyMode === 'continue' && save && save.chapter <= 3 && save.cat) {
+    const savedCat = storyCatByName(save.cat);
+    if (savedCat) selectPlayer(savedCat);
+    Story.catName = save.cat; Story.rivals = save.rivals || [];
+    Story.chapter = save.chapter;
+    if (!Story.rivals.length) Story.rivals = cats.filter((c) => c.name !== save.cat).map((c) => c.name);
+  } else {
+    const others = cats.filter((c) => c !== player).map((c) => c.name);
+    for (let i = others.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [others[i], others[j]] = [others[j], others[i]]; }
+    Story.catName = player.name; Story.rivals = others; Story.chapter = 1;
+    storyWrite({ cat: player.name, rivals: others, chapter: 1, heat: {}, wins: 0 });
+  }
+  Story.active = true;
+  return storyChapterMatch();
+}
+function storyChapterMatch() {
+  const player = storyCatByName(Story.catName) || playerCat();
+  const opp = storyCatByName(storyOpponentName(Story.chapter));
+  if (!player || !opp) return false;
+  selectPlayer(player);
+  Match.message = Story.chapter === 3
+    ? `Chapter 3 — Championship match: ${player.name} vs ${opp.name}`
+    : `Chapter ${Story.chapter}: ${player.name} vs ${opp.name}`;
+  const segment = Story.chapter === 1 ? 'story-interview-1'
+    : Story.chapter === 2 ? 'story-interview-2' : null;
+  return startMatch('ffa', { fighters: [player, opp], segment });
+}
+function storyOnMatchEnd(winner, showPanel) {
+  if (!Story.active) return false;
+  const player = storyCatByName(Story.catName) || playerCat();
+  const oppName = storyOpponentName(Story.chapter);
+  const save = storySave() || { heat: {} };
+  const heat = { ...(save.heat || {}) };
+  heat[oppName] = (heat[oppName] || 0) + 1;
+  const won = winner === player;
+  const chapter = Story.chapter;
+  if (!won) {
+    storyWrite({ heat });
+    document.getElementById('winnerSub').textContent =
+      `Story Mode — Chapter ${chapter} lost. The story does not end here. Heat with ${oppName}: ${heat[oppName]}.`;
+    document.getElementById('rematchBtn').textContent = 'Rematch chapter';
+    Story.pendingAction = () => storyChapterMatch();
+    showPanel();
+    return true;
+  }
+  storyWrite({ heat, wins: (save.wins || 0) + 1, chapter: chapter + 1 });
+  if (chapter === 1) {
+    document.getElementById('winnerSub').textContent =
+      `Story Mode — Chapter 1 complete. ${oppName} is not taking it well. Heat: ${heat[oppName]}.`;
+    document.getElementById('rematchBtn').textContent = 'Continue story';
+    Story.pendingAction = () => {
+      Story.chapter = 2;
+      const attacker = storyCatByName(storyOpponentName(2)) || storyCatByName(oppName);
+      runSegment('corridor-sneak', { victim: player, attacker }, () => storyChapterMatch());
+    };
+    showPanel();
+    return true;
+  }
+  if (chapter === 2) {
+    document.getElementById('winnerSub').textContent =
+      `Story Mode — Chapter 2 complete. One match left: the championship. Heat with ${oppName}: ${heat[oppName]}.`;
+    document.getElementById('rematchBtn').textContent = 'Continue story';
+    Story.pendingAction = () => {
+      Story.chapter = 3;
+      const champ = storyCatByName(storyOpponentName(3));
+      runSegment('locker-staredown', { a: player, b: champ, beltCat: champ }, () =>
+        runSegment('parking-ambush', { victim: player, attacker: champ }, () => storyChapterMatch()));
+    };
+    showPanel();
+    return true;
+  }
+  // Chapter 3 won: belt earned (beltRecordWin already ran in endMatch),
+  // victory interview + celebration, then the winner panel.
+  document.getElementById('winnerSub').textContent =
+    `Story Mode complete — ${player.name} is the FWF Champion. The belt is yours.`;
+  document.getElementById('rematchBtn').textContent = 'New story';
+  Story.pendingAction = () => {
+    Story.active = false; Wizard.storyMode = 'new';
+    endMatchToSetup(); showWizard(1);
+  };
+  Story.active = false;
+  runSegment('story-victory-interview', { winner: player, cat: player,
+    fighters: [player, storyCatByName(oppName)].filter(Boolean) }, showPanel);
+  return true;
+}
+
 refreshSetupPanel();
+showWizard(1);
 const clock = new THREE.Clock();
 const INTRO_LEN = 3.2;
 let introDone = false;
@@ -7175,7 +8389,13 @@ function animate() {
 
   // Physics + gameplay. During entrances the walking cat is held by
   // poseCat and the AI/player stay out of it; entered cats keep balance.
-  if (Entrance.active) {
+  if (typeof Segment !== 'undefined' && Segment.active) {
+    segmentUpdate(dt);
+    for (const cat of cats) syncCatVisual(cat);
+    updateCatClips();
+    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
+    updateHUD();
+  } else if (Entrance.active) {
     entranceUpdate(dt);
     for (const cat of cats) { if (!cat.entering && !cat.waitingEntrance) { applyBalance(cat); applyStand(cat); } }
     world.step(1 / 60, dt, 3);
@@ -7217,8 +8437,8 @@ function animate() {
     camera.position.lerpVectors(CAM_START, CAM_HOME, e);
     camera.lookAt(TARGET_HOME);
     if (k >= 1) { introDone = true; controls.enabled = true; controls.update(); }
-  } else if (!Entrance.active) {
-    // During entrances the camera is driven by updateEntranceCamera —
+  } else if (!Entrance.active && !(typeof Segment !== 'undefined' && Segment.active)) {
+    // During entrances/segments the camera is driven by their directors —
     // OrbitControls.update would fight it by re-aiming at its target.
     if (Match.state === 'fighting') updateCameraFollow(dt);
     controls.update();
@@ -7303,6 +8523,9 @@ window.__fwfArena = {
       play: (name) => { playSfx(name); return true; },
       bank: (name, catName) => playBank(name, catName ? findCat(catName) : null),
       labPicks: () => ({ ...LAB_PICKS }),
+      lab2Picks: () => ({ ...LAB2_PICKS }),
+      lab2: (name) => playLab2(name),
+      lab2Names: () => Object.keys(LAB2_RECIPES),
       theme: (catName) => { playTheme({ name: catName }); return LAB_PICKS[(catName || '').toLowerCase()] || 'punk'; },
       stopTheme: () => { stopTheme(); return true; },
       audioState: () => audioCtx ? audioCtx.state : 'none',
@@ -7312,6 +8535,17 @@ window.__fwfArena = {
     },
     // Destructible props (headless probe): list state, fling a cat at one,
     // or smash one directly (same break path, no physics needed).
+    segment: (kind) => runSegment(kind, {}, () => { restoreGameCamera(); }),
+    skipSegment: () => { endSegment(); return true; },
+    segmentState: () => ({ active: Segment.active, kind: Segment.kind, t: Segment.t, dur: Segment.dur,
+      caption: document.getElementById('segmentCaption').textContent }),
+    segmentSets: () => Object.keys(SEGMENT_SETS),
+    wizard: () => ({ ...Wizard }),
+    showWizard: (n) => { showWizard(n); return Wizard.step; },
+    storyState: () => ({ active: Story.active, chapter: Story.chapter, rivals: Story.rivals.slice(),
+      cat: Story.catName, save: storySave() }),
+    crowdSeats: () => cutoutCrowd.realPeople.map((rp) => ({ slug: rp.slug,
+      x: Math.round(rp.slot.x * 10) / 10, z: Math.round(rp.slot.z * 10) / 10, row: rp.slot.row })),
     destructibles: () => DESTRUCTIBLES.map((p) => ({ id: p.id, broken: p.broken, pieces: PROP_PIECES.filter((pc) => pc.prop === p).length, pos: [Math.round(p.pos.x * 100) / 100, Math.round(p.pos.z * 100) / 100] })),
     propPieces: () => PROP_PIECES.length,
     flingCatAt: (catName, propId) => {

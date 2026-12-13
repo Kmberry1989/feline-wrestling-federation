@@ -94,13 +94,36 @@ Vocals get a subtle ±3% detune per play so repeats don't sound identical.
 Old placeholder `.mp3` files under `assets/sfx/` are no longer loaded for
 the categories above (kept in the repo, unused).
 
-Still file-first with synth fallback (replace at same path/name, mono):
+Round 2 picks (2026-12-13, `fwf-sound-lab-round-2`) — exact synth
+recipes, no `.mp3` files; pyro/fanfare/break-metal placeholder files are
+no longer loaded either:
 
-| File | Used for |
-| --- | --- |
-| `pyro.mp3` | Pyro boom |
-| `fanfare.mp3` | Victory fanfare on the win |
-| `break-metal.mp3` | Folding chair breaking (no file yet — synth only) |
+| Category | Pick | Trigger |
+| --- | --- | --- |
+| Pyro | B (firework burst) | Entrances / win celebration |
+| Fanfare | A (brass champion) | Victory |
+| Break metal | C (tinny clatter) | Folding chair breaking |
+| Scratch | B (single fast swipe) | Close-encounter paw attacks |
+| Dodge | A (air slip) | Pounce missed |
+| Kick-out | B (spring escape) | Kick-out at the 2-count |
+| Rope twang | B (elastic boing) | Brushing past ropes (throttled) |
+| Apron rumble | C (cinematic sub shake) | Big impacts (throttled) |
+| Soft landing | C (springy hop) | Apron re-entry hop |
+| Throw charge | A (rising ticks) | While charging; stops on release/cancel |
+| Sweet-spot | C (harp glint) | Charge entering the 0.65–0.90 band |
+| Perfect | C (arcade perfect) | On-beat charged release |
+| Fumble | C (dull drop) | Over-held charge |
+| UI tap | C (glass blip, single) | Menu buttons |
+| UI confirm | A (two-note confirm) | Select cat / start / rematch |
+| UI back | A (low pop down) | Setup / end / leave / exit / done |
+| Belt unlock | A (gold arpeggio) | New belt unlock on winner panel |
+| Training complete | C (level-up chiptune) | Checklist finished |
+| MP join | A (friendly doorbell) | Room create/join, ready, opponent ready |
+| MP disconnect | C (soft warning chime) | Socket drop / opponent disconnect |
+| KO sting | C (arcade KO) | KO fall (host + guest event) |
+| Purr | A (real low purr) | Winner settles after celebration |
+| Bite | C (cartoon snap) | Grab hold (no bite move yet) |
+| Challenger/crown | B (drum roll & crown chime) | KotR challenger enters / crown changes |
 
 ## 4. Textures — `assets/textures/`
 
@@ -197,3 +220,34 @@ with the link.
   itself lives in `workers/fwf-multiplayer/`.
 - **Cat rigs** — a replacement GLB must be a rigged cat (Mixamo-style) for
   the pooled clips to retarget onto it.
+
+## 6. Menu, audience, backstage segments, Story Mode (2026-12-13)
+
+- **Menu wizard** — match type → options → pick your cat; opponents are
+  chosen automatically. There is no load/remove-cat UI; the roster is the
+  roster (a 4th cat already in roster data still appears as a pick).
+- **Audience** — all 12 photo people sit in two rows on the camera-facing
+  side of the bowl (west arc, ramp gap clear) so everyone is visible in
+  the initial broadcast framing.
+- **Backstage sets** — interview backdrop/mic boom, corridor (security
+  cam), locker room, and parking lot are procedural code in
+  `fwf-arena.html` (garden variant deferred). Segments are skippable;
+  interview captions are always funny. Debug: `__fwfArena.test.segment(kind)`
+  with `pre-interview`, `post-interview`, `corridor-sneak`,
+  `locker-staredown`, `parking-ambush`.
+- **Story Mode** — three chapters vs the other roster cats, scripted
+  segment beats between matches, progress in `localStorage`
+  (`fwf-story-v1`: cat, rivals, chapter, heat, wins). Losing a chapter
+  offers a chapter rematch; winning the final earns the belt.
+
+## 7. Generated textures (2026-12-13)
+
+Image-generated, compressed WebP (~1.03 MB total), procedural fallback if
+a file is missing: belt `assets/textures/belt/{leather,goldplate,
+centerplate,gems}.webp` (strap tint / finish / gem variants overlay so
+unlocks stay distinct; centre plate banner carries the cat name), arena
+`assets/textures/{ringmat,apron}.webp` (mat markings redrawn over the
+canvas texture), segment sets `assets/textures/{interview-backdrop,
+locker-wall,corridor-wall,asphalt}.webp`, destructibles
+`assets/textures/props/{cardboard,cratewood}.webp` (whole + pieces share
+the material).
