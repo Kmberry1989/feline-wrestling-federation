@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>FWF Environment Viewer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%230b0b10'/%3E%3Ctext x='50' y='66' font-size='52' font-weight='900' fill='%23d90429' text-anchor='middle' font-family='Arial'%3EF%3C/text%3E%3C/svg%3E">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: #0b0b10; color: #f2f2f2;
+    font-family: Arial, Helvetica, sans-serif; -webkit-tap-highlight-color: transparent; }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; touch-action: none; }
+  .bar { position: absolute; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 6px;
+    padding: 8px; justify-content: center; pointer-events: none; z-index: 5; }
+  #envBar { top: 0; background: linear-gradient(rgba(0,0,0,.75), rgba(0,0,0,0)); }
+  #ctlBar { bottom: 0; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.75)); align-items: center; }
+  button { pointer-events: auto; background: #1c1c26; color: #f2f2f2; border: 2px solid #3a3a4a;
+    border-radius: 10px; padding: 9px 13px; font-size: 14px; font-weight: 700; cursor: pointer; }
+  button.active { background: #b91c1c; border-color: #f5b301; color: #fff; }
+  button:active { transform: scale(.97); }
+  .sep { width: 100%; height: 0; }
+  #title { position: absolute; top: 52px; left: 0; right: 0; text-align: center; z-index: 4;
+    font-weight: 900; letter-spacing: 2px; font-size: 15px; color: #f5b301;
+    text-shadow: 0 2px 6px #000; pointer-events: none; }
+  #hint { position: absolute; bottom: 96px; left: 0; right: 0; text-align: center; z-index: 4;
+    font-size: 12px; color: rgba(255,255,255,.65); text-shadow: 0 1px 4px #000; pointer-events: none; }
+  @media (max-width: 640px) {
+    button { padding: 8px 10px; font-size: 13px; }
+    #title { top: 92px; }
+    #hint { bottom: 132px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div class="bar" id="envBar"></div>
+<div id="title">FWF ENVIRONMENT VIEWER</div>
+<div id="hint">Drag to orbit &middot; pinch or scroll to zoom &middot; two-finger drag to pan</div>
+<div class="bar" id="ctlBar"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// FWF Environment Viewer — standalone recreation of the game environments
+// for inspection. Dimensions/materials copied from fwf-arena.html
+// (CAT_RING_SCALE 1.5, S = 3, ring 9 m, mat top 1.95 m); textures load
+// from the same repo asset paths the game uses, with canvas fallbacks.
+
+const S = 3, RING = 9, RING_HALF = 4.5, APRON_H = 1.5, MAT_THICK = 0.45;
+const MAT_TOP = APRON_H + MAT_THICK;
+const ROPE_Y = [0.45, 0.85, 1.25].map(h => MAT_TOP + h * 1.5);
+const POST_OFFSET = RING_HALF + 0.12 * S, POST_TOP = MAT_TOP + 0.8 * S;
+const BARRICADE_DIST = RING_HALF + 2.2 * S; // 11.1
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById('app').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0b10);
+scene.fog = new THREE.Fog(0x0b0b10, 70, 220);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 600);
+camera.position.set(13, 9.5, 4.5);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.52;
+controls.minDistance = 2; controls.maxDistance = 90;
+controls.target.set(0, 1.6, 0);
+
+// Lighting: match (arena mood) vs bright (inspection).
+const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x1a1410, 0.55); scene.add(hemi);
+const amb = new THREE.AmbientLight(0xffffff, 0.25); scene.add(amb);
+const mainSpot = new THREE.SpotLight(0xfff2dd, 2600, 0, 0.62, 0.45, 1.6);
+mainSpot.position.set(0, 13 * S, 0); mainSpot.castShadow = true;
+mainSpot.shadow.mapSize.set(2048, 2048); mainSpot.shadow.bias = -0.0004;
+mainSpot.shadow.normalBias = 0.03;
+mainSpot.target.position.set(0, MAT_TOP, 0);
+scene.add(mainSpot, mainSpot.target);
+const rim = new THREE.DirectionalLight(0x88aaff, 0.7);
+rim.position.set(-8 * S, 6 * S, -6 * S); scene.add(rim);
+const setKey = new THREE.PointLight(0xfff1d8, 300, 60, 1.7);
+setKey.position.set(0, 6, 6); setKey.visible = false; scene.add(setKey);
+
+// --- texture helpers -------------------------------------------------------
+const texLoader = new THREE.TextureLoader();
+function fileTex(path, onOk) {
+  texLoader.load(path, t => { t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy(); onOk(t); },
+    undefined, () => {});
+}
+function canvasTex(w, h, draw, repeat) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+  return t;
+}
+function drawPaw(x, cx, cy, s, col) {
+  x.fillStyle = col;
+  x.beginPath(); x.ellipse(cx, cy + s * 0.28, s * 0.42, s * 0.34, 0, 0, 7); x.fill();
+  for (const [dx, dy, r] of [[-0.42,-0.28,0.16],[-0.14,-0.42,0.17],[0.14,-0.42,0.17],[0.42,-0.28,0.16]]) {
+    x.beginPath(); x.ellipse(cx + dx * s, cy + dy * s, r * s, r * s * 1.25, 0, 0, 7); x.fill();
+  }
+}
+const std = (o) => new THREE.MeshStandardMaterial(o);
+function box(parent, w, h, d, x, y, z, mat, rotY = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); m.rotation.y = rotY;
+  m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
+}
+function plane(parent, w, h, x, y, z, mat, rotY = 0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  m.position.set(x, y, z); m.rotation.y = rotY; parent.add(m); return m;
+}
+function floorPlane(parent, w, d, mat, y = 0.01) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+  m.rotation.x = -Math.PI / 2; m.position.y = y; m.receiveShadow = true;
+  parent.add(m); return m;
+}
+
+// --- labels (destructibles) ------------------------------------------------
+const labelGroup = new THREE.Group(); labelGroup.visible = false; scene.add(labelGroup);
+function addLabel(text, pos) {
+  const t = canvasTex(512, 96, (x, w, h) => {
+    x.fillStyle = 'rgba(10,10,16,0.82)';
+    x.beginPath(); x.roundRect(6, 10, w - 12, h - 20, 18); x.fill();
+    x.strokeStyle = '#f5b301'; x.lineWidth = 4; x.stroke();
+    x.fillStyle = '#fff'; x.font = '700 40px Arial';
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, w / 2, h / 2 + 2);
+  });
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  sp.scale.set(2.6, 0.49, 1); sp.position.copy(pos); sp.renderOrder = 20;
+  labelGroup.add(sp); return sp;
+}
+const envLabels = { arena: [], interview: [], corridor: [], locker: [], parking: [] };
+function label(env, text, x, y, z) {
+  const sp = addLabel(text, new THREE.Vector3(x, y, z));
+  envLabels[env].push(sp); return sp;
+}
+// --- shared prop builders (destructibles, static wholes) -------------------
+const propTexMats = {};
+function propMat(key, path, color) {
+  const m = std({ color, roughness: 0.85 });
+  propTexMats[key] = m;
+  fileTex(path, t => { m.map = t; m.color.set(0xffffff); m.needsUpdate = true; });
+  return m;
+}
+const cardboardM = propMat('cardboard', 'assets/textures/props/cardboard.webp', 0xb08d5a);
+const cratewoodM = propMat('cratewood', 'assets/textures/props/cratewood.webp', 0x8a6b42);
+const tableM = propMat('table', 'assets/textures/props/table.webp', 0x2a2a33);
+const trophyM = propMat('trophy', 'assets/textures/props/trophycase.webp', 0x33404d);
+const chairTexM = propMat('chair', 'assets/textures/props/chair.webp', 0x1a1a1f);
+const plantM = propMat('plant', 'assets/textures/props/plant.webp', 0x2e6b34);
+const darkMetal = std({ color: 0x2c2f38, metalness: 0.6, roughness: 0.5 });
+const steelM = std({ color: 0xb8bcc4, metalness: 0.9, roughness: 0.25 });
+
+function propBoxes(g, x, z, rotY, big = 1) {
+  const p = new THREE.Group(); p.position.set(x, 0, z); p.rotation.y = rotY; g.add(p);
+  box(p, 1.5 * big, 1.1 * big, 1.5 * big, 0, 0.55 * big, 0, cardboardM);
+  box(p, 1.25 * big, 1.0 * big, 1.25 * big, 0.12, 1.6 * big, -0.08, cardboardM, 0.35);
+  box(p, 0.95 * big, 0.8 * big, 0.95 * big, -0.1, 2.5 * big, 0.05, cardboardM, -0.2);
+  return p;
+}
+function propCrate(g, x, z, rotY, s = 1.8) {
+  const p = new THREE.Group(); p.position.set(x, 0, z); p.rotation.y = rotY; g.add(p);
+  box(p, s, s, s, 0, s / 2, 0, cratewoodM);
+  return p;
+}
+function propTable(g, x, z, rotY) {
+  const p = new THREE.Group(); p.position.set(x, 0, z); p.rotation.y = rotY; g.add(p);
+  box(p, 3.6, 0.18, 1.5, 0, 1.05, 0, tableM);
+  box(p, 3.6, 0.85, 0.1, 0, 0.55, 0.68, tableM);
+  for (const lx of [-1.6, 1.6]) box(p, 0.12, 1.0, 1.3, lx, 0.5, 0, darkMetal);
+  return p;
+}
+function propPlant(g, x, z, s = 1) {
+  const p = new THREE.Group(); p.position.set(x, 0, z); p.scale.setScalar(s); g.add(p);
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.3, 0.66, 14),
+    std({ color: 0x9a4a2e, roughness: 0.9 }));
+  pot.position.y = 0.33; pot.castShadow = true; p.add(pot);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.8, 8),
+    std({ color: 0x5a4632, roughness: 1 }));
+  trunk.position.y = 0.95; p.add(trunk);
+  for (let i = 0; i < 5; i++) {
+    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.55 - i * 0.06, 0.85, 10), plantM);
+    const a = i * 1.26;
+    leaf.position.set(Math.cos(a) * 0.28, 1.35 + i * 0.17, Math.sin(a) * 0.28);
+    leaf.rotation.z = Math.cos(a) * 0.45; leaf.rotation.x = -Math.sin(a) * 0.45;
+    leaf.castShadow = true; p.add(leaf);
+  }
+  return p;
+}
+function propTrophy(g, x, z, rotY) {
+  const p = new THREE.Group(); p.position.set(x, 0, z); p.rotation.y = rotY; g.add(p);
+  const frame = std({ color: 0x3a2c1c, roughness: 0.7 });
+  box(p, 2.4, 2.6, 0.7, 0, 1.3, 0, frame);
+  plane(p, 2.15, 2.35, 0, 1.32, 0.36, trophyM);
+  box(p, 2.55, 0.14, 0.85, 0, 2.67, 0, frame);
+  return p;
+}
+function propChair(g, x, z, rotY) {
+  const p = new THREE.Group(); p.position.set(x, 0, z); p.rotation.y = rotY; g.add(p);
+  box(p, 0.85, 0.07, 0.85, 0, 0.48, 0, chairTexM);
+  box(p, 0.85, 0.95, 0.07, 0, 1.05, -0.42, chairTexM);
+  for (const [lx, lz] of [[-0.38, 0.38], [0.38, 0.38], [-0.38, -0.38], [0.38, -0.38]])
+    box(p, 0.06, 0.5, 0.06, lx, 0.24, lz, darkMetal);
+  return p;
+}
+function propCups(g, x, y, z, rotY) {
+  const p = new THREE.Group(); p.position.set(x, y, z); p.rotation.y = rotY; g.add(p);
+  const cupM = std({ color: 0xf2f2f2, roughness: 0.5 });
+  const rows = [[-0.36, 0], [0, 0], [0.36, 0], [-0.18, 0.34], [0.18, 0.34], [0, 0.68]];
+  for (const [cx, cy] of rows) {
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.34, 12), cupM);
+    cup.position.set(cx, 0.17 + cy, 0); cup.castShadow = true; p.add(cup);
+  }
+  return p;
+}
+function propCone(g, x, z) {
+  const p = new THREE.Group(); p.position.set(x, 0, z); g.add(p);
+  const orange = std({ color: 0xe8641b, roughness: 0.7 });
+  box(p, 0.62, 0.07, 0.62, 0, 0.035, 0, orange);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.95, 16), orange);
+  cone.position.y = 0.55; cone.castShadow = true; p.add(cone);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.25, 0.2, 16),
+    std({ color: 0xf5f5f5, roughness: 0.6 }));
+  band.position.y = 0.55; p.add(band);
+  return p;
+}
+function propTrashCan(g, x, z) {
+  const p = new THREE.Group(); p.position.set(x, 0, z); g.add(p);
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 1.05, 16),
+    std({ color: 0x8a9098, metalness: 0.75, roughness: 0.4 }));
+  can.position.y = 0.53; can.castShadow = true; p.add(can);
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.09, 16), can.material);
+  lid.position.y = 1.1; p.add(lid);
+  return p;
+}
+function propLamp(g, x, z) {
+  const p = new THREE.Group(); p.position.set(x, 0, z); g.add(p);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.08, 14), darkMetal);
+  base.position.y = 0.04; p.add(base);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.5, 8), darkMetal);
+  pole.position.y = 1.3; p.add(pole);
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.55, 16, 1, true),
+    std({ color: 0xffe9b8, emissive: 0xffd98a, emissiveIntensity: 0.85, side: THREE.DoubleSide }));
+  shade.position.y = 2.7; p.add(shade);
+  return p;
+}
+// --- ARENA -----------------------------------------------------------------
+function buildArena() {
+  const g = new THREE.Group();
+  // Floor: dark scuffed concrete (canvas, as in game).
+  const floorTex = canvasTex(1024, 1024, (x, w, h) => {
+    x.fillStyle = '#16161c'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 90; i++) {
+      x.strokeStyle = `rgba(${Math.random() > 0.5 ? '255,255,255' : '0,0,0'},${0.02 + Math.random() * 0.05})`;
+      x.lineWidth = 2 + Math.random() * 8; x.beginPath();
+      const px = Math.random() * w, py = Math.random() * h, r = 30 + Math.random() * 120;
+      const a0 = Math.random() * 6.28; x.arc(px, py, r, a0, a0 + 1 + Math.random() * 2); x.stroke();
+    }
+  }, [12, 12]);
+  floorPlane(g, 90 * S, 90 * S, std({ map: floorTex, roughness: 0.95 }), 0);
+
+  // Mat top: canvas FWF design, upgraded by ringmat + ring-logo textures.
+  const matCv = document.createElement('canvas'); matCv.width = matCv.height = 1024;
+  const matTex = new THREE.CanvasTexture(matCv); matTex.colorSpace = THREE.SRGBColorSpace;
+  const matImgs = {};
+  function drawMat() {
+    const x = matCv.getContext('2d'), w = 1024;
+    x.fillStyle = '#e9e6dc'; x.fillRect(0, 0, w, w);
+    if (matImgs.mat) x.drawImage(matImgs.mat, 0, 0, w, w);
+    else {
+      x.fillStyle = 'rgba(0,0,0,0.045)';
+      for (let yy = 0; yy < w; yy += 64) for (let xx = 0; xx < w; xx += 64)
+        if (((xx + yy) / 64) % 2 === 0) x.fillRect(xx, yy, 64, 64);
+    }
+    x.strokeStyle = '#b91c1c'; x.lineWidth = 26; x.strokeRect(24, 24, w - 48, w - 48);
+    x.strokeStyle = '#1f2937'; x.lineWidth = 6; x.strokeRect(64, 64, w - 128, w - 128);
+    x.fillStyle = '#1f2937'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = 'bold 54px Arial'; x.fillText('FELINE WRESTLING FEDERATION', w / 2, 130);
+    x.font = 'bold 44px Arial'; x.fillText('CATS  •  CLAWS  •  CHAOS', w / 2, w - 130);
+    if (matImgs.logo) x.drawImage(matImgs.logo, w / 2 - 300, w / 2 - 300, 600, 600);
+    else { drawPaw(x, w / 2, w / 2 - 150, 150, '#b91c1c');
+      x.fillStyle = '#b91c1c'; x.font = 'bold 300px Arial'; x.fillText('FWF', w / 2, w / 2 + 130); }
+    matTex.needsUpdate = true;
+  }
+  drawMat();
+  for (const [key, path] of [['mat', 'assets/textures/ringmat.webp'], ['logo', 'assets/textures/ring-logo.webp']]) {
+    const img = new Image();
+    img.onload = () => { matImgs[key] = img; drawMat(); };
+    img.src = path;
+  }
+  const matSide = std({ color: 0x101014, roughness: 0.9 });
+  const matTopM = std({ map: matTex, roughness: 0.55 });
+  const mat = new THREE.Mesh(new THREE.BoxGeometry(RING, MAT_THICK, RING),
+    [matSide, matSide, matTopM, matSide, matSide, matSide]);
+  mat.position.y = APRON_H + MAT_THICK / 2;
+  mat.castShadow = mat.receiveShadow = true; g.add(mat);
+
+  // Apron: MEOW IS WAR (canvas fallback; generated banner replaces it).
+  const apronTex = canvasTex(2048, 336, (x, w, h) => {
+    x.fillStyle = '#050505'; x.fillRect(0, 0, w, h);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = '900 300px "Arial Black", Arial, sans-serif';
+    const words = [['MEOW', '#d90429'], ['IS', '#f5f5f5'], ['WAR', '#d90429']];
+    const widths = words.map(([t]) => x.measureText(t).width);
+    const gap = 90, total = widths.reduce((a, b) => a + b, 0) + gap * 2;
+    let cx = (w - total) / 2;
+    words.forEach(([t, col], i) => { x.fillStyle = col; x.fillText(t, cx + widths[i] / 2, h / 2 + 8); cx += widths[i] + gap; });
+  });
+  const apronM = std({ map: apronTex, emissive: 0xffffff, emissiveMap: apronTex, emissiveIntensity: 0.7, roughness: 0.8 });
+  fileTex('assets/textures/apron.webp', t => {
+    apronM.map = t; apronM.emissiveMap = t; apronM.needsUpdate = true;
+  });
+  const darkM = new THREE.MeshBasicMaterial({ color: 0x0b0b0e });
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(RING + 0.15, APRON_H, RING + 0.15),
+    [apronM, apronM, darkM, darkM, apronM, apronM]);
+  apron.position.y = APRON_H / 2; g.add(apron);
+
+  // Posts, pads (turnbuckle texture), red ropes.
+  const padM = std({ color: 0x111111, roughness: 0.85 });
+  fileTex('assets/textures/turnbuckle.webp', t => { padM.map = t; padM.color.set(0xffffff); padM.needsUpdate = true; });
+  const ropeM = std({ color: 0xd90429, roughness: 0.45 });
+  const corners = [[POST_OFFSET, POST_OFFSET], [-POST_OFFSET, POST_OFFSET],
+                   [POST_OFFSET, -POST_OFFSET], [-POST_OFFSET, -POST_OFFSET]];
+  for (const [cx, cz] of corners) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * S, 0.05 * S, POST_TOP, 16), steelM);
+    post.position.set(cx, POST_TOP / 2, cz); post.castShadow = true; g.add(post);
+    for (const y of ROPE_Y) {
+      const pad = box(g, 0.22 * S, 0.3 * S, 0.1 * S, cx * 0.93, y, cz * 0.93, padM);
+      pad.lookAt(0, y, 0);
+    }
+  }
+  const ropeLen = POST_OFFSET * 2;
+  for (const y of ROPE_Y) for (const side of [0, 1, 2, 3]) {
+    const alongX = side < 2;
+    const fixed = (side === 0 || side === 2) ? POST_OFFSET : -POST_OFFSET;
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.025 * S, 0.025 * S, ropeLen, 8), ropeM);
+    seg.position.set(alongX ? 0 : fixed, y, alongX ? fixed : 0);
+    if (alongX) seg.rotation.z = Math.PI / 2; else seg.rotation.x = Math.PI / 2;
+    seg.castShadow = true; g.add(seg);
+  }
+
+  // Barricades (gap on ramp side) + crowd banner.
+  const barM = std({ color: 0x2c2f38, metalness: 0.6, roughness: 0.5 });
+  function barricade(len) {
+    const b = new THREE.Group(), h = 0.68 * S;
+    box(b, len, 0.07 * S, 0.06 * S, 0, h, 0, barM);
+    box(b, len, 0.07 * S, 0.06 * S, 0, h * 0.55, 0, barM);
+    const n = Math.max(2, Math.round(len / (0.9 * S)));
+    for (let i = 0; i <= n; i++)
+      box(b, 0.05 * S, h, 0.05 * S, -len / 2 + 0.18 + (i * (len - 0.36)) / n, h / 2, 0, barM);
+    return b;
+  }
+  const D = BARRICADE_DIST, t = 0.06 * S;
+  const place = (b, x, z, r) => { b.position.set(x, 0, z); b.rotation.y = r; g.add(b); };
+  place(barricade(2 * D), 0, D, 0);
+  place(barricade(2 * D), 0, -D, 0);
+  place(barricade(2 * D - t), D, 0, Math.PI / 2);
+  // Ramp side: two segments with centre gap.
+  const gapHalf = 1.5 * S, segLen = D - gapHalf;
+  place(barricade(segLen), -D, gapHalf + segLen / 2, Math.PI / 2);
+  place(barricade(segLen), -D, -gapHalf - segLen / 2, Math.PI / 2);
+  const crowdBannerTex = canvasTex(1024, 342, (x, w, h) => {
+    x.fillStyle = '#4a0608'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#f5b301'; x.fillRect(0, 0, w, 14); x.fillRect(0, h - 14, w, 14);
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = 'bold 110px Arial';
+    for (const px of [170, 512, 854]) x.fillText('FWF', px + 40, h / 2 + 4);
+  });
+  const cbM = std({ map: crowdBannerTex, roughness: 0.85 });
+  fileTex('assets/textures/fwf-crowd-banner.png', tt => { cbM.map = tt; cbM.needsUpdate = true; });
+  plane(g, 1.67 * S, 0.56 * S, 0, 0.36 * S, D + 0.06 * S, cbM);
+
+  // Stage, ramp, titantron.
+  const STAGE_X = -11 * S, STAGE_H = 1.2 * S, STAGE_D = 4 * S, STAGE_W = 5 * S, RAMP_LEN = 6.5 * S;
+  const stageM = std({ color: 0x14141a, roughness: 0.85 });
+  box(g, STAGE_D, STAGE_H, STAGE_W, STAGE_X, STAGE_H / 2, 0, stageM);
+  const rampM = std({ color: 0x23232c, roughness: 0.6 });
+  fileTex('assets/textures/ramp.webp', tt => { rampM.map = tt; rampM.color.set(0xffffff); rampM.needsUpdate = true; });
+  const ramp = box(g, RAMP_LEN, 0.18 * S, 2.2 * S,
+    STAGE_X + STAGE_D / 2 + RAMP_LEN / 2 - 0.3 * S, STAGE_H / 2 - 0.05 * S, 0, rampM);
+  ramp.rotation.z = Math.atan2(STAGE_H, RAMP_LEN);
+  const screenTex = canvasTex(1024, 512, (x, w, h) => {
+    const gr = x.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, 620);
+    gr.addColorStop(0, '#1c2450'); gr.addColorStop(1, '#050510');
+    x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    drawPaw(x, w / 2, 150, 90, '#f5b301');
+    x.fillStyle = '#f5b301'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = 'bold 240px Arial'; x.fillText('FWF', w / 2, h / 2 + 40);
+    x.fillStyle = '#fff'; x.font = 'bold 52px Arial';
+    x.fillText('FELINE WRESTLING FEDERATION', w / 2, h - 80);
+  });
+  const screenM = std({ color: 0x000000, emissive: 0xffffff, emissiveMap: screenTex, emissiveIntensity: 1.2 });
+  fileTex('assets/textures/stage-screen.webp', tt => { screenM.emissiveMap = tt; screenM.map = tt; screenM.needsUpdate = true; });
+  box(g, 0.8 * S, 6.5 * S, 7.6 * S, STAGE_X - 3.1 * S, 3.25 * S, 0,
+    std({ color: 0x3a3f4a, metalness: 0.7, roughness: 0.4 }));
+  const screen = box(g, 0.4 * S, 4 * S, 7 * S, STAGE_X - 2.6 * S, 3.4 * S, 0, screenM);
+  screen.castShadow = false;
+  // Ramp edge lights.
+  const edgeM = new THREE.MeshBasicMaterial({ color: 0xff3355 });
+  for (let i = 0; i < 6; i++) {
+    const frac = i / 5;
+    const rx = STAGE_X + STAGE_D / 2 + RAMP_LEN * Math.cos(Math.atan2(STAGE_H, RAMP_LEN)) * frac;
+    const surfY = STAGE_H * (1 - frac);
+    for (const rz of [-1.15 * S, 1.15 * S])
+      box(g, 0.12 * S, 0.5 * S, 0.12 * S, rx, surfY + 0.2 * S, rz, edgeM).castShadow = false;
+  }
+
+  // Commentator table (far side) + monitors + chairs.
+  const TABLE_Z = 5.5 * S;
+  const tg = new THREE.Group(); tg.position.set(0, 0, TABLE_Z); g.add(tg);
+  box(tg, 2.4 * S, 1.0 * S, 0.9 * S, 0, 0.5 * S, 0, std({ color: 0x101014, roughness: 0.35 }));
+  const bannerTex = canvasTex(1024, 320, (x, w, h) => {
+    x.fillStyle = '#0a0a0a'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#f5b301'; x.lineWidth = 10; x.strokeRect(14, 14, w - 28, h - 28);
+    drawPaw(x, 130, h / 2, 90, '#f5b301');
+    x.fillStyle = '#f5b301'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = 'bold 150px Arial'; x.fillText('FWF', w / 2 + 60, h / 2 + 6);
+    x.fillStyle = '#fff'; x.font = 'bold 44px Arial';
+    x.fillText('FELINE WRESTLING FEDERATION', w / 2 + 60, h - 52);
+  });
+  const bannerM = std({ map: bannerTex, roughness: 0.85 });
+  fileTex('assets/textures/fwf-banner.png', tt => { bannerM.map = tt; bannerM.needsUpdate = true; });
+  const clothM = std({ color: 0x1e1e26, roughness: 0.95 });
+  const cloth = new THREE.Mesh(new THREE.BoxGeometry(2.45 * S, 0.8 * S, 0.06 * S),
+    [clothM, clothM, clothM, clothM, clothM, bannerM]);
+  cloth.position.set(0, 0.5 * S, -0.47 * S); tg.add(cloth);
+  const monTex = canvasTex(256, 128, (x, w, h) => {
+    x.fillStyle = '#001a66'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#fff'; x.font = 'bold 56px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('LIVE', w / 2, h / 2);
+    x.fillStyle = '#ff0000'; x.beginPath(); x.arc(w - 30, 26, 10, 0, 7); x.fill();
+  });
+  const monM = std({ color: 0x000000, emissive: 0xffffff, emissiveMap: monTex, emissiveIntensity: 1 });
+  for (const mx of [-0.8 * S, 0.8 * S]) {
+    const mon = box(tg, 0.55 * S, 0.36 * S, 0.06 * S, mx, 1.22 * S, 0, monM);
+    mon.rotation.x = -0.15;
+    box(tg, 0.5 * S, 0.55 * S, 0.5 * S, mx, 0.28 * S, 0.75 * S, std({ color: 0x0a0a0a, roughness: 0.9 }));
+  }
+
+  // Seating tiers (dark bowl suggestion).
+  const tierM = std({ color: 0x0d0d14, roughness: 1, side: THREE.BackSide });
+  for (const [r, y, h] of [[9.5 * S, 1.2 * S, 2.2 * S], [13.5 * S, 3.0 * S, 2.6 * S]]) {
+    const tier = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 48, 1, true), tierM);
+    tier.position.y = y; g.add(tier);
+  }
+
+  // Arena destructibles at game positions.
+  propBoxes(g, -7.5, 5.5, 0.3);          label('arena', 'Cardboard boxes', -7.5, 3.6, 5.5);
+  propCrate(g, 7.5, -5.5, -0.2, 1.8);   label('arena', 'Wooden crate', 7.5, 2.6, -5.5);
+  propTable(g, 0, 8.4, 0);              label('arena', 'Ringside table', 0, 2.0, 8.4);
+  propPlant(g, -8.5, -4.2, 1.15);       label('arena', 'Potted plant', -8.5, 2.9, -4.2);
+  propTrophy(g, 8.5, 2.5, Math.PI / 2); label('arena', 'Trophy case', 8.5, 3.6, 2.5);
+  propChair(g, -2.5, -8.6, Math.PI);    label('arena', 'Folding chair', -2.5, 2.2, -8.6);
+  propCups(g, 4.5, 0, 7.6, -0.4);       label('arena', 'Cup pyramid', 4.5, 1.9, 7.6);
+
+  buildCrowd(g);
+  return g;
+}
+
+// 12 photo people, two rows on the camera-facing arc (game layout).
+const CROWD_SIGNS = ['moxie-rules','mabel-is-my-champion','margo-4-life','cat-fight','pin-her',
+  'this-is-awesome','nine-lives-one-belt','claws-out','meow-is-war','no-dogs-allowed','she-bites',
+  'whiskers-of-doom','litter-box-legend','purr-fect-champion','hairball-of-fame',
+  'queen-of-the-litter-box','scratch-that','tuna-for-the-winner'];
+const PEOPLE_SCALE = { kyle:[0.998,[1.136,1.009]], jonah:[1.024,[1.241,1.033]], vickie:[0.996,[1.161,1.063]],
+  rochelle:[1.000,[1.045,1.130]], don:[0.977,[1.172,1.081]], lynn:[1.011,[1.026,1.068]],
+  berry:[0.998,[1.020,1.052]], matthew:[1.009,[1.033,1.254]], eric:[1.073,[1.147,1.029]],
+  'bethany-caleb':[0.996,[1.111,1.011]], william:[1.000,[1.109,1.059]], kristen:[1.013,[1.147,1.133]] };
+let crowdPeopleLoaded = 0;
+function buildCrowd(g) {
+  const seats = [];
+  const rows = [{ rr: 13.8, baseY: 0, angles: [112, 134, 152, 208, 226, 244] },
+                { rr: 16.3, baseY: 1.15, angles: [121, 143, 161, 199, 217, 239] }];
+  for (let k = 0; k < 6; k++) for (let row = 0; row < 2; row++) {
+    const a = rows[row].angles[k] * Math.PI / 180, rr = rows[row].rr;
+    const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
+    seats.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: rows[row].baseY });
+  }
+  fetch('assets/textures/crowd-people/people-manifest.json')
+    .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
+    .then(man => {
+      man.people.forEach((person, i) => {
+        const slot = seats[i % seats.length];
+        const img = new Image();
+        img.onload = () => {
+          const cv = document.createElement('canvas');
+          cv.width = man.cols * man.cell[0]; cv.height = man.rows * man.cell[1];
+          const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0);
+          const tex = new THREE.CanvasTexture(cv);
+          tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+          tex.repeat.set(1 / man.cols, 1 / man.rows);
+          const signImg = new Image();
+          signImg.onload = () => {
+            for (const pose of person.poses) {
+              if (pose.cat !== 'sign' || !pose.sign_rect) continue;
+              const [x0, y0, x1, y1] = pose.sign_rect;
+              cx.drawImage(signImg, pose.cell[0] * man.cell[0] + x0 + 4,
+                pose.cell[1] * man.cell[1] + y0 + 4, (x1 - x0) - 8, (y1 - y0) - 8);
+            }
+            tex.needsUpdate = true;
+          };
+          signImg.src = 'assets/textures/signs/sign-' + CROWD_SIGNS[i % CROWD_SIGNS.length] + '.jpg';
+          // Half the crowd holds signs, half shows expressions (staggered).
+          const signPoses = person.poses.filter(p => p.cat === 'sign');
+          const cheerPoses = person.poses.filter(p => p.cat === 'cheer');
+          const holding = i % 2 === 0 && signPoses.length;
+          const pose = holding ? signPoses[i % signPoses.length]
+                               : (cheerPoses[i % Math.max(1, cheerPoses.length)] || person.poses[0]);
+          const sc = PEOPLE_SCALE[person.slug] || [1, [1, 1]];
+          const corr = holding ? (sc[1][signPoses.indexOf(pose)] || sc[0]) : sc[0];
+          tex.offset.set(pose.cell[0] / man.cols, 1 - (pose.cell[1] + 1) / man.rows);
+          const w = 3.3, h = 4.4;
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0),
+            new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35,
+              side: THREE.DoubleSide, toneMapped: false }));
+          m.scale.setScalar(corr);
+          m.position.set(slot.x, slot.baseY, slot.z);
+          m.lookAt(0, slot.baseY, 0);
+          m.frustumCulled = false;
+          g.add(m);
+          crowdPeopleLoaded++;
+        };
+        img.src = 'assets/textures/crowd-people/' + person.atlas;
+      });
+    }).catch(() => {});
+}
+// --- BACKSTAGE SETS (dimensions copied from game builders) -----------------
+const segMat = (c, o = {}) => std({ color: c, roughness: 0.85, ...o });
+function segTexMat(path, color, repeat, tint) {
+  const m = segMat(color);
+  fileTex(path, t => {
+    if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+    m.map = t; m.color.set(tint || 0xffffff); m.needsUpdate = true;
+  });
+  return m;
+}
+
+function buildInterview() {
+  const g = new THREE.Group();
+  // Backdrop: canvas step-and-repeat fallback, generated texture replaces.
+  const backdropTex = canvasTex(1024, 448, (x, w, h) => {
+    x.fillStyle = '#101018'; x.fillRect(0, 0, w, h);
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+      const px = c * 256 + (r % 2 ? 60 : 10), py = r * 112 + 18;
+      x.fillStyle = (r + c) % 2 ? '#e11d2e' : '#f5b301';
+      x.font = '900 54px Arial'; x.fillText('FWF', px, py + 52);
+      x.fillStyle = 'rgba(255,255,255,0.75)'; x.font = '700 13px Arial';
+      x.fillText('FELINE WRESTLING FED.', px, py + 78);
+    }
+  });
+  const backdropM = new THREE.MeshBasicMaterial({ map: backdropTex });
+  fileTex('assets/textures/interview-backdrop.webp', t => { backdropM.map = t; backdropM.needsUpdate = true; });
+  plane(g, 15, 6.6, 0, 3.3, -2.6, backdropM);
+  box(g, 15.4, 0.25, 0.25, 0, 6.7, -2.6, segMat(0x2a2a34));
+  floorPlane(g, 20, 12, segTexMat('assets/textures/ringmat.webp', 0x1a1a22, [3, 2], 0x4a4a55));
+  const platform = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.5, 0.4, 28), segMat(0x17171c));
+  platform.position.y = 0.2; platform.receiveShadow = true; g.add(platform);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.06, 8, 40),
+    segMat(0xf5b301, { emissive: 0x664d00 }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.42; g.add(ring);
+  // Mic boom with FWF flag.
+  const dark = segMat(0x22222c, { metalness: 0.5, roughness: 0.4 });
+  box(g, 0.5, 0.08, 0.5, 2.1, 0.04, 1.5, dark);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.6, 10), dark);
+  pole.position.set(2.1, 1.3, 1.5); g.add(pole);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.6, 10), dark);
+  arm.position.set(1.15, 2.45, 0.95); arm.rotation.z = 1.12; arm.rotation.x = 0.35; g.add(arm);
+  const mic = new THREE.Group(); mic.position.set(0.85, 1.95, 0.8); mic.rotation.z = 0.7; g.add(mic);
+  mic.add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.55, 12), dark));
+  const micHead = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), segMat(0x333340, { roughness: 1 }));
+  micHead.position.y = 0.38; mic.add(micHead);
+  const flagTex = canvasTex(128, 128, x => {
+    x.fillStyle = '#e11d2e'; x.fillRect(0, 0, 128, 128);
+    x.fillStyle = '#fff'; x.font = '900 44px Arial'; x.textAlign = 'center'; x.fillText('FWF', 64, 80);
+  });
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42),
+    new THREE.MeshBasicMaterial({ map: flagTex }));
+  flag.position.y = 0.05; mic.add(flag);
+  for (const sx of [-4.6, 4.6]) {
+    box(g, 0.08, 3.2, 0.08, sx, 1.6, 2.2, dark);
+    const soft = box(g, 1.1, 1.4, 0.12, sx, 3.4, 2.2, new THREE.MeshBasicMaterial({ color: 0xfff3d6 }));
+    soft.rotation.y = sx < 0 ? 0.5 : -0.5; soft.castShadow = false;
+  }
+  propTrophy(g, -3.9, -1.1, 0.25); label('interview', 'Trophy case', -3.9, 3.6, -1.1);
+  propPlant(g, 3.9, -1.1, 1.15);   label('interview', 'Potted plant', 3.9, 2.9, -1.1);
+  propLamp(g, -5.6, 0.9);          label('interview', 'Floor lamp', -5.6, 3.6, 0.9);
+  return g;
+}
+
+function buildCorridor() {
+  const g = new THREE.Group();
+  const wall = segTexMat('assets/textures/corridor-wall.webp', 0x3d4148, [4, 1]);
+  const wallLow = segMat(0x274b63);
+  floorPlane(g, 24, 8, segTexMat('assets/textures/asphalt.webp', 0x2b2b31, [4, 2]));
+  box(g, 24, 0.06, 0.5, 0, 0.04, 0, segMat(0xf5b301));
+  box(g, 24, 5.2, 0.3, 0, 2.6, -3.6, wall);
+  box(g, 24, 1.3, 0.34, 0, 0.65, -3.6, wallLow);
+  box(g, 0.3, 5.2, 8, -11, 2.6, 0, wall);
+  box(g, 0.3, 5.2, 8, 11, 2.6, 0, wall);
+  const doorM = segTexMat('assets/textures/props/cratewood.webp', 0x5a4632);
+  for (const dx of [-7.5, -2.5, 6.5]) {
+    box(g, 1.7, 3.6, 0.14, dx, 1.8, -3.4, doorM);
+    box(g, 0.5, 0.7, 0.16, dx, 2.7, -3.4, segMat(0xbfd9e8, { emissive: 0x223a44 }));
+    box(g, 0.28, 0.07, 0.2, dx + 0.55, 1.7, -3.36, segMat(0xc9a227, { metalness: 0.7, roughness: 0.3 }));
+  }
+  const exitTex = canvasTex(256, 80, x => {
+    x.fillStyle = '#0a2a12'; x.fillRect(0, 0, 256, 80);
+    x.fillStyle = '#51ff7a'; x.font = '900 52px Arial'; x.textAlign = 'center'; x.fillText('EXIT', 128, 58);
+  });
+  plane(g, 1.5, 0.47, 9.2, 4.3, -3.42, new THREE.MeshBasicMaterial({ map: exitTex }));
+  const signTex = canvasTex(512, 128, x => {
+    x.fillStyle = '#14141c'; x.fillRect(0, 0, 512, 128);
+    x.fillStyle = '#f5b301'; x.font = '900 38px Arial'; x.textAlign = 'center';
+    x.fillText('CATS ONLY BEYOND THIS POINT', 256, 80);
+  });
+  plane(g, 5.4, 1.35, -3.4, 4.2, -3.42, new THREE.MeshBasicMaterial({ map: signTex }));
+  // Hide-behind crate stack (set dressing in game).
+  box(g, 1.8, 1.8, 1.8, 2.6, 0.9, -2.3, cratewoodM);
+  box(g, 1.5, 1.5, 1.5, 2.5, 2.55, -2.4, cratewoodM, 0.3);
+  box(g, 1.6, 1.0, 1.0, 8.2, 0.5, -2.7, cratewoodM);
+  for (const lx of [-6, 0, 6]) {
+    box(g, 0.05, 1.0, 0.05, lx, 5.4, 0, segMat(0x22222c));
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffe9b8 }));
+    bulb.position.set(lx, 4.85, 0); g.add(bulb);
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.4, 16, 1, true), segMat(0x274b63));
+    shade.position.set(lx, 5.05, 0); g.add(shade);
+  }
+  propBoxes(g, 4.5, -2.5, -0.2, 0.85); label('corridor', 'Cardboard boxes', 4.5, 3.1, -2.5);
+  propBoxes(g, -5.5, -2.6, 0.15, 0.6); label('corridor', 'Cardboard box', -5.5, 2.3, -2.6);
+  propChair(g, -8.6, -2.9, 0.5);       label('corridor', 'Folding chair', -8.6, 2.2, -2.9);
+  propTrashCan(g, 9.6, -2.6);          label('corridor', 'Trash can', 9.6, 1.9, -2.6);
+  return g;
+}
+
+function buildLocker() {
+  const g = new THREE.Group();
+  floorPlane(g, 20, 13, segTexMat('assets/textures/ringmat.webp', 0x35383f, [3, 2], 0x5a5a66));
+  const wallM = segTexMat('assets/textures/locker-wall.webp', 0x444a54, [3, 1]);
+  box(g, 20, 6, 0.3, 0, 3, -4.2, wallM);
+  box(g, 20, 1.2, 0.34, 0, 0.6, -4.2, segMat(0x8c1220));
+  const lockerTex = canvasTex(128, 320, (x, w, h) => {
+    x.fillStyle = '#2e5f7a'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = 'rgba(0,0,0,0.45)'; x.lineWidth = 5; x.strokeRect(7, 7, w - 14, h - 14);
+    x.fillStyle = 'rgba(0,0,0,0.5)';
+    for (let i = 0; i < 4; i++) x.fillRect(28, 34 + i * 16, 72, 7);
+    x.fillStyle = '#d7dde3'; x.fillRect(96, 150, 14, 42);
+    x.fillStyle = '#f5b301'; x.beginPath(); x.arc(64, 268, 17, 0, 7); x.fill();
+    x.fillStyle = '#14141c'; x.font = '900 20px Arial'; x.textAlign = 'center'; x.fillText('FWF', 64, 275);
+  });
+  for (let i = 0; i < 9; i++) {
+    const lx = -6.4 + i * 1.6;
+    box(g, 1.5, 4.4, 0.9, lx, 2.2, -3.6, segMat(0x27536b));
+    plane(g, 1.34, 4.2, lx, 2.2, -3.13, new THREE.MeshBasicMaterial({ map: lockerTex }));
+  }
+  const benchM = segTexMat('assets/textures/props/cratewood.webp', 0x8a6b42);
+  box(g, 7, 0.18, 0.9, 0, 0.85, -1.7, benchM);
+  for (const bx of [-3, 0, 3]) box(g, 0.16, 0.85, 0.8, bx, 0.42, -1.7, segMat(0x22222c));
+  const posterTex = canvasTex(384, 512, (x, w, h) => {
+    x.fillStyle = '#f2ead8'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#e11d2e'; x.font = '900 92px Arial'; x.textAlign = 'center';
+    x.fillText('NO', 192, 130); x.fillText('DOGS', 192, 232);
+    x.fillStyle = '#14141c'; x.font = '800 40px Arial';
+    x.fillText('ALLOWED', 192, 300); x.fillText('IN THE', 192, 356); x.fillText('LOCKER ROOM', 192, 412);
+    x.fillStyle = '#f5b301'; x.font = '900 44px Arial'; x.fillText('— FWF —', 192, 478);
+  });
+  const poster = plane(g, 2.2, 2.95, 7.7, 3.2, -4.0, new THREE.MeshBasicMaterial({ map: posterTex }));
+  poster.rotation.z = 0.03;
+  // Belt on stand: generated belt textures composited on canvas.
+  box(g, 0.14, 1.5, 0.14, 0, 0.75, -2.9, segMat(0x22222c));
+  const beltCv = document.createElement('canvas'); beltCv.width = 880; beltCv.height = 280;
+  const beltTex = new THREE.CanvasTexture(beltCv); beltTex.colorSpace = THREE.SRGBColorSpace;
+  const beltImgs = {};
+  function drawBelt() {
+    const x = beltCv.getContext('2d');
+    x.clearRect(0, 0, 880, 280);
+    x.fillStyle = '#14100c'; x.beginPath(); x.roundRect(10, 70, 860, 140, 40); x.fill();
+    if (beltImgs.leather) { x.save(); x.beginPath(); x.roundRect(10, 70, 860, 140, 40); x.clip();
+      x.drawImage(beltImgs.leather, 0, 40, 880, 200); x.restore(); }
+    if (beltImgs.gold) for (const px of [150, 660]) x.drawImage(beltImgs.gold, px, 95, 90, 90);
+    if (beltImgs.center) x.drawImage(beltImgs.center, 330, 15, 220, 250);
+    else { x.fillStyle = '#f5b301'; x.beginPath(); x.ellipse(440, 140, 110, 95, 0, 0, 7); x.fill();
+      drawPaw(x, 440, 140, 70, '#7a5200'); }
+    beltTex.needsUpdate = true;
+  }
+  drawBelt();
+  for (const [key, path] of [['leather', 'assets/textures/belt/leather.webp'],
+      ['gold', 'assets/textures/belt/goldplate.webp'], ['center', 'assets/textures/belt/centerplate.webp']]) {
+    const img = new Image();
+    img.onload = () => { beltImgs[key] = img; drawBelt(); };
+    img.src = path;
+  }
+  plane(g, 2.6, 0.83, 0, 1.85, -2.9,
+    new THREE.MeshBasicMaterial({ map: beltTex, transparent: true }));
+  propChair(g, -4.6, 0.6, 0.4);   label('locker', 'Folding chair', -4.6, 2.2, 0.6);
+  propChair(g, 4.6, 0.6, -0.4);   label('locker', 'Folding chair', 4.6, 2.2, 0.6);
+  propCups(g, 2.3, 0.94, -1.7, -0.3); label('locker', 'Cup pyramid', 2.3, 2.8, -1.7);
+  propPlant(g, -7.9, -2.7, 1.15); label('locker', 'Potted plant', -7.9, 2.9, -2.7);
+  propLamp(g, 7.9, 0.9);          label('locker', 'Floor lamp', 7.9, 3.6, 0.9);
+  return g;
+}
+
+function buildParking() {
+  const g = new THREE.Group();
+  floorPlane(g, 30, 19, segTexMat('assets/textures/asphalt.webp', 0x232329, [4, 3]));
+  for (let i = 0; i < 6; i++) box(g, 0.28, 0.03, 7, -10 + i * 4, 0.03, -4.5, segMat(0xd8d8ce));
+  box(g, 24, 0.03, 0.28, 0, 0.03, -1, segMat(0xd8d8ce));
+  box(g, 3.4, 0.03, 0.28, -6, 0.03, 3.4, segMat(0xf5b301));
+  const dumpM = segMat(0x1f5c3a, { metalness: 0.35, roughness: 0.55 });
+  box(g, 4.6, 2.2, 2.4, 4.2, 1.1, -3.4, dumpM);
+  box(g, 4.7, 0.18, 2.5, 4.2, 2.28, -3.4, segMat(0x17452c));
+  const lid = box(g, 2.25, 0.12, 2.4, 3.05, 2.9, -4.35, dumpM); lid.rotation.x = -0.85;
+  box(g, 2.25, 0.12, 2.4, 5.35, 2.42, -3.4, dumpM);
+  const dumpTex = canvasTex(512, 160, x => {
+    x.clearRect(0, 0, 512, 160);
+    x.fillStyle = '#e8f2e8'; x.font = '900 54px Arial'; x.textAlign = 'center';
+    x.fillText('TUNA DISPOSAL CO.', 256, 72);
+    x.font = '700 34px Arial'; x.fillText('NO CATS. SERIOUSLY.', 256, 126);
+  });
+  plane(g, 4.2, 1.3, 4.2, 1.25, -2.18,
+    new THREE.MeshBasicMaterial({ map: dumpTex, transparent: true }));
+  box(g, 1.7, 1.7, 1.7, -3.4, 0.85, -3.2, cratewoodM, 0.2);
+  box(g, 1.3, 1.3, 1.3, -3.3, 2.35, -3.3, cardboardM, -0.3);
+  box(g, 0.16, 6.4, 0.16, -7.5, 3.2, 1.5, segMat(0x2c2c34, { metalness: 0.5 }));
+  box(g, 1.6, 0.14, 0.14, -6.8, 6.35, 1.5, segMat(0x2c2c34));
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffe9b8 }));
+  lamp.position.set(-6.05, 6.2, 1.5); g.add(lamp);
+  box(g, 30, 5.5, 0.4, 0, 2.75, -8.6, segMat(0x3a3e46));
+  const wallTex = canvasTex(1024, 160, x => {
+    x.fillStyle = '#14141c'; x.fillRect(0, 0, 1024, 160);
+    x.fillStyle = '#e11d2e'; x.font = '900 68px Arial'; x.textAlign = 'center';
+    x.fillText('FELINE WRESTLING FEDERATION', 512, 102);
+  });
+  plane(g, 17, 2.65, 0, 4.1, -8.38, new THREE.MeshBasicMaterial({ map: wallTex }));
+  for (let i = 0; i < 15; i++)
+    box(g, 0.09, 2.4, 0.09, -14 + i * 2, 1.2, -7.7, segMat(0x6a7078, { metalness: 0.6 }));
+  box(g, 29, 0.09, 0.09, 0, 2.35, -7.7, segMat(0x6a7078, { metalness: 0.6 }));
+  propCrate(g, 8.6, -2.4, -0.15, 1.5);  label('parking', 'Wooden crate', 8.6, 2.3, -2.4);
+  propBoxes(g, -5.4, -2.6, 0.4, 0.9);   label('parking', 'Cardboard boxes', -5.4, 3.2, -2.6);
+  for (const [cx, cz] of [[-1.5, 2.5], [1.5, 3.2], [6.5, 1.8]]) {
+    propCone(g, cx, cz); label('parking', 'Traffic cone', cx, 1.8, cz);
+  }
+  propTrashCan(g, 7.3, -0.9);           label('parking', 'Trash can', 7.3, 1.9, -0.9);
+  return g;
+}
+// --- environment registry + UI ---------------------------------------------
+const ENVS = {
+  arena:     { name: 'Arena',     build: buildArena,
+    cam: [13, 9.5, 4.5], look: [0, 1.6, 0], fov: 55 },
+  interview: { name: 'Interview', build: buildInterview,
+    cam: [0.4, 2.5, 9.4], look: [0, 1.3, 0], fov: 44 },
+  corridor:  { name: 'Corridor',  build: buildCorridor,
+    cam: [-9.5, 4.7, 6.4], look: [0.5, 1.0, -0.6], fov: 50 },
+  locker:    { name: 'Locker Room', build: buildLocker,
+    cam: [0, 2.6, 8.6], look: [0, 1.5, -1], fov: 46 },
+  parking:   { name: 'Parking Lot', build: buildParking,
+    cam: [-1.5, 3.1, 11.5], look: [0.8, 1.2, -2], fov: 48 },
+};
+const groups = {};
+for (const [id, env] of Object.entries(ENVS)) {
+  groups[id] = env.build();
+  groups[id].visible = false;
+  scene.add(groups[id]);
+}
+let current = 'arena';
+let bright = false, labelsOn = false;
+
+const envBar = document.getElementById('envBar');
+const ctlBar = document.getElementById('ctlBar');
+const envBtns = {};
+for (const [id, env] of Object.entries(ENVS)) {
+  const b = document.createElement('button');
+  b.textContent = env.name;
+  b.onclick = () => showEnv(id);
+  envBar.appendChild(b); envBtns[id] = b;
+}
+function ctlBtn(text, fn) {
+  const b = document.createElement('button');
+  b.textContent = text; b.onclick = () => fn(b);
+  ctlBar.appendChild(b); return b;
+}
+function setCam(cam, look, fov) {
+  camera.position.set(...cam);
+  controls.target.set(...look);
+  if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  controls.update();
+}
+function showEnv(id) {
+  current = id;
+  for (const [k, grp] of Object.entries(groups)) grp.visible = k === id;
+  for (const [k, b] of Object.entries(envBtns)) b.classList.toggle('active', k === id);
+  document.getElementById('title').textContent =
+    'FWF — ' + ENVS[id].name.toUpperCase();
+  const isArena = id === 'arena';
+  mainSpot.visible = isArena; rim.visible = isArena;
+  setKey.visible = !isArena;
+  scene.fog.near = isArena ? 70 : 40; scene.fog.far = isArena ? 220 : 120;
+  applyLighting();
+  refreshLabels();
+  setCam(ENVS[id].cam, ENVS[id].look, ENVS[id].fov);
+}
+function refreshLabels() {
+  labelGroup.visible = labelsOn;
+  for (const [env, arr] of Object.entries(envLabels))
+    for (const sp of arr) sp.visible = env === current;
+}
+function applyLighting() {
+  hemi.intensity = bright ? 1.15 : 0.55;
+  amb.intensity = bright ? 0.75 : 0.25;
+  mainSpot.intensity = bright ? 1400 : 2600;
+  setKey.intensity = bright ? 500 : 300;
+  scene.background.set(bright ? 0x2a2d38 : 0x0b0b10);
+  scene.fog.color.set(bright ? 0x2a2d38 : 0x0b0b10);
+}
+// Camera presets (relative to current environment framing).
+ctlBtn('Broadcast', () => setCam(ENVS[current].cam, ENVS[current].look, ENVS[current].fov));
+ctlBtn('Ringside', () => {
+  if (current === 'arena') setCam([8.5, 2.6, 8.5], [0, 2.0, 0], 55);
+  else setCam([4.5, 1.8, 5.5], ENVS[current].look, 50);
+});
+ctlBtn('Top', () => {
+  const l = ENVS[current].look;
+  setCam([l[0] + 0.01, current === 'arena' ? 34 : 20, l[2] + 0.01], l, 55);
+});
+ctlBtn('Entrance', () => {
+  if (current === 'arena') setCam([-30, 6.5, 0], [0, 2.2, 0], 55);
+  else setCam([-8, 3.2, 8], ENVS[current].look, 50);
+});
+const sep = document.createElement('div'); sep.className = 'sep'; ctlBar.appendChild(sep);
+const lightBtn = ctlBtn('Lighting: Match', b => {
+  bright = !bright;
+  b.textContent = bright ? 'Lighting: Bright' : 'Lighting: Match';
+  b.classList.toggle('active', bright);
+  applyLighting();
+});
+const rotBtn = ctlBtn('Auto-rotate', b => {
+  controls.autoRotate = !controls.autoRotate;
+  controls.autoRotateSpeed = 1.2;
+  b.classList.toggle('active', controls.autoRotate);
+});
+ctlBtn('Labels', b => {
+  labelsOn = !labelsOn;
+  b.classList.toggle('active', labelsOn);
+  refreshLabels();
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+showEnv('arena');
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, camera);
+});
+
+// Probe hooks.
+window.__fwfEnvViewer = {
+  showEnv, current: () => current,
+  envs: () => Object.keys(ENVS),
+  crowdPeopleLoaded: () => crowdPeopleLoaded,
+  labels: () => Object.fromEntries(Object.entries(envLabels).map(([k, v]) => [k, v.length])),
+  setLabels: (on) => { labelsOn = !!on; refreshLabels(); },
+  setBright: (on) => { bright = !!on; applyLighting(); },
+  camera: () => camera.position.toArray(),
+};
+</script>
+</body>
+</html>
