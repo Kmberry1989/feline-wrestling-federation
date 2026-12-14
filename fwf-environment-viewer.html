@@ -492,18 +492,39 @@ const PEOPLE_SCALE = { kyle:[0.998,[1.136,1.009]], jonah:[1.024,[1.241,1.033]], 
   'bethany-caleb':[0.996,[1.111,1.011]], william:[1.000,[1.109,1.059]], kristen:[1.013,[1.147,1.133]],
   elaine:[0.998,[0.996,1.152]] };
 let crowdPeopleLoaded = 0;
-function buildCrowd(g) {
-  const seats = [];
-  const rows = [{ rr: 13.8, baseY: 0, angles: [112, 134, 152, 208, 226, 244] },
-                { rr: 16.3, baseY: 1.15, angles: [121, 143, 161, 199, 217, 239] }];
-  for (let k = 0; k < 6; k++) for (let row = 0; row < 2; row++) {
-    const a = rows[row].angles[k] * Math.PI / 180, rr = rows[row].rr;
-    const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
-    seats.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: rows[row].baseY });
+// Kitchen/garden crowd seats — identical to layoutEnvCrowd in fwf-arena.html
+// (Kyle, Dec 14 crowd fix: clear counter runs only at 0.66 scale in the
+// kitchen; 0.8 scale behind the fence, gate gap clear, in the garden).
+const ENV_CROWD_SEATS = {
+  kitchen: [
+    ...[-7.6, -6.2, -4.9, -1.5, -0.15, 1.2, 2.55].map(x => ({ x, z: -5.72, baseY: 1.56, ry: 0, envScale: 0.66 })),
+    ...[-4.35, -3.0, -1.65, 1.65, 3.0, 4.35].map(z => ({ x: -7.9, z, baseY: 1.56, ry: Math.PI / 2, envScale: 0.66 })),
+  ],
+  garden: [
+    ...[-5.4, -3.25, -1.1, 1.05, 3.2, 5.35, 7.5].map(x => ({ x, z: -8.7, baseY: 0, ry: 0, envScale: 0.8 })),
+    ...[-5.2, -3.7, -2.2, 2.2, 3.7, 5.2].map(z => ({ x: -10.9, z, baseY: 0, ry: Math.PI / 2, envScale: 0.8 })),
+  ],
+};
+// Interleave north/west like the game so manifest order spreads across both.
+function envCrowdSeats(env) {
+  const all = ENV_CROWD_SEATS[env], north = all.slice(0, 7), west = all.slice(7), spots = [];
+  for (let i = 0; i < 7; i++) { spots.push(north[i]); if (west[i]) spots.push(west[i]); }
+  return spots;
+}
+function buildCrowd(g, envSeats) {
+  const seats = envSeats || [];
+  if (!envSeats) {
+    const rows = [{ rr: 13.8, baseY: 0, angles: [112, 134, 152, 208, 226, 244] },
+                  { rr: 16.3, baseY: 1.15, angles: [121, 143, 161, 199, 217, 239] }];
+    for (let k = 0; k < 6; k++) for (let row = 0; row < 2; row++) {
+      const a = rows[row].angles[k] * Math.PI / 180, rr = rows[row].rr;
+      const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
+      seats.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: rows[row].baseY });
+    }
+    { const a = 132 * Math.PI / 180, rr = 16.3; // Elaine, 13th seat (matches game)
+      const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
+      seats.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: 1.15 }); }
   }
-  { const a = 132 * Math.PI / 180, rr = 16.3; // Elaine, 13th seat (matches game)
-    const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
-    seats.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: 1.15 }); }
   fetch('assets/textures/crowd-people/people-manifest.json')
     .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
     .then(man => {
@@ -541,9 +562,9 @@ function buildCrowd(g) {
           const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0),
             new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35,
               side: THREE.DoubleSide, toneMapped: false }));
-          m.scale.setScalar(corr);
+          m.scale.setScalar(corr * (slot.envScale || 1));
           m.position.set(slot.x, slot.baseY, slot.z);
-          m.lookAt(0, slot.baseY, 0);
+          if (slot.ry != null) m.rotation.y = slot.ry; else m.lookAt(0, slot.baseY, 0);
           m.frustumCulled = false;
           g.add(m);
           crowdPeopleLoaded++;
@@ -832,6 +853,7 @@ function buildKitchen() {
   propBoxes(g, 6.5, 4.6, 0.3, 0.9); label('kitchen', 'Cardboard boxes', 6.5, 3.2, 4.6);
   propChair(g, 5.9, -4.5, 0.4);     label('kitchen', 'Folding chair', 5.9, 2.2, -4.5);
   propCrate(g, -6.5, -4.6, -0.2, 1.5); label('kitchen', 'Wooden crate', -6.5, 2.3, -4.6);
+  buildCrowd(g, envCrowdSeats('kitchen'));
   return g;
 }
 
@@ -903,6 +925,7 @@ function buildGarden() {
   propBoxes(g, -6.5, -4.5, 0.4, 0.9);  label('garden', 'Cardboard boxes', -6.5, 3.2, -4.5);
   propChair(g, 6.3, 1.8, -0.4);        label('garden', 'Folding chair', 6.3, 2.2, 1.8);
   propCrate(g, 6.6, -5.0, -0.15, 1.5); label('garden', 'Wooden crate', 6.6, 2.3, -5.0);
+  buildCrowd(g, envCrowdSeats('garden'));
   return g;
 }
 

@@ -1466,7 +1466,7 @@ function updateCutoutCrowd(now, cheering) {
     rp.mesh.position.set(p.x, p.baseY + bobOf(p) * (excited ? 1 : 0.3), p.z);
     rp.mesh.rotation.order = 'YZX';
     rp.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (excited ? 1.4 : 0.6) + rp.phase) * (excited ? 0.07 : 0.02));
-    rp.mesh.scale.setScalar(rp.curScale); // fixed per-person scale — no random seat variation
+    rp.mesh.scale.setScalar(rp.curScale * (p.envScale || 1)); // per-env crowd scale (kitchen/garden rooms are smaller than the arena bowl)
   }
 }
 
@@ -2446,10 +2446,18 @@ function layoutEnvProps(env) {
 // All 13 photo people move: kitchen = along the north + west counters
 // (feet on the countertops, far side from the broadcast camera); garden =
 // behind the north + west fence. Arena seats restore exactly.
+// Crowd fix (Kyle, Dec 14): arena-scale 4.4 m planes overwhelmed both
+// rooms — kitchen seats overlapped sink/stove and the fridge sightline,
+// garden heads cropped at frame top. Kitchen now seats ONLY on clear
+// counter runs (north: west of sink x -4.3..-2.1, between sink and stove
+// x 3.3..5.9, nothing near fridge x 6.35+; west: on the two counter
+// segments, clear of the door gap) at 0.66 scale, feet on the countertop
+// front edge in front of the upper cabinets. Garden at 0.8 scale, moved
+// back behind the fence, west seats clear of the gate gap.
 function layoutEnvCrowd(env) {
   const slots = cutoutCrowd.people;
   for (const slot of slots) {
-    if (!slot._home) slot._home = { x: slot.x, z: slot.z, baseY: slot.baseY, a: slot.a, row: slot.row };
+    if (!slot._home) slot._home = { x: slot.x, z: slot.z, baseY: slot.baseY, a: slot.a, row: slot.row, envScale: 1 };
   }
   if (env === 'arena') {
     for (const slot of slots) Object.assign(slot, slot._home);
@@ -2457,11 +2465,15 @@ function layoutEnvCrowd(env) {
   }
   const north = [], west = [];
   if (env === 'kitchen') {
-    for (let i = 0; i < 7; i++) north.push({ x: -7.4 + i * 1.9, z: -5.3, baseY: 1.56, a: -Math.PI / 2, row: 0 }); // clear of stove/fridge
-    for (let i = 0; i < 6; i++) west.push({ x: -7.5, z: -5 + i * 2, baseY: 1.56, a: Math.PI, row: 0 });
+    for (const x of [-7.6, -6.2, -4.9, -1.5, -0.15, 1.2, 2.55])
+      north.push({ x, z: -5.72, baseY: 1.56, a: -Math.PI / 2, row: 0, envScale: 0.66 });
+    for (const z of [-4.35, -3.0, -1.65, 1.65, 3.0, 4.35])
+      west.push({ x: -7.9, z, baseY: 1.56, a: Math.PI, row: 0, envScale: 0.66 });
   } else {
-    for (let i = 0; i < 7; i++) north.push({ x: -7.2 + i * 2.4, z: -7.7, baseY: 0, a: -Math.PI / 2, row: 0 });
-    for (let i = 0; i < 6; i++) west.push({ x: -9.9, z: -5 + i * 2, baseY: 0, a: Math.PI, row: 0 });
+    for (const x of [-5.4, -3.25, -1.1, 1.05, 3.2, 5.35, 7.5])
+      north.push({ x, z: -8.7, baseY: 0, a: -Math.PI / 2, row: 0, envScale: 0.8 });
+    for (const z of [-5.2, -3.7, -2.2, 2.2, 3.7, 5.2])
+      west.push({ x: -10.9, z, baseY: 0, a: Math.PI, row: 0, envScale: 0.8 });
   }
   const spots = [];
   for (let i = 0; i < 7; i++) { spots.push(north[i]); if (west[i]) spots.push(west[i]); }
@@ -10207,7 +10219,9 @@ window.__fwfArena = {
     storyState: () => ({ active: Story.active, chapter: Story.chapter, rivals: Story.rivals.slice(),
       cat: Story.catName, save: storySave() }),
     crowdSeats: () => cutoutCrowd.realPeople.map((rp) => ({ slug: rp.slug,
-      x: Math.round(rp.slot.x * 10) / 10, z: Math.round(rp.slot.z * 10) / 10, row: rp.slot.row })),
+      x: Math.round(rp.slot.x * 10) / 10, z: Math.round(rp.slot.z * 10) / 10, row: rp.slot.row,
+      baseY: rp.slot.baseY, envScale: rp.slot.envScale || 1,
+      meshScale: Math.round(rp.mesh.scale.x * 1000) / 1000 })),
     destructibles: () => DESTRUCTIBLES.map((p) => ({ id: p.id, broken: p.broken, pieces: PROP_PIECES.filter((pc) => pc.prop === p).length, pos: [Math.round(p.pos.x * 100) / 100, Math.round(p.pos.z * 100) / 100] })),
     propPieces: () => PROP_PIECES.length,
     flingCatAt: (catName, propId) => {
