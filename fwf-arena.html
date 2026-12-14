@@ -1491,8 +1491,10 @@ function updateCrowdWave() {
 // (r160 physical lights: spot/point intensities are candela-ish; values are
 // tuned for a spotlight ~12 m above the ring.)
 // ---------------------------------------------------------------------------
-scene.add(new THREE.HemisphereLight(0x8fa3cc, 0x2a1e14, 0.55)); // sky/ground fill, softer than flat ambient
-scene.add(new THREE.AmbientLight(0xffffff, 0.16));
+const hemiLight = new THREE.HemisphereLight(0x8fa3cc, 0x2a1e14, 0.55); // sky/ground fill, softer than flat ambient
+scene.add(hemiLight);
+const ambLight = new THREE.AmbientLight(0xffffff, 0.16);
+scene.add(ambLight);
 
 const mainSpot = new THREE.SpotLight(0xfff2d8, 620 * S * S, 60 * S, 0.5, 0.65, 2);
 mainSpot.position.set(0, 13 * S, 0);
@@ -1527,11 +1529,13 @@ rimLight.position.set(-8 * S, 6 * S, -6 * S);
 scene.add(rimLight);
 
 // House lights: dim cool fill from the four high corners.
+const houseLights = [];
 for (const [x, z] of [[-11 * S, -11 * S], [11 * S, -11 * S], [-11 * S, 11 * S], [11 * S, 11 * S]]) {
   const hl = new THREE.SpotLight(0x8899ff, 165 * S * S, 60 * S, 0.65, 1, 2);
   hl.position.set(x, 13 * S, z);
   hl.target.position.set(0, 0, 0);
   scene.add(hl, hl.target);
+  houseLights.push(hl);
 }
 
 // Moving spotlights on the stage, each sweeping its own zone so they
@@ -1556,7 +1560,7 @@ for (let k = 0; k < 2; k++) {
   spot.position.copy(fixture.position);
   spot.target.position.set(0, MAT_TOP, 0);
   scene.add(spot, spot.target);
-  movingSpots.push({ spot, ...MOVING_SPOT_ZONES[k] });
+  movingSpots.push({ spot, fixture, ...MOVING_SPOT_ZONES[k] });
 }
 
 // Stage wash: a warm light over the stage + ramp so the entrance reads
@@ -1589,14 +1593,23 @@ function staticBox(hx, hy, hz, x, y, z, quat) {
   return b;
 }
 
-// Arena bodies (follow the PHYSICS comments above).
+// Arena bodies (follow the PHYSICS comments above). ARENA_BODIES toggle
+// off in the kitchen/garden arenas (collisionFilterGroup 0); the floor
+// body stays on everywhere (it is the kitchen/garden floor too).
+const ARENA_BODIES = [];
+function arenaStatic(hx, hy, hz, x, y, z, quat) {
+  const b = staticBox(hx, hy, hz, x, y, z, quat);
+  ARENA_BODIES.push(b);
+  return b;
+}
 staticBox(45 * S, 0.1, 45 * S, 0, -0.1, 0);                          // arena floor
-staticBox(RING / 2, MAT_TOP / 2, RING / 2, 0, MAT_TOP / 2, 0);       // mat + apron
+arenaStatic(RING / 2, MAT_TOP / 2, RING / 2, 0, MAT_TOP / 2, 0);     // mat + apron
 for (const c of cornerSigns) {                                        // posts
   const b = new CANNON.Body({ mass: 0, shape: new CANNON.Cylinder(POST_R, POST_R, POST_TOP, 10) });
   b.position.set(c.x, POST_TOP / 2, c.z);
   b.updateAABB(); // see staticBox — a static cylinder's AABB is also born at the origin
   world.addBody(b);
+  ARENA_BODIES.push(b);
 }
 { // barricades: one box per side (-X side split around the ramp gap).
   // Lengths match the visual rails: full span on +Z/-Z, one rail-thickness
@@ -1607,21 +1620,21 @@ for (const c of cornerSigns) {                                        // posts
   // stays a guardrail. The -X ramp gap below is still the only way out.
   const D = BARRICADE_DIST, t = 0.06 * S;
   const lenZ = D * 2, lenX = D * 2 - t;
-  staticBox(0.05 * S, WALL_H / 2, lenX / 2,  D, WALL_H / 2, 0);
-  staticBox(lenZ / 2, WALL_H / 2, 0.05 * S, 0, WALL_H / 2,  D);
-  staticBox(lenZ / 2, WALL_H / 2, 0.05 * S, 0, WALL_H / 2, -D);
+  arenaStatic(0.05 * S, WALL_H / 2, lenX / 2,  D, WALL_H / 2, 0);
+  arenaStatic(lenZ / 2, WALL_H / 2, 0.05 * S, 0, WALL_H / 2,  D);
+  arenaStatic(lenZ / 2, WALL_H / 2, 0.05 * S, 0, WALL_H / 2, -D);
   const gapHalf = 1.5 * S, segLen = (lenX - gapHalf * 2) / 2;
-  staticBox(0.05 * S, WALL_H / 2, segLen / 2, -D, WALL_H / 2,  (gapHalf + segLen / 2));
-  staticBox(0.05 * S, WALL_H / 2, segLen / 2, -D, WALL_H / 2, -(gapHalf + segLen / 2));
+  arenaStatic(0.05 * S, WALL_H / 2, segLen / 2, -D, WALL_H / 2,  (gapHalf + segLen / 2));
+  arenaStatic(0.05 * S, WALL_H / 2, segLen / 2, -D, WALL_H / 2, -(gapHalf + segLen / 2));
 }
-staticBox(2 * S, 0.6 * S, 2.5 * S, STAGE_X, 0.6 * S, 0);               // stage platform
+arenaStatic(2 * S, 0.6 * S, 2.5 * S, STAGE_X, 0.6 * S, 0);             // stage platform
 { // entrance ramp: rotated box, same pose as the visual ramp
   const rampAngle = RAMP_ANGLE;
   const q = new CANNON.Quaternion();
   q.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), -rampAngle);
-  staticBox(RAMP_LEN / 2, 0.09 * S, 1.1 * S, STAGE_X + 2 * S + RAMP_LEN / 2 - 0.3 * S, 0.55 * S, 0, q);
+  arenaStatic(RAMP_LEN / 2, 0.09 * S, 1.1 * S, STAGE_X + 2 * S + RAMP_LEN / 2 - 0.3 * S, 0.55 * S, 0, q);
 }
-staticBox(1.2 * S, 0.5 * S, 0.45 * S, 0, 0.5 * S, TABLE_Z);           // commentator desk
+arenaStatic(1.2 * S, 0.5 * S, 0.45 * S, 0, 0.5 * S, TABLE_Z);         // commentator desk
 // No rope wall: the low invisible wall from the physics pass was REMOVED
 // so fights spill outside the ring. Cats can be thrown or knocked out of
 // the ring and brawl on the arena floor; the ropes are visual only and the
@@ -2080,13 +2093,419 @@ function resetDestructibles() {
   for (const prop of DESTRUCTIBLES) {
     if (prop.broken) {
       prop.broken = false;
-      prop.group.visible = true;
-      world.addBody(prop.body);
+      prop.group.visible = !prop._envHidden;
+      if (!prop._envHidden && !world.bodies.includes(prop.body)) world.addBody(prop.body);
       if (prop.onReset) prop.onReset();
     }
   }
 }
 buildDestructibles();
+
+// ============================================================================
+// Kitchen + Garden arenas (Kyle, Dec 14, 2026 — picked from suggestions).
+// Alternate match environments built at the ORIGIN (same physics space as
+// the ring): the arena visuals hide, arena static bodies toggle off via
+// collisionFilterGroup, and the kitchen/garden bodies toggle on. Fight
+// surface is the floor (y=0); boundary = counters/walls (kitchen) or the
+// picket fence (garden). Pin/KO rules, facing, floor clamp and the dynamic
+// camera are unchanged — they read surfaceYAt()/env bounds. The same
+// builders make the walkable hub copies (kitchen north off the corridor,
+// garden west of the parking lot) with always-on physics.
+// ============================================================================
+let currentEnv = 'arena'; // 'arena' | 'kitchen' | 'garden'
+const ENV_BOUNDS = { arena: { x: RING_HALF, z: RING_HALF }, kitchen: { x: 7.4, z: 5.2 }, garden: { x: 8.0, z: 5.7 } };
+const ENV_SPAWNS = [
+  { x: -2.7, z: -2.0 }, { x: 2.7, z: 2.0 }, { x: 2.7, z: -2.0 }, { x: -2.7, z: 2.0 },
+];
+const envBounds = () => ENV_BOUNDS[currentEnv] || ENV_BOUNDS.arena;
+// How far out a cat is, as a ratio of the current boundary (1 = at the edge).
+function envEdgeRatio(x, z) {
+  const b = envBounds();
+  return Math.max(Math.abs(x) / b.x, Math.abs(z) / b.z);
+}
+const ENV_MATS = {
+  kitchenFloor: new THREE.MeshStandardMaterial({ color: 0xc96f4a, roughness: 0.55 }),
+  cabinets: new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 0.7 }),
+  butcher: new THREE.MeshStandardMaterial({ color: 0xb98a5a, roughness: 0.6 }),
+  wall: new THREE.MeshStandardMaterial({ color: 0xf0e6d2, roughness: 0.95 }),
+  wallLow: new THREE.MeshStandardMaterial({ color: 0xe3d3b8, roughness: 0.95 }),
+  steel: new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 0.85, roughness: 0.3 }),
+  blackGlass: new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.25, metalness: 0.4 }),
+  grass: new THREE.MeshStandardMaterial({ color: 0x4a7c3a, roughness: 1 }),
+  fence: new THREE.MeshStandardMaterial({ color: 0xf2ede2, roughness: 0.85 }),
+  soil: new THREE.MeshStandardMaterial({ color: 0x4a3220, roughness: 1 }),
+  trunk: new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 }),
+  leafBall: new THREE.MeshStandardMaterial({ color: 0x3d7a2e, roughness: 0.95 }),
+  stone: new THREE.MeshStandardMaterial({ color: 0x9a958c, roughness: 0.9 }),
+  water: new THREE.MeshStandardMaterial({ color: 0x7ec8e8, roughness: 0.15, metalness: 0.1 }),
+  pendant: new THREE.MeshStandardMaterial({ color: 0x2c2f38, metalness: 0.6, roughness: 0.4 }),
+  bulb: new THREE.MeshStandardMaterial({ color: 0xffe9b8, emissive: 0xffd98a, emissiveIntensity: 1.6 }),
+  windowGlow: new THREE.MeshBasicMaterial({ color: 0xcfe8ff }),
+};
+function _envTex(path, mat, rx, ry) {
+  new THREE.TextureLoader().load(path, (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(rx, ry);
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    mat.map = tex; mat.color.set(0xffffff); mat.needsUpdate = true;
+  }, undefined, () => {});
+}
+// Generated textures (Kyle, Dec 14): kitchen floor v2 cream/terracotta
+// diamond (seamless-tiled), cream cabinets, garden grass, picket fence
+// with roses. Missing files keep the colour fallbacks above.
+_envTex('assets/textures/kitchen-floor.webp', ENV_MATS.kitchenFloor, 4, 3);
+_envTex('assets/textures/kitchen-cabinets.webp', ENV_MATS.cabinets, 3, 1);
+_envTex('assets/textures/garden-grass.webp', ENV_MATS.grass, 5, 4);
+_envTex('assets/textures/garden-fence.webp', ENV_MATS.fence, 6, 1);
+
+function _envBox(g, w, h, d, x, y, z, mat, ry = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); m.rotation.y = ry;
+  m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+}
+function _envPlane(g, w, h, x, y, z, mat, ry = 0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  m.position.set(x, y, z); m.rotation.y = ry; m.receiveShadow = true; g.add(m); return m;
+}
+// Physics helper: bodies list = toggleable match bodies (start disabled);
+// null = always-on (hub copies).
+function _envBody(bodies, hx, hy, hz, cx, cy, cz) {
+  const b = staticBox(hx, hy, hz, cx, cy, cz);
+  if (bodies) { b.collisionFilterGroup = 0; bodies.push(b); }
+  return b;
+}
+
+// Oversized kitchen at cat scale (cats 1.35 m): 17.6 x 13.2 m room,
+// counters around the perimeter (solid, tops standable), island centre,
+// fridge, stove, sink, pendant lights. North/west walls full height;
+// south/east are cutaway half-walls so the broadcast camera sees in.
+// door: 'west' (match entrance) | 'south' (hub hall entry, SW corner).
+function buildKitchen(cx, cz, door, bodies) {
+  const g = new THREE.Group(); g.position.set(cx, 0, cz);
+  const W = 17.6, D = 13.2, HX = W / 2, HZ = D / 2;
+  const floorM = new THREE.Mesh(new THREE.PlaneGeometry(W, D), ENV_MATS.kitchenFloor);
+  floorM.rotation.x = -Math.PI / 2; floorM.position.y = 0.02; floorM.receiveShadow = true; g.add(floorM);
+  // Walls: north + west full, south + east cutaway.
+  _envBox(g, W, 7, 0.4, 0, 3.5, -HZ - 0.2, ENV_MATS.wall);
+  if (door === 'west') {
+    _envBox(g, 0.4, 7, HZ - 1.5, -HX - 0.2, 3.5, -(1.5 + (HZ - 1.5) / 2), ENV_MATS.wall);
+    _envBox(g, 0.4, 7, HZ - 1.5, -HX - 0.2, 3.5, (1.5 + (HZ - 1.5) / 2), ENV_MATS.wall);
+    _envBox(g, 0.4, 3.2, 3.0, -HX - 0.2, 5.4, 0, ENV_MATS.wall); // lintel over door
+    _envBox(g, 0.5, 3.9, 0.3, -HX - 0.1, 1.95, -1.6, ENV_MATS.butcher);
+    _envBox(g, 0.5, 3.9, 0.3, -HX - 0.1, 1.95, 1.6, ENV_MATS.butcher);
+  } else {
+    _envBox(g, 0.4, 7, D, -HX - 0.2, 3.5, 0, ENV_MATS.wall);
+  }
+  if (door === 'south') {
+    // Gap at the SW corner where the hub hall arrives (local x -HX..-6.4).
+    _envBox(g, W - 2.4, 2.4, 0.4, 1.2, 1.2, HZ + 0.2, ENV_MATS.wallLow);
+  } else {
+    _envBox(g, W, 2.4, 0.4, 0, 1.2, HZ + 0.2, ENV_MATS.wallLow);
+  }
+  _envBox(g, 0.4, 2.4, D, HX + 0.2, 1.2, 0, ENV_MATS.wallLow);
+  // Window on the north wall (daylight panel + frame + muntins).
+  _envPlane(g, 5.2, 2.6, -2.5, 4.6, -HZ + 0.02, ENV_MATS.windowGlow);
+  _envBox(g, 5.5, 0.18, 0.12, -2.5, 5.98, -HZ + 0.05, ENV_MATS.butcher);
+  _envBox(g, 5.5, 0.18, 0.12, -2.5, 3.22, -HZ + 0.05, ENV_MATS.butcher);
+  _envBox(g, 0.14, 2.6, 0.1, -2.5, 4.6, -HZ + 0.05, ENV_MATS.butcher);
+  _envBox(g, 5.2, 0.12, 0.1, -2.5, 4.6, -HZ + 0.05, ENV_MATS.butcher);
+  // Counters: cabinet box + textured front + butcher-block top (h 1.5).
+  const counter = (w, d, x, z, frontRy, fx, fz) => {
+    _envBox(g, w, 1.42, d, x, 0.71, z, ENV_MATS.cabinets);
+    _envPlane(g, Math.max(w, d), 1.42, fx, 0.71, fz, ENV_MATS.cabinets, frontRy);
+    _envBox(g, w + 0.12, 0.12, d + 0.12, x, 1.5, z, ENV_MATS.butcher);
+  };
+  counter(W - 1.2, 1.1, 0, -HZ + 0.55, 0, 0, -HZ + 1.11);            // north
+  if (door === 'south') { // south counter split at the SW hub entry
+    counter(W - 3.6, 1.1, 1.2, HZ - 0.55, Math.PI, 1.2, HZ - 1.11);
+  } else {
+    counter(W - 1.2, 1.1, 0, HZ - 0.55, Math.PI, 0, HZ - 1.11);      // south
+  }
+  counter(1.1, D - 3.4, HX - 0.55, 0, -Math.PI / 2, HX - 1.11, 0);   // east
+  if (door === 'west') { // west counter split around the door
+    const segD = (D - 3.4 - 3.0) / 2;
+    counter(1.1, segD, -HX + 0.55, -(1.5 + segD / 2), Math.PI / 2, -HX + 1.11, -(1.5 + segD / 2));
+    counter(1.1, segD, -HX + 0.55, (1.5 + segD / 2), Math.PI / 2, -HX + 1.11, (1.5 + segD / 2));
+  } else {
+    counter(1.1, D - 3.4, -HX + 0.55, 0, Math.PI / 2, -HX + 1.11, 0); // west
+  }
+  // Upper cabinets on north + west walls.
+  _envBox(g, 7, 2.0, 0.8, 3.8, 4.9, -HZ + 0.4, ENV_MATS.cabinets);
+  _envPlane(g, 7, 2.0, 3.8, 4.9, -HZ + 0.82, ENV_MATS.cabinets, 0);
+  _envBox(g, 0.8, 2.0, 8, -HX + 0.4, 4.9, -1.5, ENV_MATS.cabinets);
+  _envPlane(g, 8, 2.0, -HX + 0.82, 4.9, -1.5, ENV_MATS.cabinets, Math.PI / 2);
+  // Fridge (NE corner) with handles; stove on the north counter; sink.
+  _envBox(g, 2.2, 4.6, 1.9, HX - 1.35, 2.3, -HZ + 1.15, ENV_MATS.steel);
+  _envBox(g, 0.08, 1.6, 0.08, HX - 2.2, 2.9, -HZ + 2.14, ENV_MATS.blackGlass);
+  _envBox(g, 0.08, 1.6, 0.08, HX - 0.5, 2.9, -HZ + 2.14, ENV_MATS.blackGlass);
+  _envBox(g, 2.6, 0.08, 1.0, 4.6, 1.58, -HZ + 0.55, ENV_MATS.blackGlass);
+  for (const [bx, bz, br] of [[4.0, -HZ + 0.32, 0.3], [5.2, -HZ + 0.32, 0.24], [4.0, -HZ + 0.8, 0.24], [5.2, -HZ + 0.8, 0.3]]) {
+    const burner = new THREE.Mesh(new THREE.CylinderGeometry(br, br, 0.05, 18), ENV_MATS.pendant);
+    burner.position.set(bx, 1.64, bz); g.add(burner);
+  }
+  _envPlane(g, 2.6, 1.1, 4.6, 0.72, -HZ + 1.13, ENV_MATS.blackGlass, 0); // oven front
+  _envBox(g, 2.2, 0.1, 0.85, -3.2, 1.54, -HZ + 0.55, ENV_MATS.steel);   // sink
+  const faucet = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 8, 14, Math.PI), ENV_MATS.steel);
+  faucet.position.set(-3.2, 1.6, -HZ + 0.28); g.add(faucet);
+  // Island centre + stools.
+  _envBox(g, 4.4, 1.42, 2.2, 0, 0.71, 0, ENV_MATS.cabinets);
+  _envPlane(g, 4.4, 1.42, 0, 0.71, 1.11, ENV_MATS.cabinets, 0);
+  _envPlane(g, 4.4, 1.42, 0, 0.71, -1.11, ENV_MATS.cabinets, Math.PI);
+  _envBox(g, 4.7, 0.14, 2.5, 0, 1.5, 0, ENV_MATS.butcher);
+  for (const sx of [-1.5, 0, 1.5]) {
+    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 16), ENV_MATS.butcher);
+    seat.position.set(sx, 1.02, 1.85); seat.castShadow = true; g.add(seat);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.0, 10), ENV_MATS.pendant);
+    leg.position.set(sx, 0.5, 1.85); g.add(leg);
+  }
+  // Pendant lights over the island.
+  for (const px of [-1.6, 0, 1.6]) {
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.2, 6), ENV_MATS.pendant);
+    cord.position.set(px, 6.4, 0); g.add(cord);
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.6, 18, 1, true), ENV_MATS.pendant);
+    shade.position.set(px, 5.25, 0); g.add(shade);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), ENV_MATS.bulb);
+    bulb.position.set(px, 5.05, 0); g.add(bulb);
+  }
+  const warm = new THREE.PointLight(0xffe2b0, 320, 34, 1.7);
+  warm.position.set(0, 5.6, 0); g.add(warm);
+  const fill = new THREE.PointLight(0xfff4e0, 140, 30, 1.8);
+  fill.position.set(4, 5.5, 4); g.add(fill);
+  // Physics: counters, island, fridge solid; tall invisible boundary walls
+  // so thrown cats stay in the room (door gap only where the door is).
+  _envBody(bodies, (W - 1.2) / 2, 0.78, 0.61, cx, 0.78, cz - HZ + 0.55);
+  if (door === 'south') _envBody(bodies, (W - 3.6) / 2, 0.78, 0.61, cx + 1.2, 0.78, cz + HZ - 0.55);
+  else _envBody(bodies, (W - 1.2) / 2, 0.78, 0.61, cx, 0.78, cz + HZ - 0.55);
+  _envBody(bodies, 0.61, 0.78, (D - 3.4) / 2, cx + HX - 0.55, 0.78, cz);
+  if (door === 'west') {
+    const segD = (D - 3.4 - 3.0) / 2;
+    _envBody(bodies, 0.61, 0.78, segD / 2, cx - HX + 0.55, 0.78, cz - (1.5 + segD / 2));
+    _envBody(bodies, 0.61, 0.78, segD / 2, cx - HX + 0.55, 0.78, cz + (1.5 + segD / 2));
+  } else {
+    _envBody(bodies, 0.61, 0.78, (D - 3.4) / 2, cx - HX + 0.55, 0.78, cz);
+  }
+  _envBody(bodies, 2.35, 0.79, 1.25, cx, 0.79, cz);                    // island
+  _envBody(bodies, 1.1, 2.3, 0.95, cx + HX - 1.35, 2.3, cz - HZ + 1.15); // fridge
+  _envBody(bodies, HX + 0.4, 4.5, 0.3, cx, 4.5, cz - HZ - 0.2);        // north wall
+  if (door === 'south') _envBody(bodies, (W - 2.4) / 2 + 0.4, 4.5, 0.3, cx + 1.2, 4.5, cz + HZ + 0.2);
+  else _envBody(bodies, HX + 0.4, 4.5, 0.3, cx, 4.5, cz + HZ + 0.2);   // south wall (tall, visual cutaway)
+  _envBody(bodies, 0.3, 4.5, HZ + 0.4, cx + HX + 0.2, 4.5, cz);        // east wall
+  if (door === 'west') {
+    _envBody(bodies, 0.3, 4.5, (HZ - 1.5) / 2 + 0.2, cx - HX - 0.2, 4.5, cz - (1.5 + (HZ - 1.5) / 2));
+    _envBody(bodies, 0.3, 4.5, (HZ - 1.5) / 2 + 0.2, cx - HX - 0.2, 4.5, cz + (1.5 + (HZ - 1.5) / 2));
+    _envBody(bodies, 0.3, 2.6, 1.5, cx - HX - 0.2, 6.4, cz);           // lintel
+  } else if (door === 'south') {
+    _envBody(bodies, 0.3, 4.5, HZ + 0.4, cx - HX - 0.2, 4.5, cz);      // west wall
+  } else {
+    _envBody(bodies, 0.3, 4.5, HZ + 0.4, cx - HX - 0.2, 4.5, cz);
+  }
+  return g;
+}
+
+// Garden: lawn, picket-fence boundary (textured, roses), flower beds,
+// tree, cat tree, birdbath, stepping-stone path. gate: 'west' (match
+// entrance) | 'east' (hub, from the parking lot).
+function buildGarden(cx, cz, gate, bodies) {
+  const g = new THREE.Group(); g.position.set(cx, 0, cz);
+  const W = 17.6, D = 13.2, HX = W / 2, HZ = D / 2;
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(W + 14, D + 12), ENV_MATS.grass);
+  lawn.rotation.x = -Math.PI / 2; lawn.position.y = 0.01; lawn.receiveShadow = true; g.add(lawn);
+  const fenceSide = (w, x, z, ry) => {
+    const f = _envPlane(g, w, 2.4, x, 1.2, z, ENV_MATS.fence, ry);
+    f.material = ENV_MATS.fence;
+    _envBox(g, w, 0.16, 0.1, x, 2.42, z, ENV_MATS.stone, ry);
+  };
+  fenceSide(W, 0, -HZ, 0);
+  fenceSide(W, 0, HZ, Math.PI);
+  const segD = (D - 3.0) / 2;
+  if (gate === 'west') {
+    fenceSide(segD, -HX, -(1.5 + segD / 2), Math.PI / 2);
+    fenceSide(segD, -HX, (1.5 + segD / 2), Math.PI / 2);
+    fenceSide(D, HX, 0, -Math.PI / 2);
+  } else {
+    fenceSide(D, -HX, 0, Math.PI / 2);
+    fenceSide(segD, HX, -(1.5 + segD / 2), -Math.PI / 2);
+    fenceSide(segD, HX, (1.5 + segD / 2), -Math.PI / 2);
+  }
+  // Gate posts + arch sign board (blank wood — no invented text).
+  const gx = gate === 'west' ? -HX : HX;
+  _envBox(g, 0.28, 3.1, 0.28, gx, 1.55, -1.65, ENV_MATS.trunk);
+  _envBox(g, 0.28, 3.1, 0.28, gx, 1.55, 1.65, ENV_MATS.trunk);
+  _envBox(g, 0.24, 0.3, 3.6, gx, 3.15, 0, ENV_MATS.trunk);
+  // Flower beds along north + south fence: soil strip, leaf blobs, blooms.
+  const bloomCols = [0xe84a7a, 0xf5b301, 0xffffff, 0xb565d8, 0xe8641b];
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (const bz of [-HZ + 0.65, HZ - 0.65]) {
+    _envBox(g, W - 2.4, 0.42, 1.15, 0, 0.21, bz, ENV_MATS.soil);
+    for (let i = 0; i < 26; i++) {
+      const fx = -HX + 1.4 + rnd() * (W - 2.8), fz = bz + (rnd() - 0.5) * 0.8;
+      const blob = new THREE.Mesh(new THREE.SphereGeometry(0.3 + rnd() * 0.16, 10, 8), ENV_MATS.leafBall);
+      blob.position.set(fx, 0.55, fz); blob.castShadow = true; g.add(blob);
+      const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6),
+        new THREE.MeshStandardMaterial({ color: bloomCols[i % bloomCols.length], roughness: 0.7 }));
+      bloom.position.set(fx + (rnd() - 0.5) * 0.3, 0.85 + rnd() * 0.15, fz); g.add(bloom);
+    }
+  }
+  // Tree (NW): trunk + layered foliage balls.
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.5, 4.6, 12), ENV_MATS.trunk);
+  trunk.position.set(-6.8, 2.3, -4.4); trunk.castShadow = true; g.add(trunk);
+  for (const [ox, oy, oz, r] of [[0, 5.6, 0, 2.1], [-1.3, 4.9, 0.4, 1.5], [1.3, 5.0, -0.4, 1.55], [0.2, 6.7, 0.3, 1.4]]) {
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), ENV_MATS.leafBall);
+    ball.position.set(-6.8 + ox, oy, -4.4 + oz); ball.castShadow = true; g.add(ball);
+  }
+  // Cat tree (SE): sisal posts + carpet platforms + hidey box.
+  const carpet = new THREE.MeshStandardMaterial({ color: 0x8a7a68, roughness: 1 });
+  _envBox(g, 1.7, 0.16, 1.7, 6.6, 0.08, 4.5, carpet);
+  _envBox(g, 1.15, 1.0, 1.15, 6.6, 0.66, 4.5, carpet);
+  _envBox(g, 0.7, 0.7, 0.06, 6.6, 0.66, 3.9, ENV_MATS.soil);
+  for (const [px, pz, ph] of [[6.05, 4.95, 2.6], [7.15, 4.05, 3.4]]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, ph, 12), ENV_MATS.butcher);
+    post.position.set(px, ph / 2, pz); post.castShadow = true; g.add(post);
+    _envBox(g, 1.25, 0.14, 1.25, px, ph + 0.07, pz, carpet);
+  }
+  // Birdbath (east-centre): pedestal + bowl + water.
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.48, 1.25, 14), ENV_MATS.stone);
+  ped.position.set(5.4, 0.63, -3.1); ped.castShadow = true; g.add(ped);
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.45, 0.34, 18), ENV_MATS.stone);
+  bowl.position.set(5.4, 1.38, -3.1); bowl.castShadow = true; g.add(bowl);
+  const water = new THREE.Mesh(new THREE.CircleGeometry(0.82, 18), ENV_MATS.water);
+  water.rotation.x = -Math.PI / 2; water.position.set(5.4, 1.52, -3.1); g.add(water);
+  // Stepping stones from the gate to the centre.
+  const dir = gate === 'west' ? 1 : -1;
+  for (let i = 0; i < 5; i++) {
+    const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.1, 10), ENV_MATS.stone);
+    stone.position.set(gx + dir * (1.2 + i * 1.5), 0.05, (i % 2 ? 0.35 : -0.35));
+    stone.receiveShadow = true; g.add(stone);
+  }
+  // Daylight sun.
+  const sun = new THREE.DirectionalLight(0xfff2dd, 2.4);
+  sun.position.set(14, 20, 8); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -16; sun.shadow.camera.right = 16;
+  sun.shadow.camera.top = 16; sun.shadow.camera.bottom = -16;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+  g.add(sun, sun.target);
+  // Physics: tall invisible fence walls (gate gap only), beds, tree, cat
+  // tree, birdbath solid.
+  _envBody(bodies, HX + 0.3, 4.5, 0.25, cx, 4.5, cz - HZ);
+  _envBody(bodies, HX + 0.3, 4.5, 0.25, cx, 4.5, cz + HZ);
+  if (gate === 'west') {
+    _envBody(bodies, 0.25, 4.5, segD / 2, cx - HX, 4.5, cz - (1.5 + segD / 2));
+    _envBody(bodies, 0.25, 4.5, segD / 2, cx - HX, 4.5, cz + (1.5 + segD / 2));
+    _envBody(bodies, 0.25, 4.5, HZ + 0.3, cx + HX, 4.5, cz);
+  } else {
+    _envBody(bodies, 0.25, 4.5, HZ + 0.3, cx - HX, 4.5, cz);
+    _envBody(bodies, 0.25, 4.5, segD / 2, cx + HX, 4.5, cz - (1.5 + segD / 2));
+    _envBody(bodies, 0.25, 4.5, segD / 2, cx + HX, 4.5, cz + (1.5 + segD / 2));
+  }
+  _envBody(bodies, (W - 2.4) / 2, 0.3, 0.6, cx, 0.3, cz - HZ + 0.65);
+  _envBody(bodies, (W - 2.4) / 2, 0.3, 0.6, cx, 0.3, cz + HZ - 0.65);
+  _envBody(bodies, 0.5, 2.3, 0.5, cx - 6.8, 2.3, cz - 4.4);   // tree trunk
+  _envBody(bodies, 0.85, 1.8, 0.85, cx + 6.6, 1.8, cz + 4.5); // cat tree
+  _envBody(bodies, 0.55, 0.8, 0.55, cx + 5.4, 0.8, cz - 3.1); // birdbath
+  return g;
+}
+
+// Match-environment instances at the origin (toggleable bodies).
+const kitchenBodies = [], gardenBodies = [];
+const kitchenGroup = buildKitchen(0, 0, 'west', kitchenBodies);
+kitchenGroup.name = 'kitchenArena'; kitchenGroup.visible = false; scene.add(kitchenGroup);
+const gardenGroup = buildGarden(0, 0, 'west', gardenBodies);
+gardenGroup.name = 'gardenArena'; gardenGroup.visible = false; scene.add(gardenGroup);
+
+// Destructible layout per environment (arena props repositioned; table +
+// trophy case sit out the kitchen/garden). y = base height (cups on the
+// island / birdbath).
+const ENV_PROP_LAYOUT = {
+  kitchen: { cups: [0, 1.57, 0], plant: [-6.7, 0, 4.4], boxes: [6.5, 0, 4.6], chair: [5.9, 0, -4.5], crate: [-6.5, 0, -4.6], table: null, trophy: null },
+  garden: { cups: [5.4, 1.55, -3.1], plant: [-6.7, 0, 4.5], boxes: [-6.5, 0, -4.5], chair: [6.3, 0, 1.8], crate: [6.6, 0, -5.0], table: null, trophy: null },
+};
+function layoutEnvProps(env) {
+  for (const prop of DESTRUCTIBLES) {
+    if (prop.set) continue; // set/hub copies keep their places
+    if (!prop._home) prop._home = { x: prop.pos.x, y: 0, z: prop.pos.z };
+    const spot = env === 'arena' ? [prop._home.x, prop._home.y, prop._home.z]
+      : (ENV_PROP_LAYOUT[env] || {})[prop.id];
+    if (!spot) { // sits this environment out
+      prop._envHidden = true;
+      prop.group.visible = false;
+      if (world.bodies.includes(prop.body)) world.removeBody(prop.body);
+      continue;
+    }
+    prop._envHidden = false;
+    prop.pos.set(spot[0], spot[1], spot[2]);
+    prop.group.position.set(spot[0], spot[1], spot[2]);
+    prop.group.visible = !prop.broken;
+    prop.body.position.set(spot[0], spot[1] + prop.bodyY, spot[2]);
+    prop.body.updateAABB();
+    if (!prop.broken && !world.bodies.includes(prop.body)) world.addBody(prop.body);
+  }
+}
+// All 13 photo people move: kitchen = along the north + west counters
+// (feet on the countertops, far side from the broadcast camera); garden =
+// behind the north + west fence. Arena seats restore exactly.
+function layoutEnvCrowd(env) {
+  const slots = cutoutCrowd.people;
+  for (const slot of slots) {
+    if (!slot._home) slot._home = { x: slot.x, z: slot.z, baseY: slot.baseY, a: slot.a, row: slot.row };
+  }
+  if (env === 'arena') {
+    for (const slot of slots) Object.assign(slot, slot._home);
+    return;
+  }
+  const north = [], west = [];
+  if (env === 'kitchen') {
+    for (let i = 0; i < 7; i++) north.push({ x: -7.4 + i * 1.9, z: -5.3, baseY: 1.56, a: -Math.PI / 2, row: 0 }); // clear of stove/fridge
+    for (let i = 0; i < 6; i++) west.push({ x: -7.5, z: -5 + i * 2, baseY: 1.56, a: Math.PI, row: 0 });
+  } else {
+    for (let i = 0; i < 7; i++) north.push({ x: -7.2 + i * 2.4, z: -7.7, baseY: 0, a: -Math.PI / 2, row: 0 });
+    for (let i = 0; i < 6; i++) west.push({ x: -9.9, z: -5 + i * 2, baseY: 0, a: Math.PI, row: 0 });
+  }
+  const spots = [];
+  for (let i = 0; i < 7; i++) { spots.push(north[i]); if (west[i]) spots.push(west[i]); }
+  slots.forEach((slot, i) => { if (spots[i]) Object.assign(slot, spots[i]); });
+}
+
+function setEnvironment(env) {
+  if (!['arena', 'kitchen', 'garden'].includes(env)) env = 'arena';
+  currentEnv = env;
+  const alt = env !== 'arena';
+  kitchenGroup.visible = env === 'kitchen';
+  gardenGroup.visible = env === 'garden';
+  for (const grp of [ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, beltStandGroup]) grp.visible = !alt;
+  floor.visible = !alt;
+  for (const b of ARENA_BODIES) b.collisionFilterGroup = alt ? 0 : 1;
+  for (const b of kitchenBodies) b.collisionFilterGroup = env === 'kitchen' ? 1 : 0;
+  for (const b of gardenBodies) b.collisionFilterGroup = env === 'garden' ? 1 : 0;
+  // Lighting/background per environment; arena mood restores exactly.
+  mainSpot.visible = !alt;
+  rimLight.visible = !alt;
+  stageWash.visible = !alt;
+  for (const hl of houseLights) hl.visible = !alt;
+  for (const m of movingSpots) { m.spot.visible = !alt; if (m.fixture) m.fixture.visible = !alt; }
+  if (env === 'kitchen') {
+    scene.background.set(0x2a2018); scene.fog.color.set(0x2a2018);
+    scene.fog.near = 40; scene.fog.far = 140;
+    hemiLight.intensity = 0.85; hemiLight.color.set(0xffe8cc); hemiLight.groundColor.set(0x4a3420);
+    ambLight.intensity = 0.3;
+  } else if (env === 'garden') {
+    scene.background.set(0x87bfe8); scene.fog.color.set(0xa8d4f0);
+    scene.fog.near = 55; scene.fog.far = 200;
+    hemiLight.intensity = 1.05; hemiLight.color.set(0xcfe8ff); hemiLight.groundColor.set(0x4a6b3a);
+    ambLight.intensity = 0.35;
+  } else {
+    scene.background.set(0x050510); scene.fog.color.set(0x050510);
+    scene.fog.near = 28 * S; scene.fog.far = 95 * S;
+    hemiLight.intensity = 0.55; hemiLight.color.set(0x8fa3cc); hemiLight.groundColor.set(0x2a1e14);
+    ambLight.intensity = 0.16;
+  }
+  layoutEnvProps(env);
+  layoutEnvCrowd(env);
+  for (const c of cats) for (const b of Object.values(c.bodies)) b.wakeUp();
+  return env;
+}
 
 // --- Ragdoll rig (shape-agnostic: physics bodies only) ---
 // Standing cat height derives from CAT_RING_SCALE; part sizes are fractions
@@ -2237,6 +2656,7 @@ const shadowRingTexture = (() => {
 // entrance side, arena floor everywhere else. Used by the shadow rings
 // and the animation director's airborne check.
 function groundYAt(x, z) {
+  if (currentEnv !== 'arena' && Math.abs(x) < 14 && Math.abs(z) < 11) return surfaceYAt(x, z);
   if (Math.abs(x) < RING_HALF && Math.abs(z) < RING_HALF) return MAT_TOP;
   if (x >= -47 && x < RAMP_FOOT_X && Math.abs(z) < STAGE_W / 2) return surfaceYAt(x, z);
   return 0;
@@ -2329,8 +2749,11 @@ function removeCat(cat) {
   refreshSetupPanel();
 }
 
+function envSpawn(i) {
+  return currentEnv === 'arena' ? SPAWNS[i % SPAWNS.length] : ENV_SPAWNS[i % ENV_SPAWNS.length];
+}
 function resetCatToSpawn(cat, i) {
-  const s = SPAWNS[(i ?? cat.spawnIndex) % SPAWNS.length];
+  const s = envSpawn(i ?? cat.spawnIndex);
   releaseGrab(cat);
   if (cat.grabbedBy) releaseGrab(cat.grabbedBy);
   cat.state = 'in';
@@ -2339,7 +2762,7 @@ function resetCatToSpawn(cat, i) {
   cat.downTimer = 0; cat.lastHitBy = null; cat.thrownAt = -1;
   cat.blocking = false; cat.blockUntil = 0;
   if (cat.visual) cat.visual.visible = true;
-  const torsoY = MAT_TOP + 0.575 * CAT_H;
+  const torsoY = (currentEnv === 'arena' ? MAT_TOP : 0) + 0.575 * CAT_H;
   const T = RAG.torso, H = RAG.head, HI = RAG.hind, FO = RAG.fore;
   placeBody(cat.bodies.torso, s.x, torsoY, s.z);
   placeBody(cat.bodies.head, s.x, torsoY + T.hy + H.r, s.z);
@@ -2356,7 +2779,8 @@ function parkCat(cat) {
   cat.state = 'waiting';
   if (cat.visual) cat.visual.visible = false;
   for (const b of Object.values(cat.bodies)) {
-    b.position.set(STAGE_X + 3 * S, 0.6 * S, cat.index % 2 === 0 ? 2.5 * S : -2.5 * S);
+    if (currentEnv === 'arena') b.position.set(STAGE_X + 3 * S, 0.6 * S, cat.index % 2 === 0 ? 2.5 * S : -2.5 * S);
+    else b.position.set(-11.5, 0.8, cat.index % 2 === 0 ? 2.5 : -2.5); // outside the kitchen door / garden gate
     b.velocity.setZero();
     b.angularVelocity.setZero();
     b.sleep();
@@ -2375,7 +2799,7 @@ function isDown(cat) {
   // low on the mat, and still. A ragdoll torso rests stably on its side as
   // often as its back, so both count — same 0.25 threshold as the balance
   // cutoff, so a down cat is never also being righted.
-  return up.y < 0.25 && b.position.y < MAT_TOP + 0.3 * S && speed < 1.5 * S;
+  return up.y < 0.25 && b.position.y < (currentEnv === 'arena' ? MAT_TOP : 1.6) + 0.3 * S && speed < 1.5 * S;
 }
 function isUpright(cat) { return torsoUp(cat).y > 0.4; }
 function isBlocking(cat) {
@@ -2503,6 +2927,17 @@ function findCat(name) { return cats.find((c) => c.name === name) || null; }
 // this so a cat brawling OUTSIDE the ring stands on the FLOOR instead of
 // floating up toward the mat.
 function surfaceYAt(x, z) {
+  if (currentEnv === 'kitchen' && Math.abs(x) < 14 && Math.abs(z) < 11) {
+    if (Math.abs(x) < 2.35 && Math.abs(z) < 1.25) return 1.57; // island top
+    if (Math.abs(z) > 5.0 && Math.abs(z) < 6.7 && Math.abs(x) < 8.3) return 1.56; // N/S counters
+    if (Math.abs(x) > 7.1 && Math.abs(x) < 8.9 && Math.abs(z) < 5.0) return 1.56; // E/W counters
+    return 0;
+  }
+  if (currentEnv === 'garden' && Math.abs(x) < 14 && Math.abs(z) < 11) {
+    if (Math.hypot(x - 5.4, z + 3.1) < 0.95) return 1.55; // birdbath bowl
+    if (Math.abs(z) > 5.3 && Math.abs(z) < 6.7) return 0.42; // flower beds
+    return 0;
+  }
   if (Math.abs(x) < RING_HALF && Math.abs(z) < RING_HALF) return MAT_TOP;
   // Hub ramp: corridor hall floor up to the stage top (west of stage).
   if (x >= -47 && x < STAGE_X - STAGE_D / 2 && Math.abs(z) < 2.2) return STAGE_H * (x + 47) / 8;
@@ -2911,9 +3346,10 @@ function updateAI(cat, dt) {
   const d = Math.hypot(dx, dz);
   const r = Math.hypot(p.x, p.z);
   const edgeDistance = Math.max(Math.abs(p.x), Math.abs(p.z));
+  const eb = envEdgeRatio(p.x, p.z); // 1 = at the current boundary
   const roll = Math.random();
   if (cat.grabbing) {
-    if (edgeDistance > RING_HALF - 0.3 || roll < 0.5) { doThrow(cat); return; }
+    if (eb > 0.93 || roll < 0.5) { doThrow(cat); return; }
     const ex = p.x / (r || 1), ez = p.z / (r || 1);
     cat.ai.moveDir.set(ex, 0, ez); cat.ai.moveUntil = now + 0.3; cat.ai.speedMul = 0.55;
     return;
@@ -2929,14 +3365,14 @@ function updateAI(cat, dt) {
   // Outside the ring: brawl if the target is out here too, otherwise head
   // back in (steer to the edge, then pounce at an in-ring opponent to arc
   // back over the apron).
-  const outside = edgeDistance > RING_HALF + 0.2;
+  const outside = eb > 1.04;
   if (outside) {
-    const targetOut = Math.max(Math.abs(tp.x), Math.abs(tp.z)) > RING_HALF + 0.2;
+    const targetOut = envEdgeRatio(tp.x, tp.z) > 1.04;
     // Been out too long: break off and head back to the ring, even mid-brawl,
     // so an outside fight naturally migrates back inside.
     if (cat.outTimer > 6) {
       cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); cat.ai.moveUntil = now + 0.3;
-      if (edgeDistance < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
+      if (currentEnv === 'arena' && edgeDistance < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
       return;
     }
     if (targetOut && d < 2.5 * S) {
@@ -2946,13 +3382,13 @@ function updateAI(cat, dt) {
       return;
     }
     cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); cat.ai.moveUntil = now + 0.3;
-    if (edgeDistance < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
+    if (currentEnv === 'arena' && edgeDistance < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
     return;
   }
   // Approach — chase an outside target out of the ring, otherwise steer
   // back to the centre near the ropes.
-  if (edgeDistance > RING_HALF - 0.25) {
-    const targetOut = Math.max(Math.abs(tp.x), Math.abs(tp.z)) > RING_HALF;
+  if (eb > 0.94) {
+    const targetOut = envEdgeRatio(tp.x, tp.z) > 1.0;
     if (targetOut && d < 1.5 * S) { cat.ai.moveDir.set(dx / d, 0, dz / d); }
     else { cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); }
   }
@@ -2981,6 +3417,7 @@ function startMatch(type, opts = {}) {
   if (cats.length < 2) return false;
   if (Entrance.active) return false;
   if (typeof Segment !== 'undefined' && Segment.active) return false;
+  setEnvironment(opts.env || (typeof Wizard !== 'undefined' ? Wizard.env : 'arena'));
   Match.type = type;
   // Opponents chosen automatically (Kyle, Dec 13 wizard): the player's cat
   // plus a shuffled draw from the rest of the roster. opts.fighters pins
@@ -3076,6 +3513,7 @@ function endMatch(winner) {
 
 function endMatchToSetup() {
   stopEntrances();
+  setEnvironment('arena'); // menu backdrop is the arena again
   restoreGameCamera();
   Match.state = 'setup';
   Match.winner = null;
@@ -3201,6 +3639,7 @@ function startTraining() {
   // grabbed/pounced by mistake. Unparked again on exit.
   Training.parked = cats.filter((c) => c !== player && c !== dummy);
   for (const c of Training.parked) parkCat(c);
+  setEnvironment(typeof Wizard !== 'undefined' ? Wizard.env : 'arena');
   dummy.trainingDummy = true;
   dummy.state = 'in';
   Match.type = 'training';
@@ -4128,6 +4567,7 @@ function mpHandleMessage(msg) {
   }
   if (msg.type === 'snap') {
     if (Net.isHost) return;
+    if (msg.env && msg.env !== currentEnv) setEnvironment(msg.env); // host's arena pick
     Net.prevSnap = Net.latestSnap;
     Net.latestSnap = { ...msg, at: performance.now() / 1000 };
     if (typeof msg.tick === 'number') Net.lastSnapTick = msg.tick;
@@ -4196,6 +4636,7 @@ function startMpMatch() {
   Match.champion = null;
   Match.queue = [];
   Match.message = 'Fight!';
+  setEnvironment(typeof Wizard !== 'undefined' ? Wizard.env : 'arena'); // host's pick wins via snapshots
   resetCatToSpawn(player, 0);
   resetCatToSpawn(remote, 1);
   document.getElementById('lobbyPanel').hidden = true;
@@ -4340,6 +4781,7 @@ function mpBuildSnap() {
     cats: Match.fighters.map(mpSnapCat),
     pin: Match.pin.target ? { target: mpSlotOf(Match.pin.target), by: mpSlotOf(Match.pin.by), t: +Match.pin.t.toFixed(2) } : null,
     msg: Match.message,
+    env: currentEnv,
     falls: Match.falls,
     events: mpCollectEvents(),
   };
@@ -4605,6 +5047,7 @@ function updatePin(dt) {
 // Outside the ring, for out-of-ring tracking: past the ropes and low, or well clear.
 function isOutsideRing(cat) {
   const p = cat.bodies.torso.position;
+  if (currentEnv !== 'arena') return envEdgeRatio(p.x, p.z) > 1.05;
   const r = Math.max(Math.abs(p.x), Math.abs(p.z));
   return (r > RING_HALF + 0.35 && p.y < MAT_TOP + 0.15) || r > RING_HALF + 0.6;
 }
@@ -4652,6 +5095,7 @@ function updateMatch(dt) {
 // cat (knocked, jostled, landing) has no fresh intent and must NOT hop,
 // or idle cats bounce themselves back in.
 function updateReentry(cat) {
+  if (currentEnv !== 'arena') return; // no apron to hop in kitchen/garden
   const now = performance.now() / 1000;
   if (now < cat.reentryCooldownUntil) return;
   if (torsoUp(cat).y < 0.3) return; // must not be flat on its back to hop the apron
@@ -4681,6 +5125,7 @@ function updateReentry(cat) {
 
 // Rope brush: a cat shoving past a rope line at speed makes it wobble.
 function brushRopes(cat) {
+  if (currentEnv !== 'arena') return; // no ropes in kitchen/garden
   const now = performance.now() / 1000;
   if (now < cat.ropeBrushUntil) return;
   const p = cat.bodies.torso.position;
@@ -4805,17 +5250,19 @@ function updateEntranceCamera(dt) {
     look.copy(head);
     if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); }
   } else if (shot === 0) {
-    // Low at the ramp foot, looking up-stage at the cat.
-    pos.set(RAMP_FOOT_X - 1.5 * S, MAT_TOP + 0.5 * S, side * 2.2 * S);
+    // Low at the ramp foot / inside the door, looking at the cat.
+    if (currentEnv === 'arena') pos.set(RAMP_FOOT_X - 1.5 * S, MAT_TOP + 0.5 * S, side * 2.2 * S);
+    else pos.set(-2.5, 2.4, side * 5.2);
     look.copy(catPos).add(new THREE.Vector3(0, CAT_H * 0.5, 0));
   } else if (shot === 1) {
     // Tracking close-up from the side.
     pos.copy(catPos).add(new THREE.Vector3(1.2 * S, 0.9 * S, side * 1.8 * S));
     look.copy(catPos).add(new THREE.Vector3(0, CAT_H * 0.3, 0));
   } else if (shot === 2) {
-    // Wide as they enter the ring.
+    // Wide as they enter the ring / room / garden.
     pos.copy(CAM_HOME);
-    look.set(-RING_HALF, MAT_TOP, 0);
+    if (currentEnv === 'arena') look.set(-RING_HALF, MAT_TOP, 0);
+    else look.set(-3, 0.8, 0);
   } else {
     // Brief orbit around the cat.
     const a = (E.t - 10) * 1.1 * side;
@@ -4837,6 +5284,7 @@ function restoreGameCamera() {
   camera.position.copy(CAM_HOME);
   if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
   controls.target.copy(TARGET_HOME);
+  if (currentEnv !== 'arena') controls.target.y = 0.8;
   controls.enabled = true;
   controls.update();
   hideNameCard();
@@ -4923,7 +5371,7 @@ function updateCameraFollow(dt) {
   let cx = 0, cz = 0;
   for (const c of fighters) { cx += c.bodies.torso.position.x; cz += c.bodies.torso.position.z; }
   cx /= fighters.length; cz /= fighters.length;
-  const goal = new THREE.Vector3(cx * 0.65, TARGET_HOME.y, cz * 0.65);
+  const goal = new THREE.Vector3(cx * 0.65, currentEnv === 'arena' ? TARGET_HOME.y : 0.8, cz * 0.65);
   const k = 1 - Math.exp(-dt * 2.0);
   controls.target.lerp(goal, k);
 }
@@ -6679,8 +7127,26 @@ function entranceSurfaceY(x) {
   if (x < -RING_HALF) return 0;                     // arena floor
   return MAT_TOP;                                   // ring mat
 }
+function envTauntSpot() {
+  return currentEnv === 'arena' ? { x: STAGE_EDGE_X, z: 0, y: STAGE_H } : { x: -8.1, z: 0, y: 0 };
+}
 function buildEntrancePath(cat) {
-  const s = SPAWNS[cat.spawnIndex % SPAWNS.length];
+  const s = envSpawn(cat.spawnIndex);
+  if (currentEnv !== 'arena') {
+    // Door/gate (west) -> inside -> spawn, skirting the island / beds.
+    const pts = [
+      { x: -8.1, z: 0 },
+      { x: -5.6, z: 0 },
+      { x: -3.6, z: s.z },
+      { x: s.x, z: s.z },
+    ];
+    let len = 0; const segs = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const d = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
+      segs.push({ a: pts[i], b: pts[i + 1], len: d, start: len }); len += d;
+    }
+    return { pts, segs, len };
+  }
   // Starts at the ramp top (STAGE_EDGE_X) — the taunt holds the cat there,
   // then the walk-in runs ramp -> floor -> ring -> spawn.
   const pts = [
@@ -6762,8 +7228,11 @@ function startNextEntrance() {
   cat.taunting = true;
   cat.tauntClip = tauntClipFor(cat);
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
-  poseCat(cat, STAGE_EDGE_X, STAGE_H + Entrance.torsoOff, 0, new CANNON.Quaternion(q.x, q.y, q.z, q.w));
-  Match.message = `${cat.name} is entering the ring…`;
+  const tsp = envTauntSpot();
+  poseCat(cat, tsp.x, tsp.y + Entrance.torsoOff, tsp.z, new CANNON.Quaternion(q.x, q.y, q.z, q.w));
+  Match.message = currentEnv === 'kitchen' ? `${cat.name} is entering the kitchen…`
+    : currentEnv === 'garden' ? `${cat.name} is entering the garden…`
+    : `${cat.name} is entering the ring…`;
   applyEntranceColors();
   // Lasers OFF for the taunt beat: from behind the stage they cross the
   // headshot line and block the cat. They fade back in once the walk
@@ -6773,11 +7242,11 @@ function startNextEntrance() {
   for (const spot of laserSpots) spot.intensity = 0;
   // Opening fog low and BEHIND the cat, to the sides — never in front of
   // the headshot camera or at the cat's head.
-  spawnFog(STAGE_EDGE_X - 1 * S, STAGE_H, -1.8 * S, Entrance.cfg.fog);
-  spawnFog(STAGE_EDGE_X - 2 * S, STAGE_H, 1.8 * S, Entrance.cfg.fog);
+  spawnFog(tsp.x - 1 * S, tsp.y, -1.8 * S, Entrance.cfg.fog);
+  spawnFog(tsp.x - 2 * S, tsp.y, 1.8 * S, Entrance.cfg.fog);
   // Taunt pyro + cheer swell, peaking while the cat rears up.
-  firePyro(new THREE.Vector3(STAGE_EDGE_X, STAGE_H + 1.2 * S, -1.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
-  firePyro(new THREE.Vector3(STAGE_EDGE_X, STAGE_H + 1.2 * S, 1.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
+  firePyro(new THREE.Vector3(tsp.x, tsp.y + 1.2 * S, -1.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
+  firePyro(new THREE.Vector3(tsp.x, tsp.y + 1.2 * S, 1.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
   playSfx('cheer');
   playBank('meow', cat); // taunt: the entering cat meows
   playTheme(cat);
@@ -6855,9 +7324,10 @@ function entranceUpdate(dt) {
   const inTaunt = E.t < TAUNT_DUR;
   let p, surfY, bob;
   if (inTaunt) {
-    // Taunt beat: hold at the ramp top, reared up, facing the ring.
-    p = { x: STAGE_EDGE_X, z: 0, heading: Math.PI / 2 };
-    surfY = STAGE_H;
+    // Taunt beat: hold at the ramp top / kitchen door / garden gate.
+    const tsp = envTauntSpot();
+    p = { x: tsp.x, z: tsp.z, heading: Math.PI / 2 };
+    surfY = tsp.y;
     bob = Math.abs(Math.sin(E.t * 6)) * 0.05 * S; // rear-up sway
     if (!E.tauntMid && E.t >= TAUNT_DUR / 2) {
       E.tauntMid = true;
@@ -6872,7 +7342,7 @@ function entranceUpdate(dt) {
     // Walk the path: ramp top -> ramp -> floor -> ring -> spawn.
     const dist = Math.min((E.t - TAUNT_DUR) * E.speed, E.path.len);
     p = pointOnPath(E.path, dist);
-    surfY = entranceSurfaceY(p.x);
+    surfY = currentEnv === 'arena' ? entranceSurfaceY(p.x) : 0;
     bob = Math.abs(Math.sin(E.t * 9)) * 0.02 * S;
   }
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.heading);
@@ -6881,7 +7351,8 @@ function entranceUpdate(dt) {
   for (const c of Match.fighters) {
     if (c.waitingEntrance) {
       const wq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
-      poseCat(c, STAGE_X - 1.5 * S, STAGE_H + E.torsoOff, (c.spawnIndex - 1.5) * 1.1 * S, new CANNON.Quaternion(wq.x, wq.y, wq.z, wq.w));
+      if (currentEnv === 'arena') poseCat(c, STAGE_X - 1.5 * S, STAGE_H + E.torsoOff, (c.spawnIndex - 1.5) * 1.1 * S, new CANNON.Quaternion(wq.x, wq.y, wq.z, wq.w));
+      else poseCat(c, -10.6, E.torsoOff, (c.spawnIndex - 1.5) * 1.6, new CANNON.Quaternion(wq.x, wq.y, wq.z, wq.w));
     }
   }
   // Fog puffs along the ramp. During the taunt they spawn low, behind the
@@ -6907,7 +7378,7 @@ function entranceUpdate(dt) {
   // the ring centre, moving spots sweep their own zones across the ring
   // and floor, stage wash lights the stage from above — so they stay as
   // they are and the taunt is lit by ambient + rim + stage wash only.
-  E.laserFade = inTaunt ? 0 : Math.min(1, E.laserFade + dt / 0.5);
+  E.laserFade = (inTaunt || currentEnv !== 'arena') ? 0 : Math.min(1, E.laserFade + dt / 0.5); // no stage lasers in kitchen/garden
   const catPos = cat.bodies.torso.position;
   for (let i = 0; i < laserCones.length; i++) {
     // Each laser sweeps its own zone (see LASER_ZONES) — never the shared
@@ -6929,8 +7400,10 @@ function entranceUpdate(dt) {
   E.pyroTimer -= dt;
   if (E.pyroTimer <= 0) {
     E.pyroTimer = E.cfg.pyroEvery || 0.9;
-    const stageSpots = [
+    const stageSpots = currentEnv === 'arena' ? [
       new THREE.Vector3(STAGE_X - 2 * S, 3.4 * S, -2.5 * S), new THREE.Vector3(STAGE_X - 2 * S, 3.4 * S, 2.5 * S),
+    ] : [
+      new THREE.Vector3(-7.6, 3.4, -3.4), new THREE.Vector3(-7.6, 3.4, 3.4),
     ];
     const postSpots = POST_TOPS.map((p) => new THREE.Vector3(p.x, p.y + 0.5 * S, p.z));
     const spots = E.cfg.pyroFrom === 'posts' ? postSpots
@@ -7991,12 +8464,12 @@ const MATCH_DESCS = {
   training: 'Practice every move on the dummy. No HP loss, no KO, no winner.',
   multiplayer: 'Online 1v1 with a room code. Pick your cat, then create or join a room.',
   belt: 'Design your championship belt. Earned unlocks from match wins appear here.',
-  hub: 'Free-roam the arena, ramp, backstage corridor, interview set, locker room, and parking lot. No match, no rules.',
+  hub: 'Free-roam the arena, ramp, backstage corridor, interview set, locker room, parking lot, kitchen, and garden. No match, no rules.',
 };
 let selectedMatchType = 'story';
 // Menu wizard state (Kyle, Dec 13): step 1 match type, step 2 options,
 // step 3 pick your cat; opponents are then chosen automatically.
-const Wizard = { step: 1, type: 'story', count: 3, storyMode: 'continue' };
+const Wizard = { step: 1, type: 'story', count: 3, storyMode: 'continue', env: 'arena' };
 function showWizard(step) {
   Wizard.step = step;
   document.getElementById('setupPanel').dataset.step = step;
@@ -8005,7 +8478,7 @@ function showWizard(step) {
   document.getElementById('wizStep3').hidden = step !== 3;
   document.getElementById('wizTitle').textContent =
     step === 1 ? 'Feline Wrestling Federation' :
-    step === 2 ? ({ story: 'Story Mode', ffa: 'Free-for-all', kotR: 'King of the Ring', lcs: 'Last Cat Standing' }[Wizard.type] || 'Options') :
+    step === 2 ? ({ story: 'Story Mode', ffa: 'Free-for-all', kotR: 'King of the Ring', lcs: 'Last Cat Standing', multiplayer: 'Multiplayer 1v1', training: 'Training' }[Wizard.type] || 'Options') :
     'Choose your cat';
   if (step === 2) renderWizardOptions();
   if (step === 3) refreshSetupPanel();
@@ -8014,39 +8487,58 @@ function renderWizardOptions() {
   const box = document.getElementById('wizOptions');
   box.innerHTML = '';
   const note = (t) => { const p = document.createElement('p'); p.className = 'note'; p.textContent = t; box.appendChild(p); };
-  const optRow = (options, current, onPick) => {
+  const optRow = (options, current, onPick, advance = true) => {
     const row = document.createElement('div'); row.className = 'wiz-opt-row';
     for (const [val, label] of options) {
       const b = document.createElement('button');
       b.className = 'type-btn' + (val === current ? ' selected' : '');
       b.textContent = label; b.dataset.val = val;
-      b.addEventListener('click', () => { onPick(val); showWizard(3); }); // tap = advance, no Next (Kyle)
+      b.addEventListener('click', () => {
+        onPick(val);
+        if (advance) showWizard(3); // tap = advance, no Next (Kyle)
+        else renderWizardOptions(); // re-highlight, stay on options
+      });
       row.appendChild(b);
     }
     box.appendChild(row);
+  };
+  // Arena picker (Kyle, Dec 14): applies to the next match in any mode.
+  const envRow = () => {
+    note('Where?');
+    optRow([['arena', 'Arena'], ['kitchen', 'Kitchen'], ['garden', 'Garden']], Wizard.env,
+      (v) => { Wizard.env = v; });
   };
   if (Wizard.type === 'story') {
     const save = typeof storySave === 'function' ? storySave() : null;
     if (save && save.chapter <= 3) {
       note(`Story in progress: ${save.cat}, Chapter ${save.chapter} of 3. Heat with rivals: ${Object.entries(save.heat || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none yet'}.`);
-      optRow([['continue', 'Continue story'], ['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
+      optRow([['continue', 'Continue story'], ['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; }, false);
       note('Continue keeps your cat and chapter. New story starts over with the cat you pick next.');
     } else if (save && save.chapter > 3) {
       note(`${save.cat} already won the belt. Run it back from Chapter 1?`);
       Wizard.storyMode = 'new';
-      optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
+      optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; }, false);
     } else {
       note('Chapter 1: first rival. Chapter 2: the grudge. Chapter 3: championship match, belt on the line.');
       Wizard.storyMode = 'new';
-      optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
+      optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; }, false);
     }
+    envRow();
+    return;
+  }
+  if (Wizard.type === 'multiplayer' || Wizard.type === 'training') {
+    note(Wizard.type === 'multiplayer'
+      ? 'The host picks where you fight — your pick counts if you create the room.'
+      : 'Practice anywhere. The dummy does not mind.');
+    envRow();
     return;
   }
   // Existing setting only: how many cats are on the card (2-4, roster-capped).
   note(Wizard.type === 'kotR' ? 'How many cats enter the King of the Ring? Challengers come one at a time.' : 'How many cats in the match? Opponents are chosen automatically.');
   const max = Math.min(4, Math.max(2, cats.length));
   Wizard.count = Math.max(2, Math.min(Wizard.count, max));
-  optRow(Array.from({ length: max - 1 }, (_, i) => [i + 2, `${i + 2} cats`]), Wizard.count, (v) => { Wizard.count = v; });
+  optRow(Array.from({ length: max - 1 }, (_, i) => [i + 2, `${i + 2} cats`]), Wizard.count, (v) => { Wizard.count = v; }, false);
+  envRow();
 }
 
 function refreshSetupPanel() {
@@ -8128,11 +8620,11 @@ document.getElementById('matchTypeRow').addEventListener('click', (e) => {
   document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[Wizard.type];
   // Tap a selection = move on immediately; no Next button (Kyle, Dec 13).
   if (Wizard.type === 'belt') { openBeltStudio(); return; }
-  showWizard(['training', 'multiplayer', 'hub'].includes(Wizard.type) ? 3 : 2);
+  showWizard(Wizard.type === 'hub' ? 3 : 2);
 });
 document.getElementById('wizBack2').addEventListener('click', () => showWizard(1));
 document.getElementById('wizBack3').addEventListener('click', () =>
-  showWizard(['training', 'multiplayer', 'hub'].includes(Wizard.type) ? 1 : 2));
+  showWizard(Wizard.type === 'hub' ? 1 : 2));
 function startWizardMatch() {
   if (cats.length < 2 && Wizard.type !== 'training') return;
   if (Wizard.type === 'training') { startTraining(); return; }
@@ -8728,7 +9220,8 @@ function buildHub() {
   const wallM = segMat(0x3d4148), darkM = segMat(0x2a2d34);
   // --- Corridor perimeter physics (visual walls are in the set) ---
   hubWall(-70, -3.6, -65.6, -3.6, 5.2, wallM, false);
-  hubWall(-62.4, -3.6, -46, -3.6, 5.2, wallM, false);
+  hubWall(-62.4, -3.6, -53.6, -3.6, 5.2, wallM, false);
+  hubWall(-50.4, -3.6, -46, -3.6, 5.2, wallM, false); // kitchen door gap x -53.6..-50.4
   hubWall(-70, 3.6, -59.6, 3.6, 5.2, wallM, false);
   hubWall(-56.4, 3.6, -46, 3.6, 5.2, wallM, false);
   hubWall(-69, -4, -69, -1.6, 5.2, wallM, false);
@@ -8760,7 +9253,8 @@ function buildHub() {
   hubWall(-67.5, 11.8, -60.5, 12.8, 1.0, darkM, false); // bench
   // --- Parking perimeter + dumpster/crates ---
   hubWall(-99, -8.6, -69, -8.6, 5.5, darkM, false);
-  hubWall(-99, -9.5, -99, 9.5, 5.5, darkM);
+  hubWall(-99, -9.5, -99, -1.6, 5.5, darkM);
+  hubWall(-99, 1.6, -99, 9.5, 5.5, darkM); // garden gate gap z -1.6..1.6
   hubWall(-99, 9.5, -69, 9.5, 5.5, darkM);
   hubWall(-82.1, -4.6, -77.5, -2.2, 2.5, darkM, false); // dumpster
   hubWall(-88.3, -4.1, -86.5, -2.3, 3.0, darkM, false); // crate stack
@@ -8806,9 +9300,45 @@ function buildHub() {
     const key = new THREE.PointLight(0xffe2b0, 260, 42, 1.7);
     key.position.set(lx, 7, lz); hubGroup.add(key);
   }
+  // --- Kitchen (Kyle, Dec 14): north off the corridor, hall from the
+  // kitchen door (x -53.6..-50.4) to the kitchen's SW corner. Room centre
+  // (-44,-20): east of the interview room, clear of the arena hall.
+  hubFloor(-53.6, -13.4, -50.4, -3.6);
+  hubWall(-53.6, -13.4, -53.6, -3.6);
+  hubWall(-50.4, -13.4, -50.4, -3.6);
+  const hubKitchen = buildKitchen(-44, -20, 'south', null);
+  hubGroup.add(hubKitchen);
+  hubDoorFrame(-52, -3.6, 0); hubSign('KITCHEN', -52, 4.45, -3.35, 0);
+  hubSign('KITCHEN', -44, 5.6, -26.4, 0, 5.2);
+  // --- Garden: west of the parking lot through the gate. Centre (-112,0).
+  const path = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.4), ENV_MATS.grass);
+  path.rotation.x = -Math.PI / 2; path.position.set(-101.2, 0.015, 0);
+  path.receiveShadow = true; hubGroup.add(path);
+  hubWall(-103.2, -1.7, -99, -1.7, 3.2, darkM);
+  hubWall(-103.2, 1.7, -99, 1.7, 3.2, darkM);
+  const hubGarden = buildGarden(-112, 0, 'east', null);
+  hubGroup.add(hubGarden);
+  hubDoorFrame(-99, 0, Math.PI / 2); hubSign('GARDEN', -98.7, 4.45, 0, Math.PI / 2);
+  // Hub destructibles in the new rooms (same break system as the sets).
+  const K = { group: hubKitchen, origin: new THREE.Vector3(-44, 0, -20) };
+  const G = { group: hubGarden, origin: new THREE.Vector3(-112, 0, 0) };
+  let d;
+  d = _setCups(); setProp(K, 'hub-kitchen-cups', 'Cup pyramid', 0, 1.57, 0, -0.3, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cups', 0xffffff);
+  d = _setPlant(); setProp(K, 'hub-kitchen-plant', 'Potted plant', -6.7, 0, 4.4, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-ceramic', 0x6b4a2f);
+  d = _setBoxes(2, 1.3); setProp(K, 'hub-kitchen-boxes', 'Cardboard boxes', 6.5, 0, 4.6, 0.3, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
+  d = _setChair(); setProp(K, 'hub-kitchen-chair', 'Folding chair', 5.9, 0, -4.5, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+  d = _setPlant(); setProp(G, 'hub-garden-plant', 'Potted plant', -6.7, 0, 4.5, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-ceramic', 0x6b4a2f);
+  d = _setCrate(1.5); setProp(G, 'hub-garden-crate', 'Wooden crate', 6.6, 0, -5.0, -0.15, d.g, d.pieces, d.bodyH, d.bodyY, 'break-wood', 0xa9803e);
+  d = _setBoxes(2, 1.3); setProp(G, 'hub-garden-boxes', 'Cardboard boxes', -6.5, 0, -4.5, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
+  d = _setChair(); setProp(G, 'hub-garden-chair', 'Folding chair', 6.3, 0, 1.8, -0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+  d = _setCone(); setProp(G, 'hub-garden-cone', 'Traffic cone', -3.5, 0, 3.4, 0.7, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cups', 0xe8641b);
 }
 buildHub();
 function hubZoneAt(x, z) {
+  if (z < -13 && x > -54 && x < -34) return 'Kitchen';
+  if (z < -3.6 && x >= -53.6 && x <= -50.4) return 'Kitchen Hall';
+  if (x < -103) return 'Garden';
+  if (x < -99) return 'Garden Gate';
   if (x > -38.6) return 'Arena';
   if (x > -47) return 'Backstage ramp';
   if (z < -8 && x > -74 && x < -54) return 'Interview';
@@ -8821,10 +9351,13 @@ const HUB_SPOTS = [
   { x: -70, z: -12, bounds: [-72, -68, -16, -9.5] },     // interview (clear of platform)
   { x: -67, z: 16.5, bounds: [-72, -56, 13.5, 19] },     // locker
   { x: -78, z: 3.5, bounds: [-96, -72, -1, 8] },         // parking (clear of dumpster)
+  { x: -40, z: -17, bounds: [-50, -37, -24, -15.5] },    // kitchen (clear of island)
+  { x: -112, z: 2.5, bounds: [-119, -105, -4.5, 4.5] },  // garden
 ];
 function startHub() {
   const player = playerCat() || cats[0];
   if (!player) return false;
+  setEnvironment('arena'); // hub has its own kitchen/garden copies
   stopMenuMusic();
   Hub.active = true; Hub.moveOverride = null; Hub.wander.clear();
   Match.type = 'hub'; Match.state = 'hub'; Match.fighters = [player];
@@ -8868,6 +9401,7 @@ function exitHub() {
   }
   document.getElementById('hubExitBtn').hidden = true;
   document.getElementById('hubLabel').hidden = true;
+  setEnvironment('arena');
   Match.state = 'setup'; Match.type = 'ffa';
   for (const c of cats) if (c.state !== 'waiting') resetCatToSpawn(c, c.spawnIndex);
   resetDestructibles();
@@ -9648,6 +10182,8 @@ window.__fwfArena = {
         cats: cats.map((c) => ({ name: c.name, pos: c.bodies.torso.position.toArray().map((n) => Math.round(n * 10) / 10) })) };
     },
     wizard: () => ({ ...Wizard }),
+    env: (name) => { if (name) setEnvironment(name); return currentEnv; },
+    setWizardEnv: (name) => { Wizard.env = name; return Wizard.env; },
     wearingBelt: (name, on) => {
       const c = name ? findCat(name) : playerCat();
       if (on !== undefined) setWearingBelt(c, on);
@@ -9723,7 +10259,7 @@ window.__fwfArena = {
       };
     },
     matchState: () => ({
-      type: Match.type, state: Match.state,
+      type: Match.type, state: Match.state, env: currentEnv,
       winner: Match.winner ? Match.winner.name : null,
       message: Match.message, falls: Match.falls,
       champion: Match.champion ? Match.champion.name : null,
@@ -9821,7 +10357,7 @@ window.__fwfArena = {
       return res;
     },
     skipEntrances: () => skipEntrances(),
-    startMatch: (type) => startMatch(type),
+    startMatch: (type, env, segment) => startMatch(type, { ...(env ? { env } : {}), ...(segment !== undefined ? { segment } : {}) }),
     endMatchToSetup,
     grab: (name) => tryGrab(findCat(name)),
     release: (name) => releaseGrab(findCat(name)),

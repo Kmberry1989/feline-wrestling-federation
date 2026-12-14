@@ -282,3 +282,19 @@ MeshBasicMaterial, backdrop plane angled slightly). Plant geometry
 rebuilt: individual bent leaves on curved stems in layered rings,
 rimmed tapered pot + saucer + soil, foliage texture v2; break pieces
 unchanged.
+
+Kitchen + Garden arenas (Kyle, Dec 14): alternate match environments
+picked in the wizard options step (Arena/Kitchen/Garden, applies to the
+next match in any mode; multiplayer host's pick rides the snapshots).
+Textures `assets/textures/{kitchen-floor,kitchen-cabinets,garden-grass,
+garden-fence}.webp` (generated, seamless-tiled floors; kitchen floor is
+the v2 cream/terracotta diamond). Kitchen: perimeter counters (tops
+standable), island with cup pyramid, fridge/stove/sink, pendant lights,
+entrance through the west door, all 13 photo people along the north +
+west counters. Garden: lawn, picket fence with roses, flower beds,
+tree, cat tree, birdbath (cups on the bowl), entrance through the west
+gate, crowd behind the north + west fence, daylight. No ropes/apron in
+either; boundary is counters/walls or fence; pin/KO rules unchanged.
+Hub: kitchen door off the backstage corridor (north, hall to the
+kitchen's SW corner), garden gate out of the parking lot (west); both
+walkable with breakable props. Environment viewer has Kitchen + Garden.
