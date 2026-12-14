@@ -490,40 +490,39 @@ const PEOPLE_SCALE = { kyle:[0.998,[1.136,1.009]], jonah:[1.024,[1.241,1.033]], 
   rochelle:[1.000,[1.045,1.130]], don:[0.977,[1.172,1.081]], lynn:[1.011,[1.026,1.068]],
   berry:[0.998,[1.020,1.052]], matthew:[1.009,[1.033,1.254]], eric:[1.073,[1.147,1.029]],
   'bethany-caleb':[0.996,[1.111,1.011]], william:[1.000,[1.109,1.059]], kristen:[1.013,[1.147,1.133]],
-  elaine:[0.998,[0.996,1.152]] };
+  elaine:[0.998,[0.996,1.152]], shelly:[1.002,[1.161,1.068]],
+  grandma:[0.998,[0.998,1.101]], tessa:[0.989,[1.106,1.026]], marla:[0.996,[1.106,1.042]] };
 let crowdPeopleLoaded = 0;
 // Kitchen/garden crowd seats — identical to layoutEnvCrowd in fwf-arena.html
 // (Kyle, Dec 14 crowd fix: clear counter runs only at 0.66 scale in the
 // kitchen; 0.8 scale behind the fence, gate gap clear, in the garden).
 const ENV_CROWD_SEATS = {
   kitchen: [
-    ...[-7.6, -6.2, -4.9, -1.5, -0.15, 1.2, 2.55].map(x => ({ x, z: -5.72, baseY: 1.56, ry: 0, envScale: 0.66 })),
-    ...[-4.35, -3.0, -1.65, 1.65, 3.0, 4.35].map(z => ({ x: -7.9, z, baseY: 1.56, ry: Math.PI / 2, envScale: 0.66 })),
+    ...[-7.85, -6.8, -5.75, -4.8, -1.85, -0.7, 0.45, 1.6, 2.75].map(x => ({ x, z: -5.72, baseY: 1.56, ry: 0, envScale: 0.66 })),
+    ...[-4.55, -3.5, -2.45, -1.75, 1.75, 2.45, 3.5, 4.55].map(z => ({ x: -7.9, z, baseY: 1.56, ry: Math.PI / 2, envScale: 0.66 })),
   ],
   garden: [
-    ...[-5.4, -3.25, -1.1, 1.05, 3.2, 5.35, 7.5].map(x => ({ x, z: -8.7, baseY: 0, ry: 0, envScale: 0.8 })),
-    ...[-5.2, -3.7, -2.2, 2.2, 3.7, 5.2].map(z => ({ x: -10.9, z, baseY: 0, ry: Math.PI / 2, envScale: 0.8 })),
+    ...[-5.6, -3.95, -2.3, -0.65, 1.0, 2.65, 4.3, 5.95, 7.6].map(x => ({ x, z: -8.7, baseY: 0, ry: 0, envScale: 0.8 })),
+    ...[-5.9, -4.35, -2.8, -1.95, 1.95, 2.8, 4.35, 5.9].map(z => ({ x: -10.9, z, baseY: 0, ry: Math.PI / 2, envScale: 0.8 })),
   ],
 };
 // Interleave north/west like the game so manifest order spreads across both.
 function envCrowdSeats(env) {
-  const all = ENV_CROWD_SEATS[env], north = all.slice(0, 7), west = all.slice(7), spots = [];
-  for (let i = 0; i < 7; i++) { spots.push(north[i]); if (west[i]) spots.push(west[i]); }
+  const all = ENV_CROWD_SEATS[env], north = all.slice(0, 9), west = all.slice(9), spots = [];
+  for (let i = 0; i < north.length; i++) { spots.push(north[i]); if (west[i]) spots.push(west[i]); }
   return spots;
 }
 function buildCrowd(g, envSeats) {
   const seats = envSeats || [];
   if (!envSeats) {
-    const rows = [{ rr: 13.8, baseY: 0, angles: [112, 134, 152, 208, 226, 244] },
-                  { rr: 16.3, baseY: 1.15, angles: [121, 143, 161, 199, 217, 239] }];
-    for (let k = 0; k < 6; k++) for (let row = 0; row < 2; row++) {
+    const rows = [{ rr: 13.8, baseY: 0, angles: [98, 116, 134, 150, 164, 196, 210, 226, 244] },
+                  { rr: 16.3, baseY: 1.15, angles: [107, 125, 143, 159, 201, 217, 235, 253] }];
+    for (let k = 0; k < rows[0].angles.length; k++) for (let row = 0; row < 2; row++) {
+      if (k >= rows[row].angles.length) continue;
       const a = rows[row].angles[k] * Math.PI / 180, rr = rows[row].rr;
       const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
       seats.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: rows[row].baseY });
     }
-    { const a = 132 * Math.PI / 180, rr = 16.3; // Elaine, 13th seat (matches game)
-      const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
-      seats.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq, baseY: 1.15 }); }
   }
   fetch('assets/textures/crowd-people/people-manifest.json')
     .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))

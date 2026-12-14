@@ -1307,6 +1307,10 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
     william:         { corr: 1.000, signCorr: [1.109, 1.059] },
     kristen:         { corr: 1.013, signCorr: [1.147, 1.133] },
     elaine:          { corr: 0.998, signCorr: [0.996, 1.152] },
+    shelly:          { corr: 1.002, signCorr: [1.161, 1.068] },
+    grandma:         { corr: 0.998, signCorr: [0.998, 1.101] },
+    tessa:           { corr: 0.989, signCorr: [1.106, 1.026] },
+    marla:           { corr: 0.996, signCorr: [1.106, 1.042] },
   };
   // Audience in front (Kyle, Dec 13): "the audience I'd like to always be
   // on the screen, so put the entire audience where they will be seen by
@@ -1319,13 +1323,18 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
   // projecting head/feet into the broadcast frustum (landscape): all 12
   // inside frame, heads above the ring sightline, cats unobstructed.
   const seatCandidates = [];
+  // 17 people (Kyle, Dec 14: Shelly/Grandma/Tessa/Marla joined Elaine):
+  // front row 9 + second-row riser 8, symmetric about the west ramp gap
+  // (no seats 165-195 degrees), min seat spacing ~3.0 m so the 3.3 m
+  // planes never overlap bodies.
   const seatRows = [
-    { rr: 13.8, baseY: 0,    angles: [112, 134, 152, 208, 226, 244] }, // front row
-    { rr: 16.3, baseY: 1.15, angles: [121, 143, 161, 199, 217, 239] }, // second-row riser
+    { rr: 13.8, baseY: 0,    angles: [98, 116, 134, 150, 164, 196, 210, 226, 244] },
+    { rr: 16.3, baseY: 1.15, angles: [107, 125, 143, 159, 201, 217, 235, 253] },
   ];
   // Interleave rows so manifest order spreads people across both rows.
-  for (let k = 0; k < 6; k++) {
+  for (let k = 0; k < seatRows[0].angles.length; k++) {
     for (let row = 0; row < 2; row++) {
+      if (k >= seatRows[row].angles.length) continue;
       const a = seatRows[row].angles[k] * Math.PI / 180;
       const rr = seatRows[row].rr;
       const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); // square perimeter, behind barricades
@@ -1336,12 +1345,6 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
       });
     }
   }
-  // 13th person (Elaine, Kyle Dec 13): extra second-row seat between
-  // the 121/143-degree seats, still in the initial broadcast framing.
-  { const a = 132 * Math.PI / 180, rr = 16.3;
-    const sq = rr / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
-    seatCandidates.push({ a, x: Math.cos(a) * sq, z: Math.sin(a) * sq,
-      baseY: 1.15, row: 1, phase: rnd() * Math.PI * 2, scale: 1, hidden: false }); }
   cutoutCrowd.people = seatCandidates;
   fetch('assets/textures/crowd-people/people-manifest.json')
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error('manifest ' + r.status))))
@@ -2443,7 +2446,7 @@ function layoutEnvProps(env) {
     if (!prop.broken && !world.bodies.includes(prop.body)) world.addBody(prop.body);
   }
 }
-// All 13 photo people move: kitchen = along the north + west counters
+// All 17 photo people move: kitchen = along the north + west counters
 // (feet on the countertops, far side from the broadcast camera); garden =
 // behind the north + west fence. Arena seats restore exactly.
 // Crowd fix (Kyle, Dec 14): arena-scale 4.4 m planes overwhelmed both
@@ -2465,18 +2468,22 @@ function layoutEnvCrowd(env) {
   }
   const north = [], west = [];
   if (env === 'kitchen') {
-    for (const x of [-7.6, -6.2, -4.9, -1.5, -0.15, 1.2, 2.55])
+    // 17 people: north 9 (4 west of sink + 5 between sink and stove,
+    // ~1.1 m spacing), west 8 (4 per counter segment, door gap clear).
+    for (const x of [-7.85, -6.8, -5.75, -4.8, -1.85, -0.7, 0.45, 1.6, 2.75])
       north.push({ x, z: -5.72, baseY: 1.56, a: -Math.PI / 2, row: 0, envScale: 0.66 });
-    for (const z of [-4.35, -3.0, -1.65, 1.65, 3.0, 4.35])
+    for (const z of [-4.55, -3.5, -2.45, -1.75, 1.75, 2.45, 3.5, 4.55])
       west.push({ x: -7.9, z, baseY: 1.56, a: Math.PI, row: 0, envScale: 0.66 });
   } else {
-    for (const x of [-5.4, -3.25, -1.1, 1.05, 3.2, 5.35, 7.5])
+    // 17 people: north 9 behind the fence (east of the tree), west 8
+    // (4 per fence segment, gate gap clear).
+    for (const x of [-5.6, -3.95, -2.3, -0.65, 1.0, 2.65, 4.3, 5.95, 7.6])
       north.push({ x, z: -8.7, baseY: 0, a: -Math.PI / 2, row: 0, envScale: 0.8 });
-    for (const z of [-5.2, -3.7, -2.2, 2.2, 3.7, 5.2])
+    for (const z of [-5.9, -4.35, -2.8, -1.95, 1.95, 2.8, 4.35, 5.9])
       west.push({ x: -10.9, z, baseY: 0, a: Math.PI, row: 0, envScale: 0.8 });
   }
   const spots = [];
-  for (let i = 0; i < 7; i++) { spots.push(north[i]); if (west[i]) spots.push(west[i]); }
+  for (let i = 0; i < north.length; i++) { spots.push(north[i]); if (west[i]) spots.push(west[i]); }
   slots.forEach((slot, i) => { if (spots[i]) Object.assign(slot, spots[i]); });
 }
 
