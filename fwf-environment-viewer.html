@@ -502,14 +502,24 @@ const ENV_CROWD_SEATS = {
     ...[-4.55, -3.5, -2.45, -1.75, 1.75, 2.45, 3.5, 4.55].map(z => ({ x: -7.9, z, baseY: 1.56, ry: Math.PI / 2, envScale: 0.66 })),
   ],
   garden: [
-    ...[-5.6, -3.95, -2.3, -0.65, 1.0, 2.65, 4.3, 5.95, 7.6].map(x => ({ x, z: -8.7, baseY: 0, ry: 0, envScale: 0.8 })),
-    ...[-5.9, -4.35, -2.8, -1.95, 1.95, 2.8, 4.35, 5.9].map(z => ({ x: -10.9, z, baseY: 0, ry: Math.PI / 2, envScale: 0.8 })),
+    ...[-4.2, -1.4, 1.4, 4.2, 7.0].map(x => ({ x, z: -8.7, baseY: 0, ry: 0, envScale: 0.8 })),
+    ...[-4.6, -2.6, 2.6, 4.6].map(z => ({ x: -10.9, z, baseY: 0, ry: Math.PI / 2, envScale: 0.8 })),
+    ...[-5.2, -2.6, 0, 2.6, 5.2].map(z => ({ x: 10.9, z, baseY: 0, ry: -Math.PI / 2, envScale: 0.8 })),
+    ...[-5.6, 0, 5.6].map(x => ({ x, z: 8.7, baseY: 0, ry: Math.PI, envScale: 0.8 })),
   ],
 };
 // Interleave north/west like the game so manifest order spreads across both.
 function envCrowdSeats(env) {
-  const all = ENV_CROWD_SEATS[env], north = all.slice(0, 9), west = all.slice(9), spots = [];
-  for (let i = 0; i < north.length; i++) { spots.push(north[i]); if (west[i]) spots.push(west[i]); }
+  const all = ENV_CROWD_SEATS[env];
+  const sides = env === 'garden'
+    ? [all.slice(0, 5), all.slice(5, 9), all.slice(9, 14), all.slice(14)]
+    : [all.slice(0, 9), all.slice(9)];
+  const spots = [];
+  for (let i = 0; spots.length < all.length; i++) {
+    let added = false;
+    for (const side of sides) if (side[i]) { spots.push(side[i]); added = true; }
+    if (!added) break;
+  }
   return spots;
 }
 function buildCrowd(g, envSeats) {
@@ -860,6 +870,7 @@ function buildGarden() {
   const g = new THREE.Group();
   const W = 17.6, D = 13.2, HX = W / 2, HZ = D / 2;
   floorPlane(g, W + 14, D + 12, segTexMat('assets/textures/garden-grass.webp', 0x4a7c3a, [5, 4]), 0.01);
+  floorPlane(g, 180, 180, segMat(0x4a7c3a), -0.03); // ground skirt, no blue beneath
   const fenceM = segTexMat('assets/textures/garden-fence.webp', 0xf2ede2, [6, 1]);
   const soilM = segMat(0x4a3220), trunkM = segMat(0x5a4632), leafM = segMat(0x3d7a2e);
   const fenceSide = (w, x, z, ry) => {
@@ -921,7 +932,7 @@ function buildGarden() {
   g.add(sun, sun.target);
   propCups(g, 5.4, 1.55, -3.1, -0.3);  label('garden', 'Cup pyramid', 5.4, 3.0, -3.1);
   propPlant(g, -6.7, 4.5, 1.15);       label('garden', 'Potted plant', -6.7, 2.9, 4.5);
-  propBoxes(g, -6.5, -4.5, 0.4, 0.9);  label('garden', 'Cardboard boxes', -6.5, 3.2, -4.5);
+  propBoxes(g, -3.6, -4.3, 0.4, 0.9);  label('garden', 'Cardboard boxes', -3.6, 3.2, -4.3);
   propChair(g, 6.3, 1.8, -0.4);        label('garden', 'Folding chair', 6.3, 2.2, 1.8);
   propCrate(g, 6.6, -5.0, -0.15, 1.5); label('garden', 'Wooden crate', 6.6, 2.3, -5.0);
   buildCrowd(g, envCrowdSeats('garden'));

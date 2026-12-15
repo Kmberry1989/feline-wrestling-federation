@@ -1495,12 +1495,15 @@ const crowdGroup = new THREE.Group();
 crowdGroup.name = 'crowd';
 scene.add(crowdGroup);
 // (Back-row crowd dots + camera flashes removed Dec 13 — photo people only.)
+const arenaTiers = [];
 {
   // Tiered bowl suggestion: two dark open cylinders the crowd sits in.
+  // Hidden outside arena — they showed as a black shell over the garden
+  // with sky-blue beneath it (Kyle Dec 14).
   for (const [r, y, h] of [[9.5 * S, 1.2 * S, 2.2 * S], [13.5 * S, 3.0 * S, 2.6 * S]]) {
     const tier = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 48, 1, true), M.tier);
     tier.position.y = y;
-    crowdGroup.add(tier);
+    crowdGroup.add(tier); arenaTiers.push(tier);
   }
 }
 
@@ -2317,6 +2320,12 @@ function _spawnPiece(prop, def, dir) {
 
 function breakProp(prop, hitPos, hitDir) {
   if (!prop || prop.broken) return false;
+  if (prop.shakeOnly) { // tree: solid, shakes leaves loose, never falls
+    spawnDebrisBurst(hitPos || prop.pos, prop.burst, prop.burstN || 26);
+    for (const def of prop.pieces.slice(0, 4)) _spawnPiece(prop, def, hitDir || new CANNON.Vec3(1, 0, 0));
+    if (prop.onBreak) prop.onBreak();
+    return true;
+  }
   prop.broken = true;
   prop.group.visible = false;
   world.removeBody(prop.body);
@@ -2693,8 +2702,8 @@ function addGardenAtmosphere(g, HX, HZ, gate, blooms) {
   g.add(a.pollen.points);
   // Swaying grass tufts (instanced cones, one draw).
   const TUFTS = 160;
-  a.tufts = new THREE.InstancedMesh(new THREE.ConeGeometry(0.16, 0.42, 6),
-    new THREE.MeshStandardMaterial({ color: 0x4e8a38, roughness: 1 }), TUFTS);
+  a.tufts = new THREE.InstancedMesh(grassTuftGeometry(),
+    new THREE.MeshStandardMaterial({ color: 0x4e8a38, roughness: 1, side: THREE.DoubleSide }), TUFTS);
   a.tuftBase = [];
   for (let i = 0; i < TUFTS; i++) {
     a.tuftBase.push({
@@ -2871,6 +2880,252 @@ function updateAtmosphere(elapsed, dt) {
 // fridge, stove, sink, pendant lights. North/west walls full height;
 // south/east are cutaway half-walls so the broadcast camera sees in.
 // door: 'west' (match entrance) | 'south' (hub hall entry, SW corner).
+// ===========================================================================
+// 3D plants (Kyle, Dec 14): real procedural geometry — branched tree with
+// layered foliage, rose bushes, flower beds, blade grass tufts (not cones),
+// hedge, sunflowers, hanging baskets. Potted plant untouched (Kyle: good).
+// GLB slots: assets/plants/plant-<name>.glb — if present, its `whole` node
+// replaces the procedural whole; missing file keeps procedural (fallback).
+// Breakable via destructible system (whole hides, leaf/petal pieces scatter);
+// tree is solid + shake-only (leaf burst, never falls).
+// ===========================================================================
+const PLANT_MATS = {
+  trunk: new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 }),
+  bark: new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1 }),
+  leaf: new THREE.MeshStandardMaterial({ color: 0x3d7a2e, roughness: 0.95, flatShading: true }),
+  leafDark: new THREE.MeshStandardMaterial({ color: 0x2e5c24, roughness: 0.95, flatShading: true }),
+  leafLight: new THREE.MeshStandardMaterial({ color: 0x5a9a3e, roughness: 0.9, flatShading: true }),
+  stem: new THREE.MeshStandardMaterial({ color: 0x2f6b2a, roughness: 0.95 }),
+  soil: ENV_MATS.soil,
+  petal: [0xe84a7a, 0xf5b301, 0xffffff, 0xb565d8, 0xe8641b].map(c =>
+    new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, side: THREE.DoubleSide })),
+  sunflower: new THREE.MeshStandardMaterial({ color: 0xf7b500, roughness: 0.7, side: THREE.DoubleSide }),
+  seed: new THREE.MeshStandardMaterial({ color: 0x4a2c14, roughness: 1 }),
+  basket: new THREE.MeshStandardMaterial({ color: 0x7a5a38, roughness: 0.95, side: THREE.DoubleSide }),
+};
+let _plantSeed = 13;
+const _prnd = () => { _plantSeed = (_plantSeed * 16807) % 2147483647; return _plantSeed / 2147483647; };
+function _foliageBlob(r, mat) {
+  const geo = new THREE.IcosahedronGeometry(r, 1);
+  const pos = geo.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = 1 + (Math.sin(v.x * 12.9 + v.y * 7.7 + v.z * 9.1) * 0.5) * 0.22;
+    pos.setXYZ(i, v.x * n, v.y * n * 0.82, v.z * n);
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, mat || PLANT_MATS.leaf);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+function _leafCard(len, mat) {
+  const m = new THREE.Mesh(_leafGeometry(), mat || PROP_MATS.foliage);
+  m.scale.setScalar(len); m.castShadow = true;
+  return m;
+}
+function _flowerHead(r, mat) {
+  const g = new THREE.Group();
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2;
+    const p = _leafCard(r * 1.6, mat);
+    p.position.set(Math.cos(a) * r * 0.55, 0, Math.sin(a) * r * 0.55);
+    p.rotation.set(-Math.PI / 2 + 0.5, 0, -a);
+    g.add(p);
+  }
+  const c = new THREE.Mesh(new THREE.SphereGeometry(r * 0.42, 10, 8), PLANT_MATS.sunflower);
+  c.scale.y = 0.6; c.castShadow = true; g.add(c);
+  return g;
+}
+function _stemTo(g, x0, y0, z0, x1, y1, z1, r = 0.025) {
+  const a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, y1, z1);
+  const len = a.distanceTo(b);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.7, r, len, 6), PLANT_MATS.stem);
+  m.position.copy(a).lerp(b, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+  m.castShadow = true; g.add(m); return m;
+}
+const _plantGLTF = new GLTFLoader();
+const PLANT_SLOTS = {}; // name -> loaded whole template or null
+function plantSlot(name, group) {
+  // Swap procedural children for GLB `whole` when the slot file exists.
+  const apply = (tpl) => {
+    if (!tpl || group.userData.glbApplied) return;
+    group.userData.glbApplied = true;
+    group.clear();
+    group.add(tpl.clone(true));
+  };
+  if (name in PLANT_SLOTS) { apply(PLANT_SLOTS[name]); return group; }
+  // Manifest gates loading: procedural plants show until Kyle drops a GLB
+  // in assets/plants/ and lists its name in manifest.json (no 404 spam).
+  fetch('assets/plants/manifest.json').then(r => r.ok ? r.json() : { enabled: [] })
+    .then(man => { if (!(man.enabled || []).includes(name)) { PLANT_SLOTS[name] = null; return; }
+  _plantGLTF.load(`assets/plants/plant-${name}.glb`, (gltf) => {
+    let whole = gltf.scene.getObjectByName('whole') || gltf.scene;
+    whole.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    PLANT_SLOTS[name] = whole;
+    document.querySelectorAll(`[data-plant-slot="${name}"]`);
+    for (const grp of (PLANT_SLOT_GROUPS[name] || [])) {
+      if (!grp.userData.glbApplied) { grp.userData.glbApplied = true; grp.clear(); grp.add(whole.clone(true)); }
+    }
+  }, undefined, () => { PLANT_SLOTS[name] = null; }); }).catch(() => { PLANT_SLOTS[name] = null; });
+  (PLANT_SLOT_GROUPS[name] = PLANT_SLOT_GROUPS[name] || []).push(group);
+  return group;
+}
+const PLANT_SLOT_GROUPS = {};
+function _plantPieces(n, mat, spread = 0.5, y0 = 0.5, petalMat = null) {
+  const pieces = [];
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2;
+    pieces.push(_boxPiece(0.5, 0.03, 0.3, (petalMat && i % 3 === 0) ? petalMat : mat,
+      [Math.cos(a) * spread * _prnd(), y0 + _prnd() * 0.6, Math.sin(a) * spread * _prnd()], 0.05, 0.6, 0.9));
+  }
+  return pieces;
+}
+function buildTree3D() {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.52, 4.6, 10), PLANT_MATS.trunk);
+  trunk.position.y = 2.3; trunk.castShadow = true; g.add(trunk);
+  for (let i = 0; i < 5; i++) { // root flare
+    const a = i / 5 * Math.PI * 2;
+    const root = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.9, 6), PLANT_MATS.bark);
+    root.position.set(Math.cos(a) * 0.42, 0.28, Math.sin(a) * 0.42);
+    root.rotation.set(Math.sin(a) * 0.7, 0, -Math.cos(a) * 0.7); root.castShadow = true; g.add(root);
+  }
+  const branchEnds = [[0, 5.6, 0, 2.0], [-1.4, 5.0, 0.4, 1.45], [1.35, 5.1, -0.4, 1.5], [0.2, 6.7, 0.3, 1.35], [-0.7, 6.1, -0.7, 1.1], [0.9, 6.2, 0.7, 1.05]];
+  for (const [x, y, z, r] of branchEnds) {
+    _stemTo(g, 0, 3.9, 0, x * 0.75, y - r * 0.45, z * 0.75, 0.13).material = PLANT_MATS.bark;
+    const blob = _foliageBlob(r, _prnd() > 0.5 ? PLANT_MATS.leaf : PLANT_MATS.leafDark);
+    blob.position.set(x, y, z); g.add(blob);
+    for (let i = 0; i < 5; i++) { // leaf cards on canopy surface
+      const a = _prnd() * Math.PI * 2, card = _leafCard(0.65);
+      card.position.set(x + Math.cos(a) * r * 0.85, y + (_prnd() - 0.5) * r, z + Math.sin(a) * r * 0.85);
+      card.rotation.set(_prnd() * 2, _prnd() * 6, _prnd() * 2); g.add(card);
+    }
+  }
+  return { g: plantSlot('tree', g), pieces: _plantPieces(10, PROP_MATS.foliage, 1.4, 4.6),
+    bodyH: [0.5, 2.3, 0.5], bodyY: 2.3 };
+}
+function buildRoseBush() {
+  const g = new THREE.Group();
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2, x = Math.cos(a) * 0.32, z = Math.sin(a) * 0.32;
+    _stemTo(g, 0, 0, 0, x, 0.55 + _prnd() * 0.3, z, 0.03);
+    const blob = _foliageBlob(0.34, i % 2 ? PLANT_MATS.leafDark : PLANT_MATS.leaf);
+    blob.position.set(x, 0.6, z); g.add(blob);
+  }
+  const top = _foliageBlob(0.42); top.position.y = 0.88; g.add(top);
+  for (let i = 0; i < 9; i++) {
+    const a = _prnd() * Math.PI * 2;
+    const rose = _flowerHead(0.11, PLANT_MATS.petal[i % PLANT_MATS.petal.length]);
+    rose.position.set(Math.cos(a) * 0.5, 0.55 + _prnd() * 0.55, Math.sin(a) * 0.5);
+    rose.rotation.x = -0.7; g.add(rose);
+  }
+  return { g: plantSlot('rose-bush', g), pieces: _plantPieces(8, PROP_MATS.foliage, 0.45, 0.6, PLANT_MATS.petal[0]),
+    bodyH: [0.55, 0.55, 0.55], bodyY: 0.55 };
+}
+function buildFlowerBedSeg() { // 2 m segment, tiled along beds
+  const g = new THREE.Group();
+  const soil = _mesh(new THREE.BoxGeometry(2.0, 0.42, 1.15), PLANT_MATS.soil, 0, 0.21, 0); g.add(soil);
+  for (let i = 0; i < 7; i++) {
+    const x = -0.85 + i * 0.28, z = (_prnd() - 0.5) * 0.7, h = 0.75 + _prnd() * 0.35;
+    _stemTo(g, x, 0.4, z, x + (_prnd() - 0.5) * 0.2, h, z, 0.022);
+    for (let j = 0; j < 3; j++) {
+      const leaf = _leafCard(0.42);
+      leaf.position.set(x, 0.45 + j * 0.16, z);
+      leaf.rotation.set(-0.6, _prnd() * 6.3, 0.4); g.add(leaf);
+    }
+    const head = _flowerHead(0.14, PLANT_MATS.petal[i % PLANT_MATS.petal.length]);
+    head.position.set(x, h + 0.05, z); head.rotation.x = -0.45; g.add(head);
+    const blob = _foliageBlob(0.24, PLANT_MATS.leafDark); blob.position.set(x + 0.12, 0.5, z + 0.15); g.add(blob);
+  }
+  return { g: plantSlot('flower-bed', g),
+    pieces: [..._plantPieces(7, PROP_MATS.foliage, 0.8, 0.7, PLANT_MATS.petal[1]),
+      _boxPiece(1.9, 0.4, 1.05, PLANT_MATS.soil, [0, 0.21, 0], 0.8)],
+    bodyH: [1.0, 0.5, 0.58], bodyY: 0.5 };
+}
+function buildHedge() { // 2.2 m segment
+  const g = new THREE.Group();
+  for (let i = 0; i < 5; i++) {
+    const blob = _foliageBlob(0.52, i % 2 ? PLANT_MATS.leafDark : PLANT_MATS.leaf);
+    blob.position.set(-0.88 + i * 0.44, 0.62, (_prnd() - 0.5) * 0.15);
+    blob.scale.y = 1.15; g.add(blob);
+  }
+  for (let i = 0; i < 14; i++) {
+    const card = _leafCard(0.4);
+    card.position.set(-1 + _prnd() * 2, 0.4 + _prnd() * 0.7, 0.42);
+    card.rotation.set(_prnd() * 2, _prnd() * 6, 0); g.add(card);
+  }
+  return { g: plantSlot('hedge', g), pieces: _plantPieces(8, PROP_MATS.foliage, 0.9, 0.7),
+    bodyH: [1.1, 0.65, 0.5], bodyY: 0.65 };
+}
+function buildSunflower() {
+  const g = new THREE.Group(), H = 2.3;
+  _stemTo(g, 0, 0, 0, 0.12, H, 0, 0.04);
+  for (let i = 0; i < 5; i++) {
+    const leaf = _leafCard(0.75);
+    leaf.position.set(0.05, 0.5 + i * 0.36, 0);
+    leaf.rotation.set(-0.5, i * 2.4, 0.5); g.add(leaf);
+  }
+  const head = new THREE.Group(); head.position.set(0.14, H + 0.12, 0); head.rotation.set(0.5, 0.4, 0);
+  for (let i = 0; i < 14; i++) {
+    const a = i / 14 * Math.PI * 2, p = _leafCard(0.42, PLANT_MATS.sunflower);
+    p.position.set(Math.cos(a) * 0.3, Math.sin(a) * 0.3, -0.02);
+    p.rotation.z = a; head.add(p);
+  }
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.12, 18), PLANT_MATS.seed);
+  disc.rotation.x = Math.PI / 2; disc.castShadow = true; head.add(disc);
+  g.add(head);
+  return { g: plantSlot('sunflower', g),
+    pieces: [..._plantPieces(5, PROP_MATS.foliage, 0.3, 1.2, PLANT_MATS.sunflower),
+      _cylPiece(0.3, 0.34, 0.12, PLANT_MATS.seed, [0.14, H + 0.12, 0], 0.15, 0.4, 0.8)],
+    bodyH: [0.35, 1.2, 0.35], bodyY: 1.2 };
+}
+function buildHangingBasket() {
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const a = i / 3 * Math.PI * 2;
+    _stemTo(g, Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0, 0.85, 0, 0.015).material = PLANT_MATS.bark;
+  }
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), PLANT_MATS.basket);
+  bowl.castShadow = true; g.add(bowl);
+  const top = _foliageBlob(0.44, PLANT_MATS.leafLight); top.position.y = 0.14; top.scale.y = 0.6; g.add(top);
+  for (let i = 0; i < 8; i++) { // trailing vines + blooms
+    const a = i / 8 * Math.PI * 2, x = Math.cos(a) * 0.46, z = Math.sin(a) * 0.46;
+    _stemTo(g, x * 0.7, 0.1, z * 0.7, x, -0.55 - _prnd() * 0.3, z, 0.018);
+    const head = _flowerHead(0.1, PLANT_MATS.petal[i % PLANT_MATS.petal.length]);
+    head.position.set(x, -0.5, z); g.add(head);
+    const leaf = _leafCard(0.36); leaf.position.set(x, -0.25, z); leaf.rotation.set(0.8, a, 0); g.add(leaf);
+  }
+  return { g: plantSlot('hanging-basket', g), pieces: _plantPieces(7, PROP_MATS.foliage, 0.4, 0, PLANT_MATS.petal[0]),
+    bodyH: [0.5, 0.55, 0.5], bodyY: 0 };
+}
+function buildGrassTuftClump() {
+  const g = new THREE.Group();
+  for (let i = 0; i < 16; i++) {
+    const a = _prnd() * Math.PI * 2, blade = _leafCard(0.55 + _prnd() * 0.3, PLANT_MATS.leafLight);
+    blade.position.set(Math.cos(a) * 0.18, 0.22, Math.sin(a) * 0.18);
+    blade.rotation.set(-1.15 + _prnd() * 0.5, a, 0); g.add(blade);
+  }
+  return { g: plantSlot('grass-tuft', g), pieces: _plantPieces(6, PROP_MATS.foliage, 0.3, 0.3),
+    bodyH: [0.4, 0.3, 0.4], bodyY: 0.3 };
+}
+function grassTuftGeometry() { // merged bent blades for instancing (not cones)
+  const pos = [], norm = [], idx = []; let vi = 0;
+  for (let i = 0; i < 9; i++) {
+    const a = i / 9 * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+    const px = -dz * 0.045, pz = dx * 0.045, h = 0.34 + (i % 3) * 0.09, lean = 0.13 + (i % 4) * 0.04;
+    pos.push(-px, 0, -pz, px, 0, pz, dx * lean * 0.5 - px * 0.5, h * 0.6, dz * lean * 0.5 - pz * 0.5,
+      dx * lean, h, dz * lean);
+    for (let j = 0; j < 4; j++) norm.push(dx, 0.4, dz);
+    idx.push(vi, vi + 1, vi + 2, vi + 1, vi + 3, vi + 2); vi += 4;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  geo.setIndex(idx);
+  return geo;
+}
+
 function buildKitchen(cx, cz, door, bodies) {
   const g = new THREE.Group(); g.position.set(cx, 0, cz);
   const W = 17.6, D = 13.2, HX = W / 2, HZ = D / 2;
@@ -3002,6 +3257,11 @@ function buildGarden(cx, cz, gate, bodies) {
   const W = 17.6, D = 13.2, HX = W / 2, HZ = D / 2;
   const lawn = new THREE.Mesh(new THREE.PlaneGeometry(W + 14, D + 12), ENV_MATS.grass);
   lawn.rotation.x = -Math.PI / 2; lawn.position.y = 0.01; lawn.receiveShadow = true; g.add(lawn);
+  // Ground skirt to horizon: lawn edge used to reveal sky-blue background
+  // beneath/around the garden (Kyle Dec 14). Grass-green, fog fades it.
+  const skirt = new THREE.Mesh(new THREE.CircleGeometry(90, 40),
+    new THREE.MeshStandardMaterial({ color: 0x4a7c3a, roughness: 1 }));
+  skirt.rotation.x = -Math.PI / 2; skirt.position.y = -0.03; g.add(skirt);
   const fenceSide = (w, x, z, ry) => {
     const f = _envPlane(g, w, 2.4, x, 1.2, z, ENV_MATS.fence, ry);
     f.material = ENV_MATS.fence;
@@ -3024,29 +3284,32 @@ function buildGarden(cx, cz, gate, bodies) {
   _envBox(g, 0.28, 3.1, 0.28, gx, 1.55, -1.65, ENV_MATS.trunk);
   _envBox(g, 0.28, 3.1, 0.28, gx, 1.55, 1.65, ENV_MATS.trunk);
   _envBox(g, 0.24, 0.3, 3.6, gx, 3.15, 0, ENV_MATS.trunk);
-  // Flower beds along north + south fence: soil strip, leaf blobs, blooms.
-  const bloomCols = [0xe84a7a, 0xf5b301, 0xffffff, 0xb565d8, 0xe8641b];
+  // 3D plants (Kyle Dec 14): breakable flower-bed segments, rose bushes,
+  // hedge, sunflowers, hanging baskets, grass clumps; tree shake-only.
+  // Match garden plants are envOnly; hub copies always live in hub group.
   const gardenBlooms = [];
-  let seed = 7;
-  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  for (const bz of [-HZ + 0.65, HZ - 0.65]) {
-    _envBox(g, W - 2.4, 0.42, 1.15, 0, 0.21, bz, ENV_MATS.soil);
-    for (let i = 0; i < 26; i++) {
-      const fx = -HX + 1.4 + rnd() * (W - 2.8), fz = bz + (rnd() - 0.5) * 0.8;
-      const blob = new THREE.Mesh(new THREE.SphereGeometry(0.3 + rnd() * 0.16, 10, 8), ENV_MATS.leafBall);
-      blob.position.set(fx, 0.55, fz); blob.castShadow = true; g.add(blob);
-      const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6),
-        new THREE.MeshStandardMaterial({ color: bloomCols[i % bloomCols.length], roughness: 0.7 }));
-      bloom.position.set(fx + (rnd() - 0.5) * 0.3, 0.85 + rnd() * 0.15, fz); g.add(bloom); gardenBlooms.push(bloom);
-    }
-  }
-  // Tree (NW): trunk + layered foliage balls.
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.5, 4.6, 12), ENV_MATS.trunk);
-  trunk.position.set(-6.8, 2.3, -4.4); trunk.castShadow = true; g.add(trunk);
-  for (const [ox, oy, oz, r] of [[0, 5.6, 0, 2.1], [-1.3, 4.9, 0.4, 1.5], [1.3, 5.0, -0.4, 1.55], [0.2, 6.7, 0.3, 1.4]]) {
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), ENV_MATS.leafBall);
-    ball.position.set(-6.8 + ox, oy, -4.4 + oz); ball.castShadow = true; g.add(ball);
-  }
+  const plantSet = { group: g, origin: new THREE.Vector3(cx, 0, cz) };
+  const plantExtra = bodies ? { envOnly: 'garden' } : {};
+  const addPlant = (id, name, built, x, y, z, rotY, burst, extra = {}) =>
+    setProp(plantSet, id, name, x, y, z, rotY, built.g, built.pieces, built.bodyH, built.bodyY,
+      'break-cups', burst, { threshold: 1.6, hard: 3.2, burstN: 26, bodyY: built.bodyY, ...plantExtra, ...extra });
+  const tag = bodies ? 'garden' : 'hub-garden';
+  for (const [side, bz] of [['n', -HZ + 0.65], ['s', HZ - 0.65]])
+    for (let i = 0; i < 6; i++)
+      addPlant(`${tag}-bed-${side}${i}`, 'Flower bed', buildFlowerBedSeg(), -6.25 + i * 2.5, 0, bz, 0, 0xe84a7a);
+  addPlant(`${tag}-tree`, 'Tree', buildTree3D(), -6.8, 0, -4.4, 0, 0x3d7a2e,
+    { shakeOnly: true, threshold: 2.2, hard: 4 });
+  for (const [i, x, z] of [[0, 7.9, -5.3], [1, -7.9, 5.3], [2, 7.9, 5.3], [3, -7.9, -1.9]])
+    addPlant(`${tag}-rose-${i}`, 'Rose bush', buildRoseBush(), x, 0, z, i * 1.3, 0xe84a7a);
+  for (let i = 0; i < 3; i++)
+    addPlant(`${tag}-hedge-${i}`, 'Hedge', buildHedge(), 8.15, 0, -2.6 + i * 2.6, Math.PI / 2, 0x2e5c24);
+  for (const [i, x, z] of [[0, 6.9, -5.2], [1, 6.1, -5.35], [2, -6.0, 5.35]])
+    addPlant(`${tag}-sunflower-${i}`, 'Sunflower', buildSunflower(), x, 0, z, -0.5 + i * 0.4, 0xf7b500);
+  for (const [i, dz] of [[0, -1.65], [1, 1.65]])
+    addPlant(`${tag}-basket-${i}`, 'Hanging basket', buildHangingBasket(), gx, 2.35, dz, 0, 0xe84a7a);
+  for (const [i, x, z] of [[0, -4.5, 2.5], [1, 3.5, -3.5], [2, 0.5, 4.2], [3, -2.5, -2.8], [4, 5.5, 3.8], [5, -6.2, 0.8]])
+    addPlant(`${tag}-tuft-${i}`, 'Grass tuft', buildGrassTuftClump(), x, 0, z, i, 0x5a9a3e,
+      { threshold: 1.0, hard: 2.0 });
   // Cat tree (SE): sisal posts + carpet platforms + hidey box.
   const carpet = new THREE.MeshStandardMaterial({ color: 0x8a7a68, roughness: 1 });
   _envBox(g, 1.7, 0.16, 1.7, 6.6, 0.08, 4.5, carpet);
@@ -3126,7 +3389,6 @@ function buildGarden(cx, cz, gate, bodies) {
   }
   _envBody(bodies, (W - 2.4) / 2, 0.3, 0.6, cx, 0.3, cz - HZ + 0.65);
   _envBody(bodies, (W - 2.4) / 2, 0.3, 0.6, cx, 0.3, cz + HZ - 0.65);
-  _envBody(bodies, 0.5, 2.3, 0.5, cx - 6.8, 2.3, cz - 4.4);   // tree trunk
   _envBody(bodies, 0.85, 1.8, 0.85, cx + 6.6, 1.8, cz + 4.5); // cat tree
   _envBody(bodies, 0.55, 0.8, 0.55, cx + 5.4, 0.8, cz - 3.1); // birdbath
   addGardenAtmosphere(g, HX, HZ, gate, gardenBlooms);
@@ -3145,10 +3407,18 @@ gardenGroup.name = 'gardenArena'; gardenGroup.visible = false; scene.add(gardenG
 // island / birdbath).
 const ENV_PROP_LAYOUT = {
   kitchen: { cups: [0, 1.57, 0], plant: [-6.7, 0, 4.4], boxes: [6.5, 0, 4.6], chair: [5.9, 0, -4.5], crate: [-6.5, 0, -4.6], table: null, trophy: null },
-  garden: { cups: [5.4, 1.55, -3.1], plant: [-6.7, 0, 4.5], boxes: [-6.5, 0, -4.5], chair: [6.3, 0, 1.8], crate: [6.6, 0, -5.0], table: null, trophy: null },
+  garden: { cups: [5.4, 1.55, -3.1], plant: [-6.7, 0, 4.5], boxes: [-3.6, 0, -4.3], chair: [6.3, 0, 1.8], crate: [6.6, 0, -5.0], table: null, trophy: null },
 };
 function layoutEnvProps(env) {
   for (const prop of DESTRUCTIBLES) {
+    if (prop.envOnly) { // garden plants: only live in their environment
+      const on = env === prop.envOnly;
+      prop._envHidden = !on;
+      prop.group.visible = on && !prop.broken;
+      if (on && !prop.broken && !world.bodies.includes(prop.body)) world.addBody(prop.body);
+      if (!on && world.bodies.includes(prop.body)) world.removeBody(prop.body);
+      continue;
+    }
     if (prop.set) continue; // set/hub copies keep their places
     if (!prop._home) prop._home = { x: prop.pos.x, y: 0, z: prop.pos.z };
     const spot = env === 'arena' ? [prop._home.x, prop._home.y, prop._home.z]
@@ -3188,7 +3458,7 @@ function layoutEnvCrowd(env) {
     for (const slot of slots) Object.assign(slot, slot._home);
     return;
   }
-  const north = [], west = [];
+  const north = [], west = [], east = [], south = [];
   if (env === 'kitchen') {
     // 17 people: north 9 (4 west of sink + 5 between sink and stove,
     // ~1.1 m spacing), west 8 (4 per counter segment, door gap clear).
@@ -3197,15 +3467,24 @@ function layoutEnvCrowd(env) {
     for (const z of [-4.55, -3.5, -2.45, -1.75, 1.75, 2.45, 3.5, 4.55])
       west.push({ x: -7.9, z, baseY: 1.56, a: Math.PI, row: 0, envScale: 0.66 });
   } else {
-    // 17 people: north 9 behind the fence (east of the tree), west 8
-    // (4 per fence segment, gate gap clear).
-    for (const x of [-5.6, -3.95, -2.3, -0.65, 1.0, 2.65, 4.3, 5.95, 7.6])
+    // 17 people spread all four fence sides (Kyle Dec 14): north 5
+    // (east of tree), west 4 (gate gap clear), east 5, south 3.
+    for (const x of [-4.2, -1.4, 1.4, 4.2, 7.0])
       north.push({ x, z: -8.7, baseY: 0, a: -Math.PI / 2, row: 0, envScale: 0.8 });
-    for (const z of [-5.9, -4.35, -2.8, -1.95, 1.95, 2.8, 4.35, 5.9])
+    for (const z of [-4.6, -2.6, 2.6, 4.6])
       west.push({ x: -10.9, z, baseY: 0, a: Math.PI, row: 0, envScale: 0.8 });
+    for (const z of [-5.2, -2.6, 0, 2.6, 5.2])
+      east.push({ x: 10.9, z, baseY: 0, a: 0, row: 0, envScale: 0.8 });
+    for (const x of [-5.6, 0, 5.6])
+      south.push({ x, z: 8.7, baseY: 0, a: Math.PI / 2, row: 0, envScale: 0.8 });
   }
   const spots = [];
-  for (let i = 0; i < north.length; i++) { spots.push(north[i]); if (west[i]) spots.push(west[i]); }
+  const sides = [north, west, east, south];
+  for (let i = 0; spots.length < slots.length; i++) {
+    let added = false;
+    for (const side of sides) if (side[i]) { spots.push(side[i]); added = true; }
+    if (!added) break;
+  }
   slots.forEach((slot, i) => { if (spots[i]) Object.assign(slot, spots[i]); });
 }
 
@@ -3217,6 +3496,7 @@ function setEnvironment(env) {
   gardenGroup.visible = env === 'garden';
   for (const grp of [ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, beltStandGroup, ledGroup]) grp.visible = !alt;
   floor.visible = !alt;
+  for (const t of arenaTiers) t.visible = !alt;
   for (const b of ARENA_BODIES) b.collisionFilterGroup = alt ? 0 : 1;
   for (const b of kitchenBodies) b.collisionFilterGroup = env === 'kitchen' ? 1 : 0;
   for (const b of gardenBodies) b.collisionFilterGroup = env === 'garden' ? 1 : 0;
@@ -9250,11 +9530,13 @@ function buildWornBelt(cat) {
     g.add(mesh);
     return mesh;
   };
-  // Centre plate, large, flat at the front of the ring.
-  flat(new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.12), gold), 0, 1.48, 0.02);
-  flat(new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.04), plate), 0, 1.48, 0.035);
+  // Centre plate, large, flat at the front of the ring. Ellipse discs,
+  // not planes — square plate planes showed as a square under the belt.
+  const disc = (w, h, mat) => { const m = new THREE.Mesh(new THREE.CircleGeometry(0.5, 40), mat); m.scale.set(w, h, 1); return m; };
+  flat(disc(1.4, 1.12, gold), 0, 1.48, 0.02);
+  flat(disc(1.3, 1.04, plate), 0, 1.48, 0.035);
   for (const sx of [-1, 1]) {
-    flat(new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.5), gold), sx * 0.85, 1.3, 0.025);
+    flat(disc(0.58, 0.5, gold), sx * 0.85, 1.3, 0.025);
     flat(new THREE.Mesh(new THREE.CircleGeometry(0.16, 24), gems), sx * 0.45, 1.3, 0.03);
   }
   g.visible = false;
@@ -10589,7 +10871,7 @@ function buildHub() {
   d = _setChair(); setProp(K, 'hub-kitchen-chair', 'Folding chair', 5.9, 0, -4.5, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
   d = _setPlant(); setProp(G, 'hub-garden-plant', 'Potted plant', -6.7, 0, 4.5, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-ceramic', 0x6b4a2f);
   d = _setCrate(1.5); setProp(G, 'hub-garden-crate', 'Wooden crate', 6.6, 0, -5.0, -0.15, d.g, d.pieces, d.bodyH, d.bodyY, 'break-wood', 0xa9803e);
-  d = _setBoxes(2, 1.3); setProp(G, 'hub-garden-boxes', 'Cardboard boxes', -6.5, 0, -4.5, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
+  d = _setBoxes(2, 1.3); setProp(G, 'hub-garden-boxes', 'Cardboard boxes', -3.6, 0, -4.3, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
   d = _setChair(); setProp(G, 'hub-garden-chair', 'Folding chair', 6.3, 0, 1.8, -0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
   d = _setCone(); setProp(G, 'hub-garden-cone', 'Traffic cone', -3.5, 0, 3.4, 0.7, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cups', 0xe8641b);
 }
