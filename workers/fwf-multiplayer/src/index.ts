@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { ROOM_TTL_MS, FORFEIT_MS, RECONNECT_SECONDS, cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, blankPlayer, blankState, nextAlarmAt } from './logic';
-import type { RoomState } from './logic';
+import { ROOM_TTL_MS, FORFEIT_MS, RECONNECT_SECONDS, cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, blankPlayer, blankState, nextAlarmAt, guestInputActive, snapActivity, snapRefFrom, idleExpired } from './logic';
+import type { RoomState, SnapRef } from './logic';
 
 // FWF multiplayer relay — online 1v1 for the Feline Wrestling Federation.
 //
@@ -12,7 +12,10 @@ import type { RoomState } from './logic';
 //   - lobby: room codes, player names, picked cats, and each player's BELT
 //     (the portable belt JSON from Belt Studio — the player's representation)
 //   - router: guest input packets -> host, host snapshots -> guest
-//   - referee: ready-up / start, 30-second disconnect forfeit, 2-hour TTL
+//   - referee: ready-up / start, 30-second disconnect forfeit, 2-hour TTL,
+//     1-minute idle-match timeout (no input from either player; packet
+//     streaming alone does not count — see logic.ts guestInputActive /
+//     snapActivity)
 // The host is authoritative for falls (pin / KO / count-out) and sends an
 // 'end' packet when its local sim ends the match; the relay records it and
 // broadcasts the final state. Each client records only its OWN win toward
@@ -34,7 +37,9 @@ import type { RoomState } from './logic';
 //     {type:'input', seq, move:{x,z,mag}, block, act}   // guest only
 //     {type:'snap', tick, cats:[...], pin, msg, falls, events:[...]}  // host only, ~10 Hz
 //     {type:'end', winner, how}                   // host only
-//   how is one of 'pin' | 'ko' | 'count-out' | 'forfeit'.
+//   how is one of 'pin' | 'ko' | 'count-out' | 'forfeit'. The relay also
+//   sends {type:'end', winner:null, how:'idle'} itself when the idle
+//   timeout fires; the client ends the match as a draw, no win credited.
 //   Late join is NOT supported: a room whose match started rejects new
 //   joins. Reconnect with the same token within 30 s IS supported.
 
@@ -43,6 +48,13 @@ export interface Env { ROOMS: DurableObjectNamespace<FwfRoom> }
 // Forwarding rate floor: snapshots run ~10 Hz, inputs ~15-60 Hz. Anything
 // faster than this is dropped, never queued — stale input is useless.
 const MIN_FORWARD_GAP_MS = 8;
+
+// lastInputAt is tracked in memory on every real input and persisted at
+// most this often (persisting per packet would itself burn quota). The
+// alarm may therefore fire up to this long before the true idle
+// deadline; the alarm handler rechecks against the in-memory value and
+// reschedules instead of ending the match early.
+const INPUT_PERSIST_GAP_MS = 5000;
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const randomId = (length: number) => Array.from(crypto.getRandomValues(new Uint8Array(length)), (n) => alphabet[n % alphabet.length]).join('');
@@ -92,6 +104,11 @@ export default {
 export class FwfRoom extends DurableObject<Env> {
   private statePromise: Promise<RoomState>;
   private lastForwardAt = new Map<string, number>();
+  // Idle-timeout tracking (in-memory; lastInputAt also persisted
+  // throttled so an evicted instance still has a recent value).
+  private lastInputAtMem: number | null = null;
+  private lastInputPersistAt = 0;
+  private snapRef: SnapRef | null = null;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.statePromise = ctx.blockConcurrencyWhile(async () => {
@@ -140,11 +157,34 @@ export class FwfRoom extends DurableObject<Env> {
   private async maybeStart(state: RoomState) {
     if (!shouldStartMatch(state, this.onlineTokens())) return false;
     state.startedAt = Date.now();
+    // Idle clock starts at match start: both players just readied up
+    // and MP start is instant (no entrances), so 1 minute to first
+    // input is the same rule as mid-match.
+    state.lastInputAt = state.startedAt;
+    this.lastInputAtMem = state.startedAt;
+    this.lastInputPersistAt = state.startedAt;
+    this.snapRef = null;
     await this.save(state);
     const start = JSON.stringify({ type: 'start', host: 0 });
     for (const ws of this.ctx.getWebSockets()) { try { ws.send(start); } catch {} }
     await this.broadcast(state);
+    await this.scheduleAlarm(state);
     return true;
+  }
+  // Record real player input (guest input content or host snapshot
+  // activity — never mere packet streaming). In memory every time;
+  // persisted + alarm pushed out at most every INPUT_PERSIST_GAP_MS.
+  private async noteInput(now: number) {
+    this.lastInputAtMem = now;
+    if (now - this.lastInputPersistAt < INPUT_PERSIST_GAP_MS) return;
+    this.lastInputPersistAt = now;
+    // Reload before writing so a concurrent transition (disconnect,
+    // end) saved since this message loaded state is not clobbered.
+    const state = await this.load();
+    if (state.startedAt === null || state.finished) return;
+    state.lastInputAt = now;
+    await this.save(state);
+    await this.scheduleAlarm(state);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -180,6 +220,7 @@ export class FwfRoom extends DurableObject<Env> {
       player.connected = true;
       player.disconnectedAt = null;
       await this.save(state);
+      await this.scheduleAlarm(state);
       server.send(JSON.stringify({ type: 'welcome', slot: player.slot, code: state.code, reconnectSeconds: RECONNECT_SECONDS }));
       await this.broadcast(state);
       return new Response(null, { status: 101, webSocket: client });
@@ -217,6 +258,10 @@ export class FwfRoom extends DurableObject<Env> {
     if (packet.type === 'input' && !state.finished && state.startedAt) {
       if (p.slot !== 1 || !other) return;
       if (typeof packet.seq !== 'number') return;
+      // Real guest input resets the idle clock; the 20 Hz idle stream
+      // (mag 0, no block, no act) does not. Counted before the rate
+      // floor: a dropped-for-rate act is still the player inputting.
+      if (guestInputActive(packet)) await this.noteInput(now);
       const last = this.lastForwardAt.get(p.token) || 0;
       if (now - last < MIN_FORWARD_GAP_MS) return;
       this.lastForwardAt.set(p.token, now);
@@ -228,6 +273,15 @@ export class FwfRoom extends DurableObject<Env> {
     if (packet.type === 'snap' && !state.finished && state.startedAt) {
       if (p.slot !== 0 || !other) return;
       if (typeof packet.tick !== 'number') return;
+      // Host input never crosses the relay; activity is read out of the
+      // snapshot content (see snapActivity). A static snapshot stream
+      // from a forgotten host tab does not reset the idle clock.
+      if (snapActivity(this.snapRef, packet)) {
+        this.snapRef = snapRefFrom(packet) ?? this.snapRef;
+        await this.noteInput(now);
+      } else if (!this.snapRef) {
+        this.snapRef = snapRefFrom(packet);
+      }
       const last = this.lastForwardAt.get(p.token) || 0;
       if (now - last < MIN_FORWARD_GAP_MS) return;
       this.lastForwardAt.set(p.token, now);
@@ -297,6 +351,31 @@ export class FwfRoom extends DurableObject<Env> {
         await this.broadcast(state);
         const endMsg = JSON.stringify({ type: 'end', winner, how: 'forfeit' });
         for (const ws of this.ctx.getWebSockets()) { try { ws.send(endMsg); } catch {} }
+      } else if (idleExpired(state, now, this.lastInputAtMem)) {
+        // 1 minute with no input from either player (Kyle, Dec 15,
+        // 2026): end the match as a draw and close the room so the
+        // tabs stop streaming. 'end' with winner null is the client's
+        // existing draw path (no belt win credited); it flips the
+        // client out of 'fighting' before the socket close arrives,
+        // so the close does not trigger its reconnect loop. Room
+        // state is kept until the TTL so a stray reconnect sees the
+        // finished state instead of an invalid token.
+        state.finished = true;
+        state.winner = null;
+        state.finishReason = 'idle';
+        await this.save(state);
+        const endMsg = JSON.stringify({ type: 'end', winner: null, how: 'idle' });
+        for (const ws of this.ctx.getWebSockets()) { try { ws.send(endMsg); } catch {} }
+        await this.broadcast(state);
+        for (const ws of this.ctx.getWebSockets()) { try { ws.close(1000, 'Idle timeout'); } catch {} }
+        await this.scheduleAlarm(state);
+        return;
+      } else if (this.lastInputAtMem !== null && (state.lastInputAt ?? 0) < this.lastInputAtMem) {
+        // Alarm fired on the throttled persisted value but real input
+        // is fresher in memory: correct the persisted value so the
+        // reschedule below uses the true idle deadline (and cannot
+        // refire in 1 s on a past-due stale deadline).
+        state.lastInputAt = this.lastInputAtMem;
       }
     }
     await this.save(state);

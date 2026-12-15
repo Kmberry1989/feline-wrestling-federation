@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, nextAlarmAt, ROOM_TTL_MS } from '../src/logic.js';
+import { cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, nextAlarmAt, guestInputActive, snapActivity, snapRefFrom, idleExpired, ROOM_TTL_MS, IDLE_MS } from '../src/logic.js';
 import type { RoomState } from '../src/logic.js';
 
 const belt = { v: 1, cat: 'Moxie', strap: 'crimson', plate: 'classic', finish: 'bronze', gem: 'ruby' } as const;
@@ -7,7 +7,7 @@ const belt = { v: 1, cat: 'Moxie', strap: 'crimson', plate: 'classic', finish: '
 function state(over: Partial<RoomState> = {}): RoomState {
   return {
     code: 'ABC123', createdAt: 1000,
-    players: [null, null], startedAt: null, finished: false, winner: null, finishReason: null,
+    players: [null, null], startedAt: null, lastInputAt: null, finished: false, winner: null, finishReason: null,
     ...over,
   };
 }
@@ -90,5 +90,120 @@ describe('nextAlarmAt', () => {
   it('fires in 1 s when everything is past due so expiry runs', () => {
     const s = state();
     expect(nextAlarmAt(s, 1000 + ROOM_TTL_MS + 5000)).toBe(1000 + ROOM_TTL_MS + 6000);
+  });
+  it('schedules the idle deadline mid-match, and input pushes it out', () => {
+    const s = state({ players: [player(0, true, 't0'), player(1, true, 't1')], startedAt: 4000, lastInputAt: 4000 });
+    expect(nextAlarmAt(s, 5000)).toBe(4000 + IDLE_MS);
+    const reset = state({ players: [player(0, true, 't0'), player(1, true, 't1')], startedAt: 4000, lastInputAt: 50_000 });
+    expect(nextAlarmAt(reset, 51_000)).toBe(50_000 + IDLE_MS);
+  });
+  it('fires in 1 s when the idle deadline is past due, even though the TTL is not', () => {
+    // Returning the TTL here would silently skip the idle finish and
+    // let a forgotten match stream for the full 2 hours.
+    const s = state({ players: [player(0, true, 't0'), player(1, true, 't1')], startedAt: 4000, lastInputAt: 4000 });
+    expect(nextAlarmAt(s, 4000 + IDLE_MS + 1)).toBe(4000 + IDLE_MS + 1001);
+  });
+  it('has no idle deadline in the lobby or after the finish', () => {
+    const lobby = state({ players: [player(0, true, 't0'), player(1, true, 't1')] });
+    expect(nextAlarmAt(lobby, 5000)).toBe(1000 + ROOM_TTL_MS);
+    const done = state({ players: [player(0, true, 't0'), player(1, true, 't1')], startedAt: 4000, lastInputAt: 4000, finished: true, finishReason: 'idle' });
+    expect(nextAlarmAt(done, 4000 + IDLE_MS + 1)).toBe(1000 + ROOM_TTL_MS);
+  });
+  it('forfeit deadline still wins when it is sooner than the idle deadline', () => {
+    const gone = player(1, true, 't1'); gone.disconnectedAt = 5000;
+    const s = state({ players: [player(0, true, 't0'), gone], startedAt: 4000, lastInputAt: 4000 });
+    expect(nextAlarmAt(s, 6000)).toBe(5000 + 30_000);
+  });
+});
+
+describe('idleExpired', () => {
+  it('expires at 1 minute with no input, not before', () => {
+    const s = state({ startedAt: 4000, lastInputAt: 10_000 });
+    expect(IDLE_MS).toBe(60_000);
+    expect(idleExpired(s, 10_000 + IDLE_MS - 1)).toBe(false);
+    expect(idleExpired(s, 10_000 + IDLE_MS)).toBe(true);
+  });
+  it('input resets the clock (fresher in-memory value wins over persisted)', () => {
+    const s = state({ startedAt: 4000, lastInputAt: 10_000 });
+    expect(idleExpired(s, 10_000 + IDLE_MS, 60_000)).toBe(false);
+    expect(idleExpired(s, 60_000 + IDLE_MS, 60_000)).toBe(true);
+  });
+  it('falls back to match start when no input was ever recorded', () => {
+    const s = state({ startedAt: 4000, lastInputAt: null });
+    expect(idleExpired(s, 4000 + IDLE_MS - 1)).toBe(false);
+    expect(idleExpired(s, 4000 + IDLE_MS)).toBe(true);
+  });
+  it('never expires in the lobby or after the finish', () => {
+    expect(idleExpired(state(), 10_000_000)).toBe(false);
+    const done = state({ startedAt: 4000, lastInputAt: 4000, finished: true });
+    expect(idleExpired(done, 4000 + IDLE_MS * 10)).toBe(false);
+  });
+});
+
+describe('guestInputActive', () => {
+  it('idle stream packets are not input', () => {
+    // The guest client sends this exact shape at 20 Hz while touching
+    // nothing; it must not reset the idle clock.
+    expect(guestInputActive({ type: 'input', seq: 5, move: { x: 0, z: 0, mag: 0 }, block: false, act: null })).toBe(false);
+    expect(guestInputActive({ type: 'input', seq: 6, move: { x: 0.1, z: 0, mag: 0.05 }, block: false, act: null })).toBe(false);
+  });
+  it('move, block, and acts are input', () => {
+    expect(guestInputActive({ move: { x: 1, z: 0, mag: 1 }, block: false, act: null })).toBe(true);
+    expect(guestInputActive({ move: { x: 0, z: 0, mag: 0 }, block: true, act: null })).toBe(true);
+    expect(guestInputActive({ move: { x: 0, z: 0, mag: 0 }, block: false, act: { kind: 'pounce', dx: 0, dz: 0, power: 1 } })).toBe(true);
+  });
+  it('garbage is not input', () => {
+    expect(guestInputActive(null)).toBe(false);
+    expect(guestInputActive({})).toBe(false);
+    expect(guestInputActive({ move: { mag: '1' } })).toBe(false);
+  });
+});
+
+describe('snapActivity', () => {
+  const cat = (slot: number, over: Record<string, unknown> = {}) => ({
+    slot, x: slot * 2, y: 0.5, z: 0, q: [0, 0, 0, 1], vx: 0, vy: 0, vz: 0,
+    hp: 250, state: 'in', blocking: false, grabbing: null, grabbedBy: null,
+    down: false, downTimer: 0, outTimer: 0, ...over,
+  });
+  const snap = (over: Record<string, unknown> = {}) => ({
+    type: 'snap', tick: 1, cats: [cat(0), cat(1)], pin: null, msg: 'Fight!', falls: 0, events: [], ...over,
+  });
+  it('a static snapshot stream is not activity, however long it runs', () => {
+    const ref = snapRefFrom(snap());
+    for (let tick = 2; tick < 700; tick++) {
+      expect(snapActivity(ref, snap({ tick }))).toBe(false);
+    }
+    // Timers and message text ticking over are not input either.
+    expect(snapActivity(ref, snap({ tick: 700, msg: '...', cats: [cat(0, { down: true, downTimer: 3.5 }), cat(1, { outTimer: 2 })] }))).toBe(false);
+  });
+  it('events and pins are activity', () => {
+    const ref = snapRefFrom(snap());
+    expect(snapActivity(ref, snap({ events: [{ seq: 1, kind: 'pounce', slot: 0 }] }))).toBe(true);
+    expect(snapActivity(ref, snap({ pin: { target: 1, by: 0, t: 0.5 } }))).toBe(true);
+  });
+  it('host blocking, grabbing, moving, jumping, turning, or drifting is activity', () => {
+    const ref = snapRefFrom(snap());
+    expect(snapActivity(ref, snap({ cats: [cat(0, { blocking: true }), cat(1)] }))).toBe(true);
+    expect(snapActivity(ref, snap({ cats: [cat(0, { grabbing: 1 }), cat(1)] }))).toBe(true);
+    expect(snapActivity(ref, snap({ cats: [cat(0, { vx: 3 }), cat(1)] }))).toBe(true);
+    expect(snapActivity(ref, snap({ cats: [cat(0, { vy: 2 }), cat(1)] }))).toBe(true);
+    expect(snapActivity(ref, snap({ cats: [cat(0, { q: [0, 0.26, 0, 0.966] }), cat(1)] }))).toBe(true); // ~30° turn
+    // Slow creep: each step is tiny, but drift against the reference adds up.
+    expect(snapActivity(ref, snap({ cats: [cat(0, { x: 0.05 }), cat(1)] }))).toBe(false);
+    expect(snapActivity(ref, snap({ cats: [cat(0, { x: 0.2 }), cat(1)] }))).toBe(true);
+  });
+  it('hp, state, and falls changes are activity; guest-cat motion alone is not', () => {
+    const ref = snapRefFrom(snap());
+    expect(snapActivity(ref, snap({ cats: [cat(0), cat(1, { hp: 240 })] }))).toBe(true);
+    expect(snapActivity(ref, snap({ cats: [cat(0, { state: 'ko' }), cat(1)] }))).toBe(true);
+    expect(snapActivity(ref, snap({ falls: 1 }))).toBe(true);
+    // A thrown guest cat sliding to a stop: guest input packets report
+    // the guest exactly, so this alone must not reset the clock.
+    expect(snapActivity(ref, snap({ cats: [cat(0), cat(1, { x: 5, vx: 4 })] }))).toBe(false);
+  });
+  it('garbage snapshots are not activity', () => {
+    expect(snapActivity(null, null)).toBe(false);
+    expect(snapActivity(null, {})).toBe(false);
+    expect(snapRefFrom({})).toBeNull();
   });
 });
