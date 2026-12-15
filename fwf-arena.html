@@ -434,7 +434,7 @@
   }
   #perfectFlash.on { opacity: 1; }
   /* Touch: joystick visuals. (No on-screen buttons — the bottom of the
-     screen stays clean; blocking is a two-finger hold, see Touch below.) */
+     screen stays clean; blocking is automatic when standing still.) */
   #joyBase {
     position: absolute; z-index: 24; width: 110px; height: 110px; border-radius: 50%;
     border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.06);
@@ -582,7 +582,7 @@
     <div class="wiz-step-label">Step 3 of 3 — Pick your cat</div>
     <div id="catList"></div>
     <p class="note" id="wizOpponentNote">Your opponent is chosen automatically.</p>
-    <p class="howto"><b>How to play</b> — drag to move · tap a cat to pounce · hold to charge a throw · flick to fling · hold your cat, pull back, release to slingshot · drag while grabbing to toss · swipe a foe to shove · two-finger hold to block · WASD G T Space Shift on desktop</p>
+    <p class="howto"><b>How to play</b> — drag to move · tap a cat to pounce · hold to charge a throw · stand still to block · WASD G T Space Shift on desktop</p>
     <p class="err" id="setupError"></p>
     <div class="wiz-nav"><button id="wizBack3">Back</button></div>
   </div>
@@ -3768,6 +3768,10 @@ function resetCatToSpawn(cat, i) {
   cat.outTimer = 0; cat.reentryCooldownUntil = 0; cat.ropeBrushUntil = 0;
   cat.downTimer = 0; cat.lastHitBy = null; cat.thrownAt = -1;
   cat.blocking = false; cat.blockUntil = 0;
+  cat.bodies.torso.mass = RAG.torso.mass;
+  cat.bodies.torso.updateMassProperties();
+  cat.bodies.torso.linearDamping = 0.08;
+  if (cat.isPlayer) { AutoBlock.on = false; AutoBlock.since = 0; AutoBlock.cooldownUntil = 0; AutoBlock.attackUntil = 0; }
   if (cat.visual) cat.visual.visible = true;
   const torsoY = (currentEnv === 'arena' ? MAT_TOP : 0) + 0.575 * CAT_H;
   const T = RAG.torso, H = RAG.head, HI = RAG.hind, FO = RAG.fore;
@@ -3811,6 +3815,35 @@ function isDown(cat) {
 function isUpright(cat) { return torsoUp(cat).y > 0.4; }
 function isBlocking(cat) {
   return cat.blocking || performance.now() / 1000 < cat.blockUntil;
+}
+// Auto-block state (engine near updatePlayer; declared here so spawn
+// resets during initial cat creation can clear it safely).
+const AutoBlock = {
+  on: false,            // auto-guard currently engaged
+  manual: false,        // Shift held
+  stillSince: 0,        // when move input last stopped (settle timer)
+  since: 0,             // when the current auto-guard engaged (stamina)
+  cooldownUntil: 0,     // guard-break cooldown end
+  attackUntil: 0,       // auto-guard cannot re-engage until this (post-attack window)
+  threat: false,        // a foe is close / pouncing in (probe readout)
+  threatDist: Infinity, // nearest foe distance, metres (probe readout)
+};
+const AUTO_BLOCK_RANGE = 1.35 * S;   // foe this close = brace
+const AUTO_BLOCK_POUNCE_RANGE = 2.4 * S; // foe pouncing in from this far = brace
+const AUTO_BLOCK_SETTLE_S = 0.2;     // input must be still this long first
+const AUTO_BLOCK_MAX_S = 2.5;        // continuous auto-guard before it breaks
+const AUTO_BLOCK_BREAK_S = 1.5;      // guard-break cooldown
+const AUTO_BLOCK_ATTACK_S = 0.8;     // vulnerable window after attacking
+// Attacking drops the guard and opens a short window where auto-block
+// cannot re-engage, so a throw/pounce is a real commitment.
+function breakGuard(cat) {
+  if (cat.blocking) setBlock(cat, false);
+  if (cat.isPlayer) {
+    const now = performance.now() / 1000;
+    AutoBlock.on = false; AutoBlock.since = 0;
+    AutoBlock.attackUntil = now + AUTO_BLOCK_ATTACK_S;
+    AutoBlock.stillSince = now;
+  }
 }
 function nearestOpponent(cat) {
   let best = null, bestD = Infinity;
@@ -4045,6 +4078,7 @@ function tryGrab(cat) {
     if (d < bestD) { best = o; bestD = d; }
   }
   if (!best) return false;
+  breakGuard(cat); // attacking drops the guard
   const c = new CANNON.PointToPointConstraint(
     cat.bodies.torso, new CANNON.Vec3(0, 0.05, 0),
     best.bodies.torso, new CANNON.Vec3(0, 0, 0), 1e6);
@@ -4071,6 +4105,7 @@ function releaseGrab(cat, audible = false) {
 
 function doThrow(cat, dirOverride = null, powerMul = 1) {
   if (!cat || !cat.grabbing) return false;
+  breakGuard(cat); // attacking drops the guard
   const target = cat.grabbing;
   releaseGrab(cat);
   const p = cat.bodies.torso.position;
@@ -4104,6 +4139,7 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1, sfxName 
   if (now < cat.pounceCooldownUntil || cat.grabbedBy) return false;
   // Pinned down at 30% HP or below: no escape — the count completes.
   if (Match.pin.target === cat && cat.hp <= 0.3 * cat.maxHp) return false;
+  breakGuard(cat); // attacking drops the guard
   cat.pounceCooldownUntil = now + 1.4;
   cat.pounceAt = now;
   // Tap-to-pounce names the target; a charged release names a direction
@@ -4153,81 +4189,9 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1, sfxName 
   return true;
 }
 
-// --- Gesture moves: flick-fling, slingshot, grab-and-toss, swipe shove ---
-// Distinct triggers so they never fight the base controls (drag = joystick,
-// tap opponent = pounce, hold still = charge throw):
-//   flick: fast flick (<180 ms, >40 px) in open space
-//   slingshot: press-and-hold ON your own cat, drag back, release
-//   grab-and-toss: drag while holding a grabbed opponent, release
-//   swipe shove: swipe starting ON an opponent cat
-function doFlickFling(cat, dirX, dirZ) {
-  if (!cat || cat.state !== 'in' || cat.grabbedBy || cat.grabbing) return false;
-  // Nearest opponent inside a ~35-degree cone of the flick direction.
-  let best = null, bestScore = Infinity;
-  const p = cat.bodies.torso.position;
-  for (const o of cats) {
-    if (o === cat || o.state !== 'in' || o.grabbedBy) continue;
-    const op = o.bodies.torso.position;
-    const dx = op.x - p.x, dz = op.z - p.z;
-    const d = Math.hypot(dx, dz);
-    if (d > 6 * S || d < 0.01) continue;
-    const dot = (dx * dirX + dz * dirZ) / d; // cos of the angle to the flick
-    if (dot < 0.82) continue; // outside the ~35-degree cone
-    const score = d - dot * 2; // prefer near + aligned
-    if (score < bestScore) { bestScore = score; best = o; }
-  }
-  const ok = best ? doPounce(cat, best, null, 1, 'flick') : doPounce(cat, null, { x: dirX, z: dirZ }, 1.2, 'flick');
-  if (ok && cat.isPlayer) trainingTick('flick');
-  return ok;
-}
-function doSlingshot(cat, dirX, dirZ, power) {
-  if (!cat || cat.state !== 'in' || cat.grabbedBy) return false;
-  const ok = doPounce(cat, null, { x: dirX, z: dirZ }, 0.5 + Math.min(1, Math.max(0, power)), 'sling');
-  if (ok) {
-    // Slingshot spin: the launch tumbles.
-    cat.bodies.torso.angularVelocity.set((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
-  }
-  if (ok && cat.isPlayer) trainingTick('sling');
-  return ok;
-}
-function doGrabToss(cat, dirX, dirZ, power) {
-  if (!cat || !cat.grabbing) return false;
-  const target = cat.grabbing;
-  releaseGrab(cat);
-  const scale = Math.min(1.4, 0.6 + Math.max(0, power));
-  const b = target.bodies.torso;
-  b.wakeUp();
-  const vel = new CANNON.Vec3(dirX * 5.2 * S * scale, 3.2 * S * scale, dirZ * 5.2 * S * scale);
-  // Launch the WHOLE ragdoll together + spin, so it flies as one tumbling cat.
-  for (const part of Object.values(target.bodies)) {
-    part.wakeUp();
-    part.velocity.copy(vel);
-  }
-  b.angularVelocity.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
-  target.lastHitBy = cat;
-  target.thrownAt = performance.now() / 1000;
-  dynCamTrigger('throw', target, cat, 1.3);
-  playCatClip(cat, 'attack forward leap', false);
-  playMove('toss');
-  playBank('yowl', target); // the tossed cat yowls
-  faceBoost(cat);
-  if (cat.isPlayer) trainingTick('throw');
-  return true;
-}
-function doSwipeShove(cat, target, dirX, dirZ) {
-  if (!cat || !target || target.state !== 'in' || target.grabbedBy) return false;
-  const now = performance.now() / 1000;
-  if (cat._shoveAt && now - cat._shoveAt < 1.2) return false; // anti-spam cooldown
-  cat._shoveAt = now;
-  const b = target.bodies.torso;
-  b.wakeUp();
-  b.applyImpulse(new CANNON.Vec3(dirX * 3.6 * S, 1.4 * S, dirZ * 3.6 * S));
-  target.lastHitBy = cat;
-  if (cat.isPlayer) trainingTick('swipe');
-  faceBoost(cat);
-  playMove('shove');
-  return true;
-}
+// Gesture moves (flick-fling, slingshot, grab-and-toss, swipe shove)
+// were removed Dec 15, 2026 at Kyle's word — fewer gestures, auto-block.
+// Drag = move, tap = pounce, hold = charge throw is the whole touch set.
 
 function kickOut(cat) {
   // A pinned cat only escapes if it still has fight left (HP > 30% of max).
@@ -4569,10 +4533,7 @@ const TRAINING_MOVES = [
   ['pounce', 'Pounce', 'tap a foe / Space'],
   ['grab', 'Grab', 'G / hold near a foe'],
   ['throw', 'Throw', 'hold, drag, release / T'],
-  ['block', 'Block', 'Shift / two-finger hold'],
-  ['swipe', 'Swipe shove', 'swipe starting on a foe'],
-  ['flick', 'Flick fling', 'fast flick in open space'],
-  ['sling', 'Slingshot', 'hold your cat, pull back, release'],
+  ['block', 'Block', 'stand still near the dummy / Shift'],
   ['scratch', 'Scratch', 'paw attack up close'],
   ['pin', 'Pin', 'hold the dummy down in the ring'],
 ];
@@ -5721,10 +5682,7 @@ function mpApplyAct(act) {
     case 'grab': tryGrab(remote); break;
     case 'release': releaseGrab(remote, true); break;
     case 'throw': doThrow(remote, (dx || dz) ? { x: dx, z: dz } : null, act.power || 1); break;
-    case 'flick': doFlickFling(remote, dx, dz); break;
-    case 'sling': doSlingshot(remote, dx, dz, act.power || 1); break;
-    case 'toss': doGrabToss(remote, dx, dz, act.power || 1); break;
-    case 'shove': if (Net.localCat) doSwipeShove(remote, Net.localCat, dx, dz); break;
+    // flick/sling/toss/shove acts from older clients are ignored (removed Dec 15).
   }
 }
 function mpApplyRemoteInput() {
@@ -5886,6 +5844,12 @@ function mpPlaySnapEvents(snap) {
 // the packet was sent, so call sites read `if (!mpAct(...)) localFn(...)`.
 function mpAct(kind, cat, dx = 0, dz = 0, power = 1) {
   if (!mpIsGuest() || !cat || Match.state !== 'fighting') return false;
+  // Attacking drops the guard before the packet is built, so the host
+  // never sees block + attack in the same input.
+  if (kind === 'pounce' || kind === 'throw' || kind === 'grab') {
+    breakGuard(cat);
+    Net.guestBlock = false;
+  }
   mpSend({ type: 'input', seq: ++Net.seq, move: Net.lastMove, block: !!Net.guestBlock, act: { kind, dx: +dx.toFixed(3), dz: +dz.toFixed(3), power } });
   return true;
 }
@@ -5901,6 +5865,7 @@ function mpBlock(on) {
 function mpSendGuestInput(dt) {
   const player = playerCat();
   if (!player || Match.state !== 'fighting') return;
+  updateAutoBlock();
   Net.inputTimer += dt;
   if (Net.inputTimer < 0.05) return;
   Net.inputTimer = 0;
@@ -8845,17 +8810,97 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); const p = playerCat(); if (p && !mpAct('pounce', p)) doPounce(p); }
   if (e.code === 'KeyG') { const p = playerCat(); if (p && !mpAct('grab', p)) tryGrab(p); }
   if (e.code === 'KeyT') { const p = playerCat(); if (p && !mpAct('throw', p)) doThrow(p); }
-  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { mpBlock(true); }
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { AutoBlock.manual = true; refreshPlayerBlock(); }
 });
 window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
   if (e.code === 'KeyG') { const p = playerCat(); if (p && !mpAct('release', p)) releaseGrab(p, true); }
-  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { mpBlock(false); }
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { AutoBlock.manual = false; refreshPlayerBlock(); }
 });
+
+// --- Auto-block (Kyle, Dec 15: fewer gestures, auto-block) ---------------
+// Standing still with a foe close (or pouncing in) braces the player cat:
+// same guard as the old two-finger hold — pounce damage cut to 35%, throw
+// damage halved, cannot be grabbed, braced mass/damping. It breaks the
+// moment the player moves, charges, grabs, throws or pounces, and it is
+// not a turtle: after 2.5 s of continuous auto-guard the guard breaks for
+// 1.5 s, and attacking opens a 0.8 s window before it can re-engage. Shift still blocks manually (no stamina limit, works while
+// moving at reduced speed). AI cats keep their own timed block.
+function playerMoveInputActive() {
+  if (keys['KeyW'] || keys['KeyA'] || keys['KeyS'] || keys['KeyD']) return true;
+  if (Touch.mode === 'move' && Touch.moveMag > 0.05) return true;
+  if (Hub.active && Hub.moveOverride) return true;
+  return false;
+}
+function autoBlockThreat(player) {
+  const p = player.bodies.torso.position;
+  let bestD = Infinity, threat = false;
+  for (const o of cats) {
+    if (o === player || o.state !== 'in') continue;
+    const op = o.bodies.torso.position;
+    const dx = op.x - p.x, dz = op.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d < bestD) bestD = d;
+    if (d < AUTO_BLOCK_RANGE) threat = true;
+    else if (d < AUTO_BLOCK_POUNCE_RANGE && performance.now() / 1000 - o.pounceAt < 0.9 && o.pounceAt > 0) {
+      // Pouncing in: velocity aimed at the player.
+      const v = o.bodies.torso.velocity;
+      if (d > 0.01 && (v.x * -dx + v.z * -dz) / d > 2) threat = true;
+    }
+  }
+  AutoBlock.threatDist = bestD;
+  AutoBlock.threat = threat;
+  return threat;
+}
+function refreshPlayerBlock() {
+  const player = playerCat();
+  if (!player) return;
+  const now = performance.now() / 1000;
+  const canGuard = Match.state === 'fighting' && !Hub.active && player.state === 'in'
+    && !player.grabbing && !player.grabbedBy && !player.aiOverride
+    && Touch.mode !== 'charge'
+    && now - player.pounceAt >= 0.6
+    && now >= player.staggerUntil
+    && Match.pin.target !== player
+    && !isDown(player);
+  if (!canGuard) {
+    AutoBlock.on = false; AutoBlock.since = 0;
+    if (player.blocking) mpBlock(false);
+    return;
+  }
+  // Auto-guard stamina: a long continuous brace breaks, then cools down.
+  if (AutoBlock.on && !AutoBlock.manual && now - AutoBlock.since > AUTO_BLOCK_MAX_S) {
+    AutoBlock.on = false; AutoBlock.since = 0;
+    AutoBlock.cooldownUntil = now + AUTO_BLOCK_BREAK_S;
+  }
+  const desired = AutoBlock.manual || AutoBlock.on;
+  if (desired !== !!player.blocking) mpBlock(desired);
+  else if (mpIsGuest() && Net.guestBlock !== desired) Net.guestBlock = desired;
+}
+function updateAutoBlock() {
+  const player = playerCat();
+  if (!player) return;
+  const now = performance.now() / 1000;
+  if (playerMoveInputActive() || Touch.mode === 'charge') {
+    AutoBlock.stillSince = now;
+    if (AutoBlock.on) { AutoBlock.on = false; AutoBlock.since = 0; }
+    refreshPlayerBlock();
+    return;
+  }
+  if (!AutoBlock.stillSince) AutoBlock.stillSince = now;
+  const settled = now - AutoBlock.stillSince >= AUTO_BLOCK_SETTLE_S;
+  if (settled && now >= AutoBlock.cooldownUntil && now >= AutoBlock.attackUntil && autoBlockThreat(player)) {
+    if (!AutoBlock.on) { AutoBlock.on = true; AutoBlock.since = now; }
+  } else if (AutoBlock.on && !autoBlockThreat(player)) {
+    AutoBlock.on = false; AutoBlock.since = 0; // foe backed off: guard down, stamina back
+  }
+  refreshPlayerBlock();
+}
 
 function updatePlayer(dt) {
   const player = playerCat();
   if (!player || player.aiOverride || (Match.state !== 'fighting' && !Hub.active) || player.state !== 'in') return;
+  updateAutoBlock();
   const now = performance.now() / 1000;
   // A fresh pounce owns the player's velocity for its flight — moving or
   // braking here would kill the leap on the very next frame.
@@ -8892,50 +8937,35 @@ function updatePlayer(dt) {
   }
 }
 
-// --- Touch controls v1: tap, hold, drag, release — timing + rhythm ---
+// --- Touch controls: drag, tap, hold — fewer gestures (Kyle, Dec 15) ---
 // One set of pointer handlers drives mouse and touch alike (drag is the
 // joystick for every pointer type; OrbitControls rotate is off, zoom stays).
-// Gestures:
+// Gestures — the whole set:
 //  - Drag: virtual joystick — cat moves in the drag direction, speed by
-//    drag distance (joystick base + nub shown while dragging).
+//    drag distance (joystick base + nub shown while dragging). Dragging
+//    while holding a grabbed opponent just carries them.
 //  - Tap (quick, on an opponent): pounce at that cat.
-//  - Hold still > 250 ms: charge a throw (power meter fills; auto-grabs a
-//    nearby opponent). Drag to aim, release to throw. Sweet-spot band
-//    0.65–0.90 = full power; early = weak; past the band = fumble
-//    (weak throw + 0.8 s stagger). Not holding anyone = power pounce.
-//  - Flick (fast, <180 ms, >40 px, open space): fling-pounce toward the
-//    nearest cat in the flick cone, or that way if there is none.
-//  - Slingshot: press-and-hold ON your own cat, drag back to pull the
-//    band, release to launch forward (opposite the pull), power by pull
-//    distance, with a visible stretch band + aim arrow.
-//  - Grab-and-toss: while holding a grabbed opponent, drag in an arc and
-//    release to fling THEM in the drag direction, with spin. (A hold-still
-//    first still gives the plain charge throw instead.)
-//  - Swipe shove: a swipe starting ON an opponent shoves THAT cat away in
-//    the swipe direction, no grab needed (1.2 s cooldown, no spam).
-//  - Beat: a pulsing ring under the player, timed to the player's theme
-//    tempo (metronome fallback, no music during a fight). Releasing a
-//    charged throw on the beat = +50% power + "Perfect!" flash.
-//  - Two-finger hold: a second finger down braces (blocks) while held.
+//  - Hold still > 250 ms (anywhere): charge a throw (power meter fills;
+//    auto-grabs a nearby opponent). Drag to aim, release to throw.
+//    Sweet-spot band 0.65–0.90 = full power; early = weak; past the band
+//    = fumble (weak throw + 0.8 s stagger). Not holding anyone = power
+//    pounce. Releasing on the beat = +50% power + "Perfect!" flash.
+//  - Standing still: auto-block (see AutoBlock above). Extra fingers are
+//    ignored — no two-finger block, no flick/slingshot/swipe gestures.
 //    The bottom of the screen stays clean — no on-screen buttons.
 const Touch = {
   pointerId: null,
-  mode: 'none',        // 'none' | 'move' | 'charge' | 'sling'
+  mode: 'none',        // 'none' | 'move' | 'charge'
   startX: 0, startY: 0, startT: 0,
   lastX: 0, lastY: 0,
   chargeStart: 0, power: 0,
   aimX: 1, aimZ: 0,
   moveX: 0, moveZ: 0, moveMag: 0,
-  secondPointer: false,
-  startCat: null,      // cat under the finger at pointerdown (null = open space)
 };
 const CHARGE_MS = 250;          // hold still this long to start charging
 const CHARGE_FULL_MS = 1200;    // power reaches 1.0
 const SWEET_LO = 0.65, SWEET_HI = 0.90;
 const TAP_MS = 250, TAP_PX = 12, JOY_PX = 14;
-const FLICK_MS = 180, FLICK_PX = 40; // fast flick: under 180 ms, over 40 px
-const SWIPE_PX = 40;            // swipe-shove: over 40 px starting on a foe
-const SLING_FULL_PX = 140;      // slingshot pull distance for full power
 const BEAT_WINDOW_S = 0.12;     // ± window around the beat that counts
 
 // Beat clock: player's theme tempo; 100 BPM metronome fallback.
@@ -8990,41 +9020,22 @@ function aimColor(power) {
 }
 function updateAimArrow() {
   const p = playerCat();
-  if (!p || (Touch.mode !== 'charge' && !(Touch.mode === 'move' && p.grabbing) && Touch.mode !== 'sling')) { aimArrow.visible = false; return; }
+  if (!p || Touch.mode !== 'charge') { aimArrow.visible = false; return; }
   const t = p.bodies.torso.position;
   aimArrow.visible = true;
   aimArrow.position.set(t.x, t.y + CAT_H * 0.4, t.z);
   aimArrow.rotation.y = -Math.atan2(Touch.aimZ, Touch.aimX);
-  const col = Touch.mode === 'sling' ? 0x51ff7a : aimColor(Touch.power);
+  const col = aimColor(Touch.power);
   aimArrow.children.forEach((m) => m.material.color.set(col));
 }
 function updatePowerMeter() {
   const meter = document.getElementById('powerMeter');
   const fill = document.getElementById('powerFill');
-  if (Touch.mode !== 'charge' && Touch.mode !== 'sling') { meter.classList.remove('on'); return; }
+  if (Touch.mode !== 'charge') { meter.classList.remove('on'); return; }
   meter.classList.add('on');
   fill.style.width = `${Math.round(Touch.power * 100)}%`;
-  const col = Touch.mode === 'sling' ? 0x51ff7a : aimColor(Touch.power);
+  const col = aimColor(Touch.power);
   fill.style.background = col === 0x51ff7a ? '#51ff7a' : col === 0xff3b30 ? '#ff3b30' : '#ffc94d';
-}
-// Slingshot band: a visible stretched band from the player toward the pull.
-const slingBand = new THREE.Mesh(
-  new THREE.BoxGeometry(1, 0.07 * S, 0.07 * S),
-  new THREE.MeshBasicMaterial({ color: 0x51ff7a, transparent: true, opacity: 0.9 })
-);
-slingBand.visible = false;
-scene.add(slingBand);
-function updateSlingBand() {
-  const p = playerCat();
-  if (!p || Touch.mode !== 'sling') { slingBand.visible = false; return; }
-  const t = p.bodies.torso.position;
-  const len = Math.max(0.2 * S, Touch.power * 2 * S);
-  // Band runs from the cat toward the pull (opposite the launch).
-  const bx = -Touch.aimX, bz = -Touch.aimZ;
-  slingBand.visible = true;
-  slingBand.position.set(t.x + bx * len / 2, t.y + CAT_H * 0.2, t.z + bz * len / 2);
-  slingBand.rotation.y = -Math.atan2(bz, bx);
-  slingBand.scale.set(len, 1, 1);
 }
 let perfectTimer = null;
 function flashPerfect() {
@@ -9152,29 +9163,14 @@ function hideJoystick() {
   document.getElementById('joyNub').style.display = 'none';
 }
 function onCanvasPointerDown(e) {
-  if (Touch.pointerId !== null) {
-    // Second finger: brace (block) while it is held, and cancel the
-    // first finger's gesture so it does not fire on release.
-    if (Touch.mode === 'charge') endCharge(true);
-    Touch.mode = 'none';
-    Touch.moveMag = 0;
-    hideJoystick();
-    aimArrow.visible = false; slingBand.visible = false; updatePowerMeter();
-    Touch.secondPointer = true;
-    if (Match.state === 'fighting') mpBlock(true);
-    return;
-  }
+  if (Touch.pointerId !== null) return; // extra fingers ignored (no two-finger block)
   if (Match.state !== 'fighting' && !Hub.active) return;
   Touch.pointerId = e.pointerId;
-  Touch.secondPointer = false;
   Touch.mode = 'none';
   Touch.startX = e.clientX; Touch.startY = e.clientY;
   Touch.lastX = e.clientX; Touch.lastY = e.clientY;
   Touch.startT = performance.now();
   Touch.moveX = 0; Touch.moveZ = 0; Touch.moveMag = 0;
-  // Which cat (if any) is under the finger? Decides slingshot (own cat),
-  // swipe shove (opponent), or flick / joystick (open space).
-  Touch.startCat = catAtScreen(e.clientX, e.clientY);
 }
 function onCanvasPointerMove(e) {
   if (e.pointerId !== Touch.pointerId) return;
@@ -9185,20 +9181,10 @@ function onCanvasPointerMove(e) {
   const held = performance.now() - Touch.startT;
   if (Touch.mode === 'none') {
     if (dist > JOY_PX) {
-      // Drag started on your own cat = slingshot (pull back to launch);
-      // anywhere else = joystick move.
-      if (Touch.startCat && Touch.startCat === playerCat()) {
-        Touch.mode = 'sling';
-        Touch.power = 0;
-      } else {
-        Touch.mode = 'move';
-        showJoystick(Touch.startX, Touch.startY);
-      }
-    } else if (held > CHARGE_MS && !Touch.secondPointer && Touch.startCat !== playerCat()) {
-      // Hold-still charge — but NOT when the press started on your own
-      // cat: that hold is the slingshot arming, not a charge throw.
-      // And NOT while a second finger is down: that is a block, not a charge.
-      beginCharge();
+      Touch.mode = 'move';
+      showJoystick(Touch.startX, Touch.startY);
+    } else if (held > CHARGE_MS) {
+      beginCharge(); // hold still anywhere charges
     }
   }
   if (Touch.mode === 'move') {
@@ -9206,77 +9192,26 @@ function onCanvasPointerMove(e) {
     const w = screenToWorldDir(dx, dy);
     Touch.moveX = w.x; Touch.moveZ = w.z;
     Touch.moveMag = Math.min(1, dist / 90);
-    // Dragging while holding a grabbed opponent: aim the grab-and-toss.
-    const p = playerCat();
-    if (p && p.grabbing && dist > 8) { Touch.aimX = w.x; Touch.aimZ = w.z; updateAimArrow(); }
   } else if (Touch.mode === 'charge') {
     // Drag to aim: the drag direction is the throw direction.
     if (dist > 8) {
       const w = screenToWorldDir(dx, dy);
       Touch.aimX = w.x; Touch.aimZ = w.z;
     }
-  } else if (Touch.mode === 'sling') {
-    // Pull back: launch direction is OPPOSITE the drag, power by pull.
-    if (dist > 8) {
-      const w = screenToWorldDir(dx, dy);
-      Touch.aimX = -w.x; Touch.aimZ = -w.z;
-      Touch.power = Math.min(1, dist / SLING_FULL_PX);
-    }
-    updatePowerMeter();
-    updateAimArrow();
-    updateSlingBand();
   }
 }
 function onCanvasPointerUp(e) {
-  // Second finger lifting ends the block (brace) — it never owned the
-  // primary gesture, so it is handled before the pointerId check.
-  if (Touch.secondPointer && e.pointerId !== Touch.pointerId) {
-    Touch.secondPointer = false;
-    mpBlock(false);
-    return;
-  }
   if (e.pointerId !== Touch.pointerId) return;
   const mode = Touch.mode;
   const held = performance.now() - Touch.startT;
   const dist = Math.hypot(e.clientX - Touch.startX, e.clientY - Touch.startY);
   Touch.pointerId = null;
-  // First finger lifted while the second is still down: the block stays
-  // on (secondPointer stays true) until the second finger lifts, which
-  // releases it in the early check above.
-  if (Touch.secondPointer) { Touch.mode = 'none'; hideJoystick(); updatePowerMeter(); aimArrow.visible = false; slingBand.visible = false; return; }
-  if (Match.state !== 'fighting' && !Hub.active) { Touch.mode = 'none'; hideJoystick(); return; }
+  if (Match.state !== 'fighting' && !Hub.active) { Touch.mode = 'none'; Touch.moveMag = 0; hideJoystick(); return; }
   if (mode === 'charge') { endCharge(false); return; }
-  if (mode === 'sling') {
-    // Slingshot release: pull far enough and your cat launches the
-    // opposite way, with spin. A short pull is just a tap on yourself.
-    const p = playerCat();
-    Touch.mode = 'none';
-    updatePowerMeter(); aimArrow.visible = false; slingBand.visible = false;
-    if (p && Touch.power >= 0.15 && !mpAct('sling', p, Touch.aimX, Touch.aimZ, Touch.power)) doSlingshot(p, Touch.aimX, Touch.aimZ, Touch.power);
-    return;
-  }
   if (mode === 'move') {
-    const p = playerCat();
+    // Drag was just the joystick (carrying a grabbed foe included) —
+    // releasing it does nothing else. No flick/toss/shove on release.
     Touch.mode = 'none'; Touch.moveMag = 0; hideJoystick(); aimArrow.visible = false;
-    if (!p) return;
-    const w = screenToWorldDir(e.clientX - Touch.startX, e.clientY - Touch.startY);
-    // Swipe shove: the swipe started ON an opponent cat.
-    if (Touch.startCat && Touch.startCat !== p && dist > SWIPE_PX) {
-      if (!mpAct('shove', p, w.x, w.z)) doSwipeShove(p, Touch.startCat, w.x, w.z);
-      return;
-    }
-    // Grab-and-toss: dragging while holding a grabbed opponent flings
-    // THEM in the drag direction, with spin.
-    if (p.grabbing && dist > 30) {
-      if (!mpAct('toss', p, Touch.aimX, Touch.aimZ, Math.min(1, dist / 140))) doGrabToss(p, Touch.aimX, Touch.aimZ, Math.min(1, dist / 140));
-      return;
-    }
-    // Flick to fling: a fast flick in open space launches your cat
-    // toward the nearest cat in that cone (or that way, if none).
-    if (!p.grabbing && !Touch.startCat && held < FLICK_MS && dist > FLICK_PX) {
-      if (!mpAct('flick', p, w.x, w.z)) doFlickFling(p, w.x, w.z);
-      return;
-    }
     return;
   }
   // Quick tap: pounce at the tapped opponent, if any.
@@ -9289,40 +9224,29 @@ function onCanvasPointerUp(e) {
   hideJoystick();
 }
 function onCanvasPointerCancel(e) {
-  // Second finger cancelled: same as lifting it — end the block.
-  if (Touch.secondPointer && e.pointerId !== Touch.pointerId) {
-    Touch.secondPointer = false;
-    mpBlock(false);
-    return;
-  }
   if (e.pointerId !== Touch.pointerId) return;
   const wasCharge = Touch.mode === 'charge';
   Touch.pointerId = null;
   Touch.mode = 'none';
   Touch.moveMag = 0;
   hideJoystick();
-  slingBand.visible = false;
   if (wasCharge) { stopChargeSound(); updatePowerMeter(); aimArrow.visible = false; }
 }
 renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown);
 renderer.domElement.addEventListener('pointermove', onCanvasPointerMove);
 renderer.domElement.addEventListener('pointerup', onCanvasPointerUp);
 renderer.domElement.addEventListener('pointercancel', onCanvasPointerCancel);
-// (No Block button — blocking is a two-finger hold on the canvas,
-// wired in onCanvasPointerDown / onCanvasPointerUp above. Shift on
-// keyboard still blocks too.)
+// (No Block button — blocking is automatic when standing still, see
+// AutoBlock above. Shift on keyboard still blocks manually.)
 // Per-frame touch upkeep: hold-still -> charge (pointermove may never fire
 // while the finger is perfectly still), power fill, aim arrow, beat ring.
 function updateTouch(dt) {
   const p = playerCat();
   if ((Match.state !== 'fighting' && !Hub.active) || !p) { beatRing.visible = false; aimArrow.visible = false; return; }
-  if (Touch.pointerId !== null && Touch.mode === 'none' && !Touch.secondPointer) {
+  if (Touch.pointerId !== null && Touch.mode === 'none') {
     const held = performance.now() - Touch.startT;
     const dist = Math.hypot(Touch.lastX - Touch.startX, Touch.lastY - Touch.startY);
-    // Hold-still charge — not when the press started on your own cat
-    // (that hold arms the slingshot instead), and not while a second
-    // finger is down (that is a block, not a charge).
-    if (held > CHARGE_MS && dist <= JOY_PX && Touch.startCat !== p) beginCharge();
+    if (held > CHARGE_MS && dist <= JOY_PX) beginCharge(); // hold still anywhere
   }
   if (Touch.mode === 'charge') {
     Touch.power = chargePower();
@@ -9332,11 +9256,6 @@ function updateTouch(dt) {
     }
     updatePowerMeter();
     updateAimArrow();
-  }
-  if (Touch.mode === 'sling') {
-    updatePowerMeter();
-    updateAimArrow();
-    updateSlingBand();
   }
   updateBeatRing(dt);
 }
@@ -11939,11 +11858,21 @@ window.__fwfArena = {
     release: (name) => releaseGrab(findCat(name)),
     throw: (name) => doThrow(findCat(name)),
     pounce: (name) => doPounce(findCat(name)),
-    flick: (name, dx, dz) => doFlickFling(findCat(name), dx, dz),
-    sling: (name, dx, dz, power) => doSlingshot(findCat(name), dx, dz, power),
-    toss: (name, dx, dz, power) => doGrabToss(findCat(name), dx, dz, power),
-    shove: (name, target, dx, dz) => doSwipeShove(findCat(name), findCat(target), dx, dz),
-    touchState: () => ({ mode: Touch.mode, startCat: Touch.startCat ? Touch.startCat.name : null, power: Math.round(Touch.power * 100) / 100, aim: [Touch.aimX, Touch.aimZ] }),
+    touchState: () => ({ mode: Touch.mode, power: Math.round(Touch.power * 100) / 100, aim: [Touch.aimX, Touch.aimZ] }),
+    // Simplified-controls probe (Kyle, Dec 15): auto-block state + checklist.
+    controls: () => { const p = playerCat(); const now = performance.now() / 1000; return {
+      autoBlock: { on: AutoBlock.on, manual: AutoBlock.manual, threat: AutoBlock.threat,
+        threatDist: Math.round(AutoBlock.threatDist * 100) / 100,
+        stillFor: Math.round((now - AutoBlock.stillSince) * 100) / 100,
+        guardFor: AutoBlock.on ? Math.round((now - AutoBlock.since) * 100) / 100 : 0,
+        cooldownFor: Math.max(0, Math.round((AutoBlock.cooldownUntil - now) * 100) / 100),
+        attackCooldownFor: Math.max(0, Math.round((AutoBlock.attackUntil - now) * 100) / 100) },
+      playerBlocking: p ? isBlocking(p) : null,
+      screen: (() => { const proj = (c) => { if (!c) return null; const v = new THREE.Vector3(c.bodies.torso.position.x, c.bodies.torso.position.y, c.bodies.torso.position.z).project(camera); return { x: Math.round((v.x + 1) / 2 * window.innerWidth), y: Math.round((1 - v.y) / 2 * window.innerHeight) }; }; return { player: proj(p), foe: proj(p ? nearestOpponent(p) : null) }; })(),
+      touchMode: Touch.mode,
+      trainingMoves: TRAINING_MOVES.map(([k]) => k),
+      howto: (document.querySelector('.howto') || {}).textContent || null,
+    }; },
     setBlock: (name, on) => setBlock(findCat(name), on),
     aiControl: (name, on) => { const c = findCat(name); if (c) c.aiOverride = !!on; },
     setHp: (name, hp) => { const c = findCat(name); if (c) { c.hp = hp; updateHUD(); } },

@@ -9,7 +9,7 @@ Blueprint C — Physics Ragdoll Rumble: physics-driven cats, grab / throw / poun
 Open `fwf-arena.html` in a browser. Moxie, Mabel, and Margo are the permanent roster — they stay for sure. Moxie is the player. One slot stays open for a 4th cat GLB (an addition, never a replacement).
 
 - Load cats: file picker or drag-and-drop a cat `.glb` onto the page. First cat loaded is the player — tap any card on the character select screen to pick a different one. Up to 4 cats.
-- Controls: WASD move, G grab, T throw, Space pounce, Shift block. Touch: drag joystick, tap a cat to pounce, hold to charge a throw, flick to fling, hold your own cat + pull back to slingshot, drag while grabbing to toss, swipe a foe to shove, two-finger hold to block.
+- Controls: WASD move, G grab, T throw, Space pounce, Shift block. Touch: drag joystick, tap a cat to pounce, hold to charge a throw, stand still to auto-block (fewer gestures, Kyle Dec 15, 2026 — flick/slingshot/grab-toss/swipe/two-finger block removed; auto-guard breaks on move/attack and after 2.5 s continuous).
 - Pick your cat on the character select screen (live 3D preview of each cat's real GLB, idle animation, slow turntable); Remove a cat from its card; Remove all to empty the ring.
 
 ## Upload your files here
