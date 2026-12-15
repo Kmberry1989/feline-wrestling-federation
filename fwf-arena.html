@@ -219,6 +219,11 @@
     background-image:url('assets/textures/icons/menu-icons.webp');
     background-size:400% 400%; background-position:0% 100%; background-repeat:no-repeat; }
   #dynCamBtn.off { opacity:0.35; }
+  #seasonBtn { margin-left:8px; width:42px; height:42px; flex:none; border-radius:10px;
+    border:1px solid #3a3f4a; cursor:pointer; padding:0; background:#232733;
+    display:flex; align-items:center; justify-content:center; }
+  #seasonBtn svg { width:22px; height:22px; stroke:#cfe8ff; fill:none; stroke-width:1.8; stroke-linecap:round; }
+  #seasonBtn.off { opacity:0.35; }
   #menuMuteBtn { margin-left:8px; }
   .wiz-opt-row { display:flex; gap:8px; margin:0 0 12px; }
   .wiz-opt-row .type-btn { padding:12px 4px; font-size:14px; }
@@ -545,6 +550,7 @@
     <img class="select-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
     <h2 id="wizTitle">Feline Wrestling Federation</h2>
     <button id="dynCamBtn" aria-label="Toggle dynamic camera" title="Dynamic camera on/off"></button>
+    <button id="seasonBtn" aria-label="Toggle seasonal decorations" title="Seasonal decorations on/off"><svg viewBox="0 0 24 24"><path d="M12 2v20M4 6l16 12M20 6L4 18M12 2l-2.5 2.5M12 2l2.5 2.5M12 22l-2.5-2.5M12 22l2.5-2.5"/></svg></button>
     <button id="menuMuteBtn" aria-label="Toggle sound" title="Sound on/off"></button>
   </div>
   <p class="sub">Physics Ragdoll Rumble</p>
@@ -2469,6 +2475,397 @@ function _envBody(bodies, hx, hy, hz, cx, cy, cz) {
   return b;
 }
 
+
+// ============================================================================
+// Kitchen + garden atmosphere (Kyle, Dec 14, 2026 — visual upgrades plan).
+// Decorative only, no physics. Each builder registers an entry in ATMOS;
+// updateAtmosphere() animates whichever copy is visible (match env at the
+// origin, or the hub copy). Seasonal variant is automatic in December
+// (snow garden + holiday kitchen) with a menu toggle to force it off/on.
+// Particle caps: steam 70, kitchen dust 90, pollen 140, snow 420, grass
+// tufts 160 instanced — one Points/InstancedMesh draw each.
+// ============================================================================
+const ATMOS = [];
+let seasonalOverride = null; // null = auto (December), true/false = forced
+let seasonalOff = false;
+try { seasonalOff = localStorage.getItem('fwf-seasonal-off') === '1'; } catch (e) {}
+function seasonalOn() {
+  if (seasonalOverride !== null) return seasonalOverride;
+  return new Date().getMonth() === 11 && !seasonalOff; // December
+}
+function applySeasonal() {
+  const on = seasonalOn();
+  for (const a of ATMOS) if (a.seasonal) a.seasonal.visible = on;
+  const b = document.getElementById('seasonBtn');
+  if (b) b.classList.toggle('off', !on);
+  return on;
+}
+const ATMOS_SOFT = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.45)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+function _atmosPoints(n, color, size, opacity, additive = true) {
+  const pos = new Float32Array(n * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const points = new THREE.Points(geo, new THREE.PointsMaterial({
+    size, map: ATMOS_SOFT, color, transparent: true, opacity,
+    depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+  }));
+  points.frustumCulled = false;
+  return { points, pos, geo };
+}
+const _atmosSeed = (i, k = 1) => { const v = Math.sin(i * 127.1 * k + 311.7) * 43758.5453; return v - Math.floor(v); };
+
+function addKitchenAtmosphere(g, HX, HZ) {
+  const a = { root: g, kind: 'kitchen', phase: Math.random() * 10 };
+  // Window light: slanted shaft quads + warm floor patch + glow sprite.
+  const shaftMat = new THREE.MeshBasicMaterial({ color: 0xffe6b8, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const shaft = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 7.6), shaftMat);
+  shaft.position.set(-2.5, 3.1, -HZ + 2.7); shaft.rotation.x = -0.92; g.add(shaft);
+  const shaft2 = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 7.2), shaftMat.clone());
+  shaft2.material.opacity = 0.05;
+  shaft2.position.set(-1.6, 3.1, -HZ + 2.6); shaft2.rotation.x = -0.92; shaft2.rotation.y = 0.35; g.add(shaft2);
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 3.6),
+    new THREE.MeshBasicMaterial({ color: 0xffdf9e, transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false }));
+  patch.rotation.x = -Math.PI / 2; patch.position.set(-2.5, 0.045, -HZ + 3.6); g.add(patch);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: ATMOS_SOFT, color: 0xffe9c0, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.scale.set(7.5, 4.2, 1); glow.position.set(-2.5, 4.6, -HZ + 0.4); g.add(glow);
+  // Dust motes drifting in the window light.
+  a.dust = _atmosPoints(90, 0xffe9c4, 0.06, 0.5);
+  a.dustBase = new Float32Array(90 * 3);
+  for (let i = 0; i < 90; i++) {
+    a.dustBase[i * 3] = -5.2 + _atmosSeed(i, 1) * 5.4;
+    a.dustBase[i * 3 + 1] = 0.5 + _atmosSeed(i, 2) * 5.2;
+    a.dustBase[i * 3 + 2] = -HZ + 0.4 + _atmosSeed(i, 3) * 5.6;
+  }
+  g.add(a.dust.points);
+  // Pendant light pools on the island top.
+  a.pools = [];
+  for (const px of [-1.6, 0, 1.6]) {
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(1.12, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.13, blending: THREE.AdditiveBlending, depthWrite: false }));
+    pool.rotation.x = -Math.PI / 2; pool.position.set(px, 1.578, 0); g.add(pool);
+    a.pools.push(pool);
+  }
+  // Kettle + pot on the stove (steam sources).
+  const kettle = new THREE.Group(); kettle.position.set(5.2, 1.66, -HZ + 0.8);
+  const kBody = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, 0.52, 16), ENV_MATS.steel);
+  kBody.position.y = 0.26; kBody.castShadow = true; kettle.add(kBody);
+  const kLid = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), ENV_MATS.steel);
+  kLid.scale.y = 0.45; kLid.position.y = 0.54; kettle.add(kLid);
+  const spout = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.45, 10), ENV_MATS.steel);
+  spout.position.set(0.42, 0.42, 0); spout.rotation.z = -0.8; kettle.add(spout);
+  const kHandle = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.045, 8, 16, Math.PI), ENV_MATS.pendant);
+  kHandle.position.y = 0.55; kettle.add(kHandle);
+  g.add(kettle);
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.45, 16), ENV_MATS.blackGlass);
+  pot.position.set(4.0, 1.89, -HZ + 0.32); pot.castShadow = true; g.add(pot);
+  const potLid = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.07, 16), ENV_MATS.steel);
+  potLid.position.set(4.0, 2.15, -HZ + 0.32); g.add(potLid);
+  // Steam wisps: kettle spout + pot + sink.
+  a.steam = _atmosPoints(70, 0xffffff, 0.24, 0.26, false);
+  a.steamSrc = [];
+  for (let i = 0; i < 70; i++) {
+    a.steamSrc.push(i < 32 ? [5.72, 2.35, -HZ + 0.8] : i < 52 ? [4.0, 2.25, -HZ + 0.32] : [-3.2, 1.8, -HZ + 0.55]);
+  }
+  g.add(a.steam.points);
+  // Curtains either side of the window, gentle sway.
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 6.4, 8), ENV_MATS.butcher);
+  rod.rotation.z = Math.PI / 2; rod.position.set(-2.5, 6.12, -HZ + 0.22); g.add(rod);
+  a.curtains = [];
+  const curtainMat = new THREE.MeshStandardMaterial({ color: 0x8fa382, roughness: 0.95, side: THREE.DoubleSide });
+  for (const cx of [-4.95, -0.05]) {
+    const geo = new THREE.PlaneGeometry(1.15, 2.95, 14, 1);
+    const pa = geo.attributes.position;
+    for (let i = 0; i < pa.count; i++) pa.setZ(i, Math.sin(pa.getX(i) * 16) * 0.07);
+    geo.computeVertexNormals(); geo.translate(0, -1.475, 0);
+    const cur = new THREE.Mesh(geo, curtainMat);
+    cur.position.set(cx, 6.08, -HZ + 0.22); cur.castShadow = true; g.add(cur);
+    a.curtains.push(cur);
+  }
+  // Wall clock (real time) on the north wall, left of the window.
+  const clockG = new THREE.Group(); clockG.position.set(-6.95, 5.35, -HZ + 0.14);
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.1, 28), ENV_MATS.butcher);
+  rim.rotation.x = Math.PI / 2; clockG.add(rim);
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.55, 28),
+    new THREE.MeshStandardMaterial({ color: 0xfdf8ec, roughness: 0.6 }));
+  face.position.z = 0.056; clockG.add(face);
+  for (let i = 0; i < 12; i++) {
+    const tick = new THREE.Mesh(new THREE.BoxGeometry(0.035, i % 3 === 0 ? 0.13 : 0.07, 0.01), ENV_MATS.pendant);
+    const ang = i / 12 * Math.PI * 2;
+    tick.position.set(Math.sin(ang) * 0.45, Math.cos(ang) * 0.45, 0.065);
+    tick.rotation.z = -ang; clockG.add(tick);
+  }
+  const hand = (len, w, col, z) => {
+    const pivot = new THREE.Group(); pivot.position.z = z;
+    const geo = new THREE.BoxGeometry(w, len, 0.012); geo.translate(0, len / 2 - 0.05, 0);
+    pivot.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col })));
+    clockG.add(pivot); return pivot;
+  };
+  a.clockHands = { hour: hand(0.3, 0.055, 0x22242c, 0.075), min: hand(0.44, 0.04, 0x22242c, 0.085), sec: hand(0.48, 0.016, 0xd94f3d, 0.095) };
+  g.add(clockG);
+  // Seasonal: wreath on the fridge, string lights under the upper
+  // cabinets, mini tree on the island.
+  const seas = new THREE.Group(); seas.name = 'kitchenSeasonal';
+  const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.17, 10, 24),
+    new THREE.MeshStandardMaterial({ color: 0x2e6b34, roughness: 0.95 }));
+  wreath.position.set(HX - 1.35, 3.55, -HZ + 2.18); seas.add(wreath);
+  const berryMat = new THREE.MeshStandardMaterial({ color: 0xc22e2e, roughness: 0.5 });
+  for (let i = 0; i < 14; i++) {
+    const ang = i / 14 * Math.PI * 2;
+    const berry = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), berryMat);
+    berry.position.set(HX - 1.35 + Math.cos(ang) * 0.52, 3.55 + Math.sin(ang) * 0.52, -HZ + 2.34);
+    seas.add(berry);
+  }
+  for (const sgn of [-1, 1]) {
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 8), berryMat);
+    bow.position.set(HX - 1.35 + sgn * 0.16, 2.88, -HZ + 2.3); bow.rotation.z = sgn * 0.7; seas.add(bow);
+  }
+  const lightPts = [], lightCols = [];
+  const bulbCols = [new THREE.Color(0xff5a4e), new THREE.Color(0xffd166), new THREE.Color(0x6be07a), new THREE.Color(0x5ab0ff)];
+  const spanLights = (ax, az, bx, bz, y) => {
+    const n = 16;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      lightPts.push(ax + (bx - ax) * t, y - Math.sin(t * Math.PI) * 0.3, az + (bz - az) * t);
+      const c = bulbCols[(lightPts.length / 3 | 0) % 4];
+      lightCols.push(c.r, c.g, c.b);
+    }
+  };
+  spanLights(0.4, -HZ + 0.9, 3.8, -HZ + 0.9, 3.86);
+  spanLights(3.8, -HZ + 0.9, 7.2, -HZ + 0.9, 3.86);
+  spanLights(-HX + 0.9, -5.2, -HX + 0.9, -1.5, 3.86);
+  spanLights(-HX + 0.9, -1.5, -HX + 0.9, 2.2, 3.86);
+  const lg = new THREE.BufferGeometry();
+  lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(lightPts), 3));
+  lg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(lightCols), 3));
+  a.seasonLights = new THREE.Points(lg, new THREE.PointsMaterial({
+    size: 0.16, map: ATMOS_SOFT, vertexColors: true, transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  a.seasonLights.frustumCulled = false; seas.add(a.seasonLights);
+  const miniTree = new THREE.Group(); miniTree.position.set(-1.95, 1.57, 0.82);
+  const trunkM = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.22, 8), ENV_MATS.trunk);
+  trunkM.position.y = 0.11; miniTree.add(trunkM);
+  const greenM = new THREE.MeshStandardMaterial({ color: 0x1f5c2a, roughness: 0.95 });
+  for (const [r, y, h] of [[0.42, 0.5, 0.62], [0.32, 0.82, 0.55], [0.21, 1.1, 0.48]]) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 14), greenM);
+    cone.position.y = y; cone.castShadow = true; miniTree.add(cone);
+  }
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.11),
+    new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xffb703, emissiveIntensity: 0.9 }));
+  star.position.y = 1.42; miniTree.add(star);
+  seas.add(miniTree);
+  a.seasonal = seas; g.add(seas);
+  ATMOS.push(a);
+  applySeasonal();
+  return a;
+}
+
+function addGardenAtmosphere(g, HX, HZ, gate, blooms) {
+  const a = { root: g, kind: 'garden', phase: Math.random() * 10, blooms: blooms || [] };
+  for (const b of a.blooms) b.userData.baseY = b.position.y;
+  // God-ray cones slanting through the tree canopy.
+  const rayMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.055, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  a.rays = [];
+  for (const [ox, oz, r, op] of [[0, 0, 1.9, 0.06], [1.5, -0.6, 1.2, 0.045], [-1.4, 0.7, 1.1, 0.04]]) {
+    const ray = new THREE.Mesh(new THREE.ConeGeometry(r, 10, 20, 1, true), rayMat.clone());
+    ray.material.opacity = op;
+    ray.position.set(-6.8 + ox + 1.6, 4.6, -4.4 + oz + 0.8);
+    ray.rotation.z = 0.34; ray.rotation.x = -0.16;
+    g.add(ray); a.rays.push(ray);
+  }
+  // Pollen motes drifting over the lawn.
+  a.pollen = _atmosPoints(140, 0xfff2b0, 0.09, 0.55);
+  a.pollenBase = new Float32Array(140 * 3);
+  for (let i = 0; i < 140; i++) {
+    a.pollenBase[i * 3] = -8.4 + _atmosSeed(i, 4) * 16.8;
+    a.pollenBase[i * 3 + 1] = 0.4 + _atmosSeed(i, 5) * 4.2;
+    a.pollenBase[i * 3 + 2] = -6 + _atmosSeed(i, 6) * 12;
+  }
+  g.add(a.pollen.points);
+  // Swaying grass tufts (instanced cones, one draw).
+  const TUFTS = 160;
+  a.tufts = new THREE.InstancedMesh(new THREE.ConeGeometry(0.16, 0.42, 6),
+    new THREE.MeshStandardMaterial({ color: 0x4e8a38, roughness: 1 }), TUFTS);
+  a.tuftBase = [];
+  for (let i = 0; i < TUFTS; i++) {
+    a.tuftBase.push({
+      x: -8.3 + _atmosSeed(i, 7) * 16.6, z: -5.4 + _atmosSeed(i, 8) * 10.8,
+      s: 0.75 + _atmosSeed(i, 9) * 0.9, r: _atmosSeed(i, 10) * Math.PI,
+    });
+  }
+  a.tufts.frustumCulled = false;
+  g.add(a.tufts);
+  // Drifting clouds (north backdrop, above the fence).
+  a.clouds = [];
+  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.92 });
+  for (let i = 0; i < 5; i++) {
+    const cloud = new THREE.Group();
+    for (const [ox, oy, r] of [[0, 0, 1.5], [-1.4, -0.25, 1.05], [1.45, -0.2, 1.15], [0.4, 0.45, 1.0]]) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), cloudMat);
+      puff.position.set(ox, oy, 0); puff.scale.y = 0.55; cloud.add(puff);
+    }
+    cloud.position.set(-24 + i * 11 + _atmosSeed(i, 11) * 5, 12.5 + _atmosSeed(i, 12) * 3.5, -17 - _atmosSeed(i, 13) * 6);
+    cloud.userData.speed = 0.22 + _atmosSeed(i, 14) * 0.25;
+    g.add(cloud); a.clouds.push(cloud);
+  }
+  // Birds crossing the sky on a slow cycle.
+  a.birds = [];
+  const birdMat = new THREE.MeshBasicMaterial({ color: 0x2c3440, side: THREE.DoubleSide });
+  for (let i = 0; i < 3; i++) {
+    const bird = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.62, 8), birdMat);
+    body.rotation.z = -Math.PI / 2; bird.add(body);
+    const wings = [];
+    for (const sgn of [-1, 1]) {
+      const pivot = new THREE.Group();
+      const wgeo = new THREE.PlaneGeometry(0.34, 0.85); wgeo.translate(0, sgn * 0.42, 0);
+      const wing = new THREE.Mesh(wgeo, birdMat);
+      wing.rotation.x = -Math.PI / 2;
+      pivot.add(wing); bird.add(pivot); wings.push(pivot);
+    }
+    bird.userData = { wings, off: i * 0.37, z: -9 - i * 2.5, y: 10.5 + i * 1.1 };
+    g.add(bird); a.birds.push(bird);
+  }
+  // Butterflies over the flower beds.
+  a.butterflies = [];
+  for (const [col, cx, cz] of [[0xf59e0b, -3.5, -5.4], [0xa855f7, 3.8, 5.4]]) {
+    const bf = new THREE.Group();
+    const wings = [];
+    for (const sgn of [-1, 1]) {
+      const pivot = new THREE.Group();
+      const wgeo = new THREE.PlaneGeometry(0.3, 0.24); wgeo.translate(sgn * 0.15, 0, 0);
+      const wing = new THREE.Mesh(wgeo, new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }));
+      pivot.add(wing); bf.add(pivot); wings.push(pivot);
+    }
+    bf.userData = { wings, cx, cz, ph: Math.random() * 9 };
+    g.add(bf); a.butterflies.push(bf);
+  }
+  // Seasonal: falling snow, snow blanket, caps on tree/fence/cat tree.
+  const seas = new THREE.Group(); seas.name = 'gardenSeasonal';
+  const blanket = new THREE.Mesh(new THREE.PlaneGeometry(31.6, 25.2),
+    new THREE.MeshStandardMaterial({ color: 0xf4f8fc, roughness: 0.9, transparent: true, opacity: 0.88 }));
+  blanket.rotation.x = -Math.PI / 2; blanket.position.y = 0.035; blanket.receiveShadow = true; seas.add(blanket);
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+  for (const [ox, oy, oz, r] of [[0, 7.15, 0, 1.55], [-1.3, 6.15, 0.4, 1.1], [1.3, 6.25, -0.4, 1.15], [0.2, 7.85, 0.3, 1.0]]) {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), capMat);
+    cap.scale.y = 0.42; cap.position.set(-6.8 + ox, oy, -4.4 + oz); seas.add(cap);
+  }
+  const rail = (w, x, z, ry) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, 0.3), capMat);
+    m.position.set(x, 2.56, z); m.rotation.y = ry; seas.add(m);
+  };
+  rail(17.6, 0, -HZ, 0); rail(17.6, 0, HZ, 0);
+  rail(13.2, -HX, 0, Math.PI / 2); rail(13.2, HX, 0, Math.PI / 2);
+  for (const [px, pz, ph] of [[6.05, 4.95, 2.6], [7.15, 4.05, 3.4]]) {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 1.3), capMat);
+    cap.position.set(px, ph + 0.2, pz); seas.add(cap);
+  }
+  a.snow = _atmosPoints(420, 0xffffff, 0.11, 0.9, false);
+  seas.add(a.snow.points);
+  a.seasonal = seas; g.add(seas);
+  ATMOS.push(a);
+  applySeasonal();
+  return a;
+}
+
+const _atmosDummy = new THREE.Object3D();
+function updateAtmosphere(elapsed, dt) {
+  for (const a of ATMOS) {
+    if (!a.root.visible || (a.root.parent && !a.root.parent.visible)) continue;
+    const t = elapsed + a.phase;
+    if (a.kind === 'kitchen') {
+      // Steam rises, curls, loops.
+      const pos = a.steam.pos;
+      for (let i = 0; i < 70; i++) {
+        const cyc = (elapsed * 0.16 + _atmosSeed(i, 21)) % 1;
+        const src = a.steamSrc[i];
+        pos[i * 3] = src[0] + Math.sin(cyc * 9 + i) * 0.14 * cyc + cyc * 0.22;
+        pos[i * 3 + 1] = src[1] + cyc * 1.55;
+        pos[i * 3 + 2] = src[2] + Math.cos(cyc * 7 + i * 1.3) * 0.12 * cyc;
+      }
+      a.steam.geo.attributes.position.needsUpdate = true;
+      const dpos = a.dust.pos;
+      for (let i = 0; i < 90; i++) {
+        dpos[i * 3] = a.dustBase[i * 3] + Math.sin(t * 0.13 + i * 1.7) * 0.4;
+        dpos[i * 3 + 1] = a.dustBase[i * 3 + 1] + Math.sin(t * 0.09 + i * 2.3) * 0.3;
+        dpos[i * 3 + 2] = a.dustBase[i * 3 + 2] + Math.cos(t * 0.11 + i) * 0.4;
+      }
+      a.dust.geo.attributes.position.needsUpdate = true;
+      a.pools.forEach((pool, i) => { pool.material.opacity = 0.065 + Math.sin(t * 2.2 + i * 2.1) * 0.01; });
+      a.curtains.forEach((cur, i) => {
+        cur.rotation.z = Math.sin(t * 0.55 + i * 1.9) * 0.032;
+        cur.rotation.x = Math.sin(t * 0.42 + i) * 0.02;
+      });
+      const now = new Date();
+      const sec = now.getSeconds() + now.getMilliseconds() / 1000;
+      a.clockHands.sec.rotation.z = -sec / 60 * Math.PI * 2;
+      a.clockHands.min.rotation.z = -(now.getMinutes() + sec / 60) / 60 * Math.PI * 2;
+      a.clockHands.hour.rotation.z = -((now.getHours() % 12) + now.getMinutes() / 60) / 12 * Math.PI * 2;
+      if (a.seasonal.visible && a.seasonLights)
+        a.seasonLights.material.size = 0.2 + Math.sin(t * 3.1) * 0.03;
+    } else {
+      const pos = a.pollen.pos;
+      for (let i = 0; i < 140; i++) {
+        pos[i * 3] = a.pollenBase[i * 3] + Math.sin(t * 0.17 + i * 1.3) * 0.85;
+        pos[i * 3 + 1] = a.pollenBase[i * 3 + 1] + Math.sin(t * 0.23 + i * 2.1) * 0.45;
+        pos[i * 3 + 2] = a.pollenBase[i * 3 + 2] + Math.cos(t * 0.14 + i) * 0.85;
+      }
+      a.pollen.geo.attributes.position.needsUpdate = true;
+      a.tuftBase.forEach((b, i) => {
+        _atmosDummy.position.set(b.x, 0.19 * b.s, b.z);
+        _atmosDummy.rotation.set(Math.sin(t * 1.5 + b.x * 0.8 + b.z) * 0.1, b.r, Math.cos(t * 1.3 + b.z * 0.7) * 0.12);
+        _atmosDummy.scale.setScalar(b.s);
+        _atmosDummy.updateMatrix();
+        a.tufts.setMatrixAt(i, _atmosDummy.matrix);
+      });
+      a.tufts.instanceMatrix.needsUpdate = true;
+      a.blooms.forEach((b, i) => { b.position.y = b.userData.baseY + Math.sin(t * 1.8 + i * 1.37) * 0.045; });
+      for (const cloud of a.clouds) {
+        cloud.position.x += cloud.userData.speed * dt;
+        if (cloud.position.x > 30) cloud.position.x = -30;
+      }
+      for (const bird of a.birds) {
+        const cyc = (elapsed * 0.021 + bird.userData.off) % 1;
+        bird.visible = cyc < 0.82;
+        bird.position.set(-27 + cyc * 66, bird.userData.y + Math.sin(t * 0.9 + bird.userData.off * 9) * 0.5, bird.userData.z);
+        const flap = Math.sin(elapsed * 9 + bird.userData.off * 20) * 0.65;
+        bird.userData.wings[0].rotation.x = flap;
+        bird.userData.wings[1].rotation.x = -flap;
+      }
+      for (const bf of a.butterflies) {
+        const u = bf.userData;
+        bf.position.set(
+          u.cx + Math.sin(t * 0.45 + u.ph) * 2.6,
+          1.25 + Math.sin(t * 1.7 + u.ph) * 0.35,
+          u.cz + Math.cos(t * 0.62 + u.ph) * 0.9);
+        bf.rotation.y = Math.cos(t * 0.45 + u.ph) * 1.2;
+        const flap = Math.sin(elapsed * 16 + u.ph) * 0.95;
+        u.wings[0].rotation.z = flap;
+        u.wings[1].rotation.z = -flap;
+      }
+      if (a.seasonal.visible) {
+        const spos = a.snow.pos;
+        for (let i = 0; i < 420; i++) {
+          const fall = (_atmosSeed(i, 31) * 9 + elapsed * (0.5 + _atmosSeed(i, 32) * 0.45)) % 9;
+          spos[i * 3] = -10 + _atmosSeed(i, 33) * 20 + Math.sin(t * 0.8 + i) * 0.35;
+          spos[i * 3 + 1] = 9 - fall;
+          spos[i * 3 + 2] = -8 + _atmosSeed(i, 34) * 16;
+        }
+        a.snow.geo.attributes.position.needsUpdate = true;
+      }
+    }
+  }
+}
+
 // Oversized kitchen at cat scale (cats 1.35 m): 17.6 x 13.2 m room,
 // counters around the perimeter (solid, tops standable), island centre,
 // fridge, stove, sink, pendant lights. North/west walls full height;
@@ -2593,6 +2990,7 @@ function buildKitchen(cx, cz, door, bodies) {
   } else {
     _envBody(bodies, 0.3, 4.5, HZ + 0.4, cx - HX - 0.2, 4.5, cz);
   }
+  addKitchenAtmosphere(g, HX, HZ);
   return g;
 }
 
@@ -2628,6 +3026,7 @@ function buildGarden(cx, cz, gate, bodies) {
   _envBox(g, 0.24, 0.3, 3.6, gx, 3.15, 0, ENV_MATS.trunk);
   // Flower beds along north + south fence: soil strip, leaf blobs, blooms.
   const bloomCols = [0xe84a7a, 0xf5b301, 0xffffff, 0xb565d8, 0xe8641b];
+  const gardenBlooms = [];
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   for (const bz of [-HZ + 0.65, HZ - 0.65]) {
@@ -2638,7 +3037,7 @@ function buildGarden(cx, cz, gate, bodies) {
       blob.position.set(fx, 0.55, fz); blob.castShadow = true; g.add(blob);
       const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6),
         new THREE.MeshStandardMaterial({ color: bloomCols[i % bloomCols.length], roughness: 0.7 }));
-      bloom.position.set(fx + (rnd() - 0.5) * 0.3, 0.85 + rnd() * 0.15, fz); g.add(bloom);
+      bloom.position.set(fx + (rnd() - 0.5) * 0.3, 0.85 + rnd() * 0.15, fz); g.add(bloom); gardenBlooms.push(bloom);
     }
   }
   // Tree (NW): trunk + layered foliage balls.
@@ -2730,6 +3129,7 @@ function buildGarden(cx, cz, gate, bodies) {
   _envBody(bodies, 0.5, 2.3, 0.5, cx - 6.8, 2.3, cz - 4.4);   // tree trunk
   _envBody(bodies, 0.85, 1.8, 0.85, cx + 6.6, 1.8, cz + 4.5); // cat tree
   _envBody(bodies, 0.55, 0.8, 0.55, cx + 5.4, 0.8, cz - 3.1); // birdbath
+  addGardenAtmosphere(g, HX, HZ, gate, gardenBlooms);
   return g;
 }
 
@@ -3390,16 +3790,17 @@ function tryGrab(cat) {
   faceBoost(cat);
   playCatClip(cat, 'left paw attack', false);
   playBank('hiss', best); // the grabbed cat hisses
-  playLab2('bite', 0.7); // Round 2 Bite C — grab hold (no bite move yet)
+  playMove('grab'); // fabric grab pats (move SFX rework, Dec 14)
   if (cat.isPlayer) trainingTick('grab');
   return true;
 }
-function releaseGrab(cat) {
+function releaseGrab(cat, audible = false) {
   if (!cat || !cat.grabbing) return;
   world.removeConstraint(cat.grabConstraint);
   cat.grabbing.grabbedBy = null;
   cat.grabbing = null;
   cat.grabConstraint = null;
+  if (audible) playMove('release'); // explicit let-go only, not throw/toss internals
 }
 
 function doThrow(cat, dirOverride = null, powerMul = 1) {
@@ -3422,6 +3823,7 @@ function doThrow(cat, dirOverride = null, powerMul = 1) {
   target.lastHitBy = cat;
   target.thrownAt = performance.now() / 1000;
   playCatClip(cat, 'attack forward leap', false);
+  playMove('throw');
   playBank('yowl', target); // the thrown cat yowls
   faceBoost(cat);
   if (cat.isPlayer) trainingTick('throw');
@@ -3430,7 +3832,7 @@ function doThrow(cat, dirOverride = null, powerMul = 1) {
   return true;
 }
 
-function doPounce(cat, target = null, dirOverride = null, speedMul = 1) {
+function doPounce(cat, target = null, dirOverride = null, speedMul = 1, sfxName = 'pounce') {
   if (!cat || cat.state !== 'in') return false;
   const now = performance.now() / 1000;
   if (now < cat.pounceCooldownUntil || cat.grabbedBy) return false;
@@ -3478,8 +3880,8 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1) {
   faceBoost(cat);
   cat._faceYawOverride = Math.atan2(dirX, dirZ);
   cat._faceYawOverrideUntil = now + FACE_LAUNCH_WINDOW;
-  playSfx('whoosh');
-  playBank('meow', cat); // pounce launch: whoosh + a meow
+  playMove(sfxName);
+  playBank('meow', cat); // pounce launch: soft whoosh + a meow
   if (cat.isPlayer) trainingTick('pounce');
   dynCamTrigger('pounce', cat, aim, 1.1);
   return true;
@@ -3508,13 +3910,13 @@ function doFlickFling(cat, dirX, dirZ) {
     const score = d - dot * 2; // prefer near + aligned
     if (score < bestScore) { bestScore = score; best = o; }
   }
-  const ok = best ? doPounce(cat, best) : doPounce(cat, null, { x: dirX, z: dirZ }, 1.2);
+  const ok = best ? doPounce(cat, best, null, 1, 'flick') : doPounce(cat, null, { x: dirX, z: dirZ }, 1.2, 'flick');
   if (ok && cat.isPlayer) trainingTick('flick');
   return ok;
 }
 function doSlingshot(cat, dirX, dirZ, power) {
   if (!cat || cat.state !== 'in' || cat.grabbedBy) return false;
-  const ok = doPounce(cat, null, { x: dirX, z: dirZ }, 0.5 + Math.min(1, Math.max(0, power)));
+  const ok = doPounce(cat, null, { x: dirX, z: dirZ }, 0.5 + Math.min(1, Math.max(0, power)), 'sling');
   if (ok) {
     // Slingshot spin: the launch tumbles.
     cat.bodies.torso.angularVelocity.set((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
@@ -3540,7 +3942,7 @@ function doGrabToss(cat, dirX, dirZ, power) {
   target.thrownAt = performance.now() / 1000;
   dynCamTrigger('throw', target, cat, 1.3);
   playCatClip(cat, 'attack forward leap', false);
-  playSfx('whoosh');
+  playMove('toss');
   playBank('yowl', target); // the tossed cat yowls
   faceBoost(cat);
   if (cat.isPlayer) trainingTick('throw');
@@ -3557,7 +3959,7 @@ function doSwipeShove(cat, target, dirX, dirZ) {
   target.lastHitBy = cat;
   if (cat.isPlayer) trainingTick('swipe');
   faceBoost(cat);
-  playSfx('whoosh');
+  playMove('shove');
   return true;
 }
 
@@ -5051,7 +5453,7 @@ function mpApplyAct(act) {
       else doPounce(remote);
       break;
     case 'grab': tryGrab(remote); break;
-    case 'release': releaseGrab(remote); break;
+    case 'release': releaseGrab(remote, true); break;
     case 'throw': doThrow(remote, (dx || dz) ? { x: dx, z: dz } : null, act.power || 1); break;
     case 'flick': doFlickFling(remote, dx, dz); break;
     case 'sling': doSlingshot(remote, dx, dz, act.power || 1); break;
@@ -5199,9 +5601,9 @@ function mpPlaySnapEvents(snap) {
     }
     // Local SFX only — the host owns the sim, the guest only hears it.
     switch (ev.kind) {
-      case 'pounce': playSfx('whoosh'); break;
+      case 'pounce': playMove('pounce'); break;
       case 'grab': playBank('hiss', mpCatForSlot(ev.target)); break;
-      case 'throw': playSfx('whoosh'); playBank('yowl', mpCatForSlot(ev.target)); break;
+      case 'throw': playMove('throw'); playBank('yowl', mpCatForSlot(ev.target)); break;
       case 'slam': playSfx('slam'); break;
       case 'damage': playSfx('impact'); break;
       case 'pinStart': playBank('growl', mpCatForSlot(ev.target)); break;
@@ -6743,14 +7145,14 @@ function vocal(s, o){
   if(o.vib) vibrato(s, osc, t, dur, o.vib[0], o.vib[1], 0.1);
   var out = susG(t, o.v || 0.6, o.a || 0.05, dur, o.rel || 0.13);
   out.connect(s.gain);
-  [[o.f1, 3.2, 2.4],[o.f2, 5, 1.3]].forEach(function(fm){
+  [[o.f1, 3.2, 1.7],[o.f2, 5, 0.85]].forEach(function(fm){
     var f = flt("bandpass", fm[0][0][1], fm[1]);
     fm[0].forEach(function(p, i){ if(i) f.frequency.exponentialRampToValueAtTime(p[1], t + p[0]); });
     var g = audioCtx.createGain(); g.gain.value = fm[2];
     chain([osc, f, g, out]);
   });
-  var dg = audioCtx.createGain(); dg.gain.value = 0.16;
-  chain([osc, flt("lowpass", 850), dg, out]);
+  var dg = audioCtx.createGain(); dg.gain.value = 0.13;
+  chain([osc, flt("lowpass", 700), dg, out]);
   var sg = audioCtx.createGain(); sg.gain.value = 0.22;
   chain([sub, sg, out]);
   if(o.breath) noiseHit(s, { t:t, dur:dur*0.85, v:o.breath, a:dur*0.25, f:2100, q:0.6 });
@@ -6823,7 +7225,7 @@ function crowdSound(s, o){
   var lfo = mkOsc(s, "sine", 0.8, t, t + dur);
   var lg = audioCtx.createGain(); lg.gain.value = o.v*0.13;
   lfo.connect(lg); lg.connect(g.gain);
-  [[430,.55,.9],[820,.6,1],[1450,.7,.55],[2600,.9,.22]].forEach(function(b, i){
+  [[380,.5,.75],[720,.55,.85],[1200,.65,.42],[1900,.8,.13]].forEach(function(b, i){
     var n = mkNoise(s, t, t + dur, 0.9 + i*0.13);
     var bg = audioCtx.createGain(); bg.gain.value = b[2];
     chain([n, flt("bandpass", b[0], b[1]), bg, g]);
@@ -6832,7 +7234,18 @@ function crowdSound(s, o){
   function rnd(){ seed = (seed*16807) % 2147483647; return seed/2147483647; }
   for(var i=0;i<o.claps;i++){
     var ct = t + o.a*0.35 + rnd()*(dur - o.a*0.35 - 0.35);
-    clap(s, ct, 0.05 + rnd()*0.11);
+    clap(s, ct, 0.03 + rnd()*0.07);
+  }
+  // Voice-like formant blips: many short pitched "yeah" swells at varied
+  // pitches under the noise bed, so it reads as people, not static.
+  for(var j=0;j<26;j++){
+    var vt = t + o.a*0.3 + rnd()*(dur - o.a*0.3 - 0.6);
+    var vf = 290 + rnd()*380;
+    var vo = mkOsc(s, "sawtooth", vf, vt, vt + 0.42);
+    vo.frequency.exponentialRampToValueAtTime(vf*(1.12+rnd()*0.2), vt + 0.16);
+    vo.frequency.exponentialRampToValueAtTime(vf*0.94, vt + 0.42);
+    var vbp = flt("bandpass", 750 + rnd()*550, 2.6);
+    chain([vo, vbp, envG(vt, 0.016 + rnd()*0.014, 0.14, 0.42), g]);
   }
   (o.whistles || []).forEach(function(w){
     var osc = mkOsc(s, "sine", w[1], t+w[0], t+w[0]+0.42);
@@ -7176,23 +7589,36 @@ const scalePts = (pts, k) => pts.map(([t, f]) => [t, f * k]);
 function labBell(single) {
   return slPlay(s => {
     if (single) bellStrike(s, slNow(), 2637, 0.7, 0.95, 1.25);
-    else bells(s, 2637, 0.7, 0.95, 1.25, 0.27);
+    // Bell end lower pitch (Kyle, Dec 14): 2637 -> 1714 Hz (~35% lower),
+    // slightly longer decay, less bright — same ring character, deeper.
+    else bells(s, 1714, 0.7, 1.15, 1.0, 0.27);
   });
 }
 function labVocal(kind) {
   const k = detune();
-  if (kind === 'meow') return slPlay(s => vocal(s, { dur:0.46, v:0.55, a:0.03, vib:[11,38], breath:0.015,
-    points:scalePts([[0,880],[0.09,1240],[0.22,1180],[0.46,820]], k),
-    f1:scalePts([[0,700],[0.12,1050],[0.46,600]], k), f2:scalePts([[0,2300],[0.15,2800],[0.46,1500]], k) }));
-  if (kind === 'hiss') return slPlay(s => hissSound(s, { dur:0.72, v:0.48, a:0.03, rel:0.2,
-    f0:4600*k, f1:6400*k, f2:3800*k, spit:true }));
-  if (kind === 'yowl') return slPlay(s => vocal(s, { dur:0.95, v:0.64, a:0.04, vib:[7,42], breath:0.03,
-    points:scalePts([[0,520],[0.3,820],[0.62,1080],[0.95,940]], k),
-    f1:scalePts([[0,560],[0.4,980],[0.95,860]], k), f2:scalePts([[0,1700],[0.5,2600],[0.95,2100]], k) }));
+  // Softened Dec 14 (Kyle: "yowl meow hiss are a bit much") — lower gain,
+  // gentler pitch sweep, shorter, less breath/spit. Character kept.
+  if (kind === 'meow') return slPlay(s => vocal(s, { dur:0.38, v:0.34, a:0.05, vib:[9,22], breath:0.008,
+    points:scalePts([[0,820],[0.08,1080],[0.18,1020],[0.38,760]], k),
+    f1:scalePts([[0,660],[0.1,920],[0.38,580]], k), f2:scalePts([[0,1950],[0.13,2200],[0.38,1400]], k) }));
+  if (kind === 'hiss') return slPlay(s => hissSound(s, { dur:0.5, v:0.27, a:0.06, rel:0.18,
+    f0:3800*k, f1:4800*k, f2:3200*k, spit:false }));
+  if (kind === 'yowl') return slPlay(s => vocal(s, { dur:0.72, v:0.4, a:0.06, vib:[6,24], breath:0.015,
+    points:scalePts([[0,500],[0.24,720],[0.48,920],[0.72,820]], k),
+    f1:scalePts([[0,540],[0.32,860],[0.72,780]], k), f2:scalePts([[0,1500],[0.4,2050],[0.72,1800]], k) }));
   if (kind === 'growl') return slPlay(s => growlSound(s, { dur:1.15, f0:70*k, am:23, cutoff:360, v:0.85 }));
   return false;
 }
-function labWhoosh() { return slPlay(s => whooshSound(s, { dur:0.38, v:0.55, f0:420, f1:2600, f2:900, peakAt:0.6 })); }
+function labWhoosh() { return slPlay(s => whooshSound(s, { dur:0.34, v:0.36, f0:380, f1:1850, f2:760, peakAt:0.55 })); }
+// Slam distinct from impact (Kyle, Dec 14): impact/damage recipe above is
+// UNCHANGED (he likes it); slam is a deeper body thud — sub fundamental,
+// lowpassed noise, no bright partials, longer rumble tail.
+function labSlam(vol = 1) {
+  return slPlay(s => { const t = slNow(); thud(s, t, 52, 24, 1.2, 1.3);
+    noiseHit(s, { t:t, dur:0.35, v:0.5, a:0.006, ft:"lowpass", f:420 });
+    tone(s, { f:34, t:t, dur:1.1, v:0.4, a:0.01 });
+    noiseHit(s, { t:t+0.04, dur:0.9, v:0.13, a:0.03, ft:"lowpass", f:180 }); }, vol);
+}
 function labImpact(vol = 1) {
   return slPlay(s => { const t = slNow(); thud(s, t, 78, 31, 0.95, 1.1);
     noiseHit(s, { t:t, dur:0.2, v:0.45, a:0.003, ft:"lowpass", f:800 });
@@ -7211,9 +7637,59 @@ function labBreak(kind) {
   return false;
 }
 function labCrowd() {
-  return slPlay(s => crowdSound(s, { dur:3.0, a:0.9, rel:0.9, v:0.5, claps:26, whistles:[[1.2,2350]] }), 1, 5000);
+  return slPlay(s => crowdSound(s, { dur:3.2, a:1.1, rel:1.1, v:0.42, claps:46, whistles:[] }), 1, 5000);
 }
 function labPinSlap() { return slPlay(s => matSlap(s, slNow(), 1.0)); }
+
+// --- Move SFX rework (Kyle, Dec 14: "i hate all the moves sounds") ---
+// Each move gets its own soft, cat-appropriate character: paw pats,
+// fabric grabs, gentle air. Pin start/tick, damage (impact) and KO are
+// deliberately NOT touched — Kyle likes those.
+const MOVE_RECIPES = {
+  // Low soft launch whoosh + paw-push pat.
+  'pounce': function(s){ var t=now(); sweep(s,t,0.32,300,920,480,0.3,0.9,0.55);
+        thud(s,t,145,82,0.16,0.32); },
+  // Fabric grab: two soft paw pats on fur.
+  'grab': function(s){ var t=now();
+        noiseHit(s,{t:t,dur:0.09,v:0.2,a:0.008,f:850,q:0.8});
+        thud(s,t,170,95,0.12,0.3);
+        noiseHit(s,{t:t+0.09,dur:0.08,v:0.15,a:0.008,f:720,q:0.8});
+        thud(s,t+0.09,155,88,0.11,0.24); },
+  // Rising throw whoosh, longer arc.
+  'throw': function(s){ var t=now(); sweep(s,t,0.46,480,1750,700,0.34,0.95,0.5);
+        noiseHit(s,{t:t,dur:0.1,v:0.12,a:0.01,f:650,q:0.7}); },
+  // Quicker, higher toss whoosh with a spin wobble.
+  'toss': function(s){ var t=now(); sweep(s,t,0.3,680,2350,900,0.3,1.0,0.45);
+        var o=mkOsc(s,"sine",520,t,t+0.34);
+        o.frequency.exponentialRampToValueAtTime(880,t+0.3); vibrato(s,o,t,0.34,14,180,0.02);
+        chain([o,envG(t,0.05,0.03,0.34),s.gain]); },
+  // Elastic stretch then release whoosh.
+  'sling': function(s){ var t=now();
+        var o=mkOsc(s,"sine",170,t,t+0.3);
+        o.frequency.exponentialRampToValueAtTime(540,t+0.22);
+        o.frequency.exponentialRampToValueAtTime(300,t+0.3); vibrato(s,o,t,0.3,18,120,0.02);
+        chain([o,envG(t,0.12,0.02,0.3),s.gain]);
+        sweep(s,t+0.16,0.3,420,1500,620,0.3,0.9,0.5); },
+  // Tiny fast flick snap.
+  'flick': function(s){ sweep(s,now(),0.16,1150,2500,1100,0.2,1.1,0.4); },
+  // Paw pat shove: soft thud + fabric slide, no whoosh.
+  'shove': function(s){ var t=now(); thud(s,t,165,92,0.18,0.42);
+        noiseHit(s,{t:t+0.02,dur:0.16,v:0.14,a:0.01,f:600,q:0.7}); },
+  // Release (was silent): soft pop down + fur slide.
+  'release': function(s){ var t=now();
+        var o=mkOsc(s,"sine",500,t,t+0.22);
+        o.frequency.exponentialRampToValueAtTime(245,t+0.2);
+        chain([o,envG(t,0.11,0.01,0.22),s.gain]);
+        noiseHit(s,{t:t+0.03,dur:0.14,v:0.1,a:0.015,f:750,q:0.7}); },
+};
+const _moveLast = {};
+function playMove(name, vol = 1) {
+  const recipe = MOVE_RECIPES[name]; if (!recipe) return false;
+  const t = performance.now() / 1000;
+  if (_moveLast[name] && t - _moveLast[name] < 0.15) return false;
+  _moveLast[name] = t;
+  return slPlay(s => recipe(s), vol, 1600);
+}
 
 // --- Kyle's Sound Lab Round 2 picks (exact recipes from
 // fwf-sound-lab-round-2; ui-tap preview repeated 3x for judging, so the
@@ -7242,9 +7718,9 @@ const LAB2_RECIPES = {
         o.frequency.exponentialRampToValueAtTime(190,t+0.7); vibrato(s,o,t+0.04,0.7,19,300,0.02);
         chain([o,envG(t+0.04,0.14,0.008,0.7),s.gain]);
         [0.16,0.28,0.42,0.6,0.82].forEach(function(off,i){ metalHit(s,t+off,880-i*90,0.42-i*0.05,0.4,1.5); }); }, // C Tinny cartoon clatter
-  'scratch': function(s){ var t=now(); sweep(s,t,0.22,700,3400,1200,0.4,1.3,0.65);
-        noiseHit(s,{t:t+0.18,dur:0.06,v:0.22,a:0.002,ft:"highpass",f:4200}); }, // B Single fast swipe
-  'dodge': function(s){ sweep(s,now(),0.3,2400,700,380,0.3,1.0,0.3); }, // A Air slip
+  'scratch': function(s){ var t=now(); sweep(s,t,0.2,600,2200,950,0.26,1.1,0.6);
+        noiseHit(s,{t:t+0.16,dur:0.05,v:0.1,a:0.004,ft:"highpass",f:2600}); }, // soft paw swipe (reworked Dec 14)
+  'dodge': function(s){ sweep(s,now(),0.28,1650,620,340,0.2,0.9,0.3); }, // soft air slip (reworked Dec 14)
   'kick-out': function(s){ var t=now(); matSlap(s,t,0.9);
         var o=mkOsc(s,"sine",150,t+0.02,t+0.8);
         o.frequency.exponentialRampToValueAtTime(320,t+0.18);
@@ -7294,11 +7770,11 @@ const LAB2_RECIPES = {
         thud(s,t+0.5,80,30,0.8,1.05); crash(s,t+0.5,0.7); }, // C Arcade KO
   'purr': function(s){ purrSound(s,now(),2.0,52,25,0.8); }, // A Real low purr
   'bite': function(s){ var t=now();
-        noiseHit(s,{t:t,dur:0.05,v:0.45,a:0.002,ft:"highpass",f:1800});
-        var o=mkOsc(s,"sine",420,t,t+0.5);
-        o.frequency.exponentialRampToValueAtTime(150,t+0.45); vibrato(s,o,t,0.5,17,220,0.02);
-        chain([o,envG(t,0.2,0.005,0.5),s.gain]);
-        thud(s,t,150,70,0.18,0.55); }, // C Cartoon snap
+        noiseHit(s,{t:t,dur:0.045,v:0.22,a:0.004,ft:"highpass",f:1200});
+        var o=mkOsc(s,"sine",380,t,t+0.42);
+        o.frequency.exponentialRampToValueAtTime(170,t+0.38); vibrato(s,o,t,0.42,15,160,0.02);
+        chain([o,envG(t,0.14,0.008,0.42),s.gain]);
+        thud(s,t,140,72,0.16,0.35); }, // soft snap (reworked Dec 14)
   'challenger': function(s){ var t=now(); drumRoll(s,t,0.85,0.9,true);
         chime(s,84,t+0.9,0.2,0.9); chime(s,88,t+0.98,0.15,0.9); crash(s,t+0.9,0.55);
         brassChord(s,[53,57,60],t+0.9,0.8,0.11); }, // B Drum roll & crown chime
@@ -7434,6 +7910,13 @@ function setMenuMuted(m) {
 document.getElementById('menuMuteBtn').addEventListener('click', () => setMenuMuted(!menuMuted));
 if (menuMuted) document.getElementById('menuMuteBtn').classList.add('muted');
 document.getElementById('dynCamBtn').classList.toggle('off', !DynCam.enabled);
+applySeasonal();
+document.getElementById('seasonBtn').addEventListener('click', () => {
+  if (seasonalOn()) { seasonalOverride = false; seasonalOff = true; }
+  else { seasonalOverride = true; seasonalOff = false; }
+  try { localStorage.setItem('fwf-seasonal-off', seasonalOff ? '1' : '0'); } catch (e) {}
+  applySeasonal();
+});
 document.getElementById('dynCamBtn').addEventListener('click', () => {
   DynCam.enabled = !DynCam.enabled;
   try { localStorage.setItem('fwf-dyncam', DynCam.enabled ? '1' : '0'); } catch (e) {}
@@ -7514,40 +7997,40 @@ function synthPyroBoom(ctx) {
 // silent when a file is missing. Meow = pitch-glide oscillator, hiss =
 // filtered white noise, yowl = longer glide with vibrato, growl = low
 // sawtooth + noise rumble.
-function synthMeow(ctx, dur = 0.5) {
+function synthMeow(ctx, dur = 0.4) {
   const t = ctx.currentTime;
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'sine';
-  o.frequency.setValueAtTime(600, t);
-  o.frequency.exponentialRampToValueAtTime(950, t + dur * 0.45);
-  o.frequency.exponentialRampToValueAtTime(450, t + dur);
+  o.frequency.setValueAtTime(560, t);
+  o.frequency.exponentialRampToValueAtTime(820, t + dur * 0.45);
+  o.frequency.exponentialRampToValueAtTime(480, t + dur);
   g.gain.setValueAtTime(0.001, t);
-  g.gain.exponentialRampToValueAtTime(0.25, t + 0.06);
+  g.gain.exponentialRampToValueAtTime(0.15, t + 0.09);
   g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.05);
 }
-function synthHiss(ctx, dur = 0.5) {
+function synthHiss(ctx, dur = 0.38) {
   const t = ctx.currentTime;
   const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx);
-  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 6000; f.Q.value = 8;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 4200; f.Q.value = 2.5;
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.001, t);
-  g.gain.exponentialRampToValueAtTime(0.2, t + 0.05);
+  g.gain.exponentialRampToValueAtTime(0.11, t + 0.09);
   g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   n.connect(f); f.connect(g); g.connect(ctx.destination); n.start(t); n.stop(t + dur);
 }
-function synthYowl(ctx, dur = 1.0) {
+function synthYowl(ctx, dur = 0.75) {
   const t = ctx.currentTime;
   const o = ctx.createOscillator(), g = ctx.createGain();
   const lfo = ctx.createOscillator(), lg = ctx.createGain();
-  o.type = 'sawtooth';
-  o.frequency.setValueAtTime(350, t);
-  o.frequency.exponentialRampToValueAtTime(750, t + dur * 0.5);
-  o.frequency.exponentialRampToValueAtTime(300, t + dur);
-  lfo.frequency.value = 6; lg.gain.value = 12;
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(380, t);
+  o.frequency.exponentialRampToValueAtTime(620, t + dur * 0.5);
+  o.frequency.exponentialRampToValueAtTime(340, t + dur);
+  lfo.frequency.value = 6; lg.gain.value = 7;
   lfo.connect(lg); lg.connect(o.frequency);
   g.gain.setValueAtTime(0.001, t);
-  g.gain.exponentialRampToValueAtTime(0.18, t + 0.08);
+  g.gain.exponentialRampToValueAtTime(0.11, t + 0.1);
   g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g); g.connect(ctx.destination);
   o.start(t); o.stop(t + dur + 0.05); lfo.start(t); lfo.stop(t + dur + 0.05);
@@ -7586,7 +8069,7 @@ function synthFanfare(ctx) {
 // Deeper bell for the end-of-match ring (bell-end file fallback).
 function synthBellLow(ctx) {
   const t = ctx.currentTime;
-  for (const [freq, gain] of [[392, 0.30], [587, 0.18], [784, 0.12], [1175, 0.06]]) {
+  for (const [freq, gain] of [[261, 0.30], [392, 0.18], [523, 0.12], [784, 0.06]]) { // fundamental 392 -> 261 Hz (Kyle, Dec 14)
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'sine'; o.frequency.value = freq;
     g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + 2.0);
@@ -7672,7 +8155,7 @@ function synthBreakCups(ctx) {
 const SFX_DEFS = {
   impact: { synth: () => labImpact(0.9) }, // Impact B
   whoosh: { synth: () => labWhoosh() }, // Whoosh A
-  slam:   { synth: () => labImpact(1.15) }, // Impact B, heavier
+  slam:   { synth: () => labSlam(1.05) }, // deep body thud, distinct from impact
   bell:   { synth: () => labBell(true) }, // Bell C
   'bell-start': { synth: () => labBell(true) },
   'bell-end':   { synth: () => labBell(false) }, // Bell C triple
@@ -7706,6 +8189,14 @@ const SFX_DEFS = {
   'ko-sting': { synth: () => playLab2('ko-sting') },
   'purr': { synth: () => playLab2('purr') },
   'bite': { synth: () => playLab2('bite') },
+  'pounce': { synth: () => playMove('pounce') },
+  'grab': { synth: () => playMove('grab') },
+  'throw': { synth: () => playMove('throw') },
+  'toss': { synth: () => playMove('toss') },
+  'sling': { synth: () => playMove('sling') },
+  'flick': { synth: () => playMove('flick') },
+  'shove': { synth: () => playMove('shove') },
+  'release': { synth: () => playMove('release') },
   'challenger': { synth: () => playLab2('challenger') },
 };
 const sfxCache = {}; // name -> AudioBuffer | 'synth'
@@ -7742,14 +8233,17 @@ const SFX_BANKS = {
 const SFX_BANK_SYNTH = { bell: synthBell, meow: synthMeow, hiss: synthHiss, yowl: synthYowl, growl: synthGrowl };
 const bankCache = {};   // file path -> AudioBuffer
 const bankLastIdx = {}; // bank -> last file index (never the same twice in a row)
-const VOCAL_COOLDOWN = 1.0; // seconds per cat — cat sounds never spam
+const VOCAL_COOLDOWN = 1.8; // seconds per cat — cat sounds never spam (raised Dec 14, Kyle)
+let lastVocalAt = 0; // global gap so cats never chorus over each other
 async function playBank(bank, cat = null) {
   // Single Sound Lab pick per category (Meow B / Hiss C / Yowl A /
   // Growl A) with subtle detune; per-cat cooldown keeps vocals sparse.
-  if (cat) {
+  if (bank !== 'bell') {
     const now = performance.now() / 1000;
-    if (cat._vocalAt && now - cat._vocalAt < VOCAL_COOLDOWN) return false;
-    cat._vocalAt = now;
+    if (now - lastVocalAt < 0.9) return false;
+    if (cat && cat._vocalAt && now - cat._vocalAt < VOCAL_COOLDOWN) return false;
+    lastVocalAt = now;
+    if (cat) cat._vocalAt = now;
   }
   if (bank === 'bell') return labBell(true);
   return labVocal(bank);
@@ -8089,7 +8583,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
-  if (e.code === 'KeyG') { const p = playerCat(); if (p && !mpAct('release', p)) releaseGrab(p); }
+  if (e.code === 'KeyG') { const p = playerCat(); if (p && !mpAct('release', p)) releaseGrab(p, true); }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { mpBlock(false); }
 });
 
@@ -10861,6 +11355,7 @@ function animate() {
   updateBubbles(dt, elapsed);
   updateSetShadow();
   updateDustMotes(elapsed);
+  updateAtmosphere(elapsed, dt);
 
   // Camera micro-shake on the biggest impacts (small — not nauseating).
   let shakeOffset = null;
@@ -11159,6 +11654,11 @@ window.__fwfArena = {
         env: currentEnv,
       };
     },
+    atmosphere: () => ({ seasonal: seasonalOn(), override: seasonalOverride,
+      entries: ATMOS.map((a) => ({ kind: a.kind, rootVisible: a.root.visible,
+        parentVisible: a.root.parent ? a.root.parent.visible : null,
+        seasonalVisible: a.seasonal ? a.seasonal.visible : null })) }),
+    setSeasonal: (v) => { seasonalOverride = v === 'auto' ? null : !!v; return applySeasonal(); },
     lighting: () => ({ toneMapping: renderer.toneMapping, exposure: renderer.toneMappingExposure,
       shadowType: renderer.shadowMap.type, canvasFilter: renderer.domElement.style.filter,
       fog: [scene.fog.near, scene.fog.far], env: currentEnv,
