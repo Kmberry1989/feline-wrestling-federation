@@ -773,17 +773,137 @@ const apronTexture = canvasTexture(2048, 336, (ctx, w, h) => {
   });
 });
 
-// Titantron: dark arena screen, gold FWF + paw.
-const titantronTexture = canvasTexture(1024, 512, (ctx, w, h) => {
-  const g = ctx.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, 620);
+// Titantron (Kyle, Dec 14): animated LED wall. One canvas redrawn at
+// ~12 fps by updateShowFx: idle FWF logo animation, per-cat entrance
+// graphic (silhouette + name in entrance colours), VS match graphic,
+// winner graphic. The generated stage-screen art, when it loads, becomes
+// the dimmed backdrop layer (see upgradeTexture below) instead of
+// replacing the screen, so the graphics stay live.
+let showTime = 0; // show-FX clock, advanced by updateShowFx
+const Titantron = { mode: 'idle', names: [], colors: ['#f5b301', '#d90429'], until: 0, lastDraw: -1 };
+let titantronBgImg = null;
+const titantronTexture = canvasTexture(1024, 512, () => {}, { repeat: [1, 1] });
+function setTitantron(mode, names = [], colors = null, holdSec = 0) {
+  Titantron.mode = mode;
+  Titantron.names = names.slice(0, 4);
+  if (colors && colors.length) Titantron.colors = colors.slice(0, 4);
+  Titantron.until = holdSec > 0 ? showTime + holdSec : 0;
+  Titantron.lastDraw = -1; // redraw next frame
+}
+// Sitting-cat silhouette (single emblem, no paw repeats).
+function drawCatSilhouette(ctx, cx, cy, s, color, flip = 1) {
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(flip, 1); ctx.fillStyle = color;
+  ctx.beginPath(); ctx.ellipse(0, s * 0.42, s * 0.52, s * 0.58, 0, 0, Math.PI * 2); ctx.fill(); // haunches
+  ctx.beginPath(); ctx.ellipse(s * 0.08, -s * 0.05, s * 0.40, s * 0.52, -0.15, 0, Math.PI * 2); ctx.fill(); // chest
+  ctx.beginPath(); ctx.arc(s * 0.16, -s * 0.72, s * 0.34, 0, Math.PI * 2); ctx.fill(); // head
+  for (const ex of [-0.08, 0.40]) { // ears
+    ctx.beginPath();
+    ctx.moveTo(s * (ex - 0.16), -s * 0.92); ctx.lineTo(s * ex, -s * 1.28); ctx.lineTo(s * (ex + 0.18), -s * 0.90);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.strokeStyle = color; ctx.lineWidth = s * 0.16; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-s * 0.42, s * 0.85);
+  ctx.quadraticCurveTo(-s * 1.05, s * 0.80, -s * 0.95, s * 0.05); ctx.stroke(); // tail
+  ctx.fillRect(s * 0.18, s * 0.35, s * 0.17, s * 0.62); // front leg
+  ctx.restore();
+}
+function drawTitantron(now) {
+  const cv = titantronTexture.userData.canvas; if (!cv) return;
+  const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  const [cA, cB] = [Titantron.colors[0] || '#f5b301', Titantron.colors[1] || Titantron.colors[0] || '#d90429'];
+  const g = ctx.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, 640);
   g.addColorStop(0, '#1c2450'); g.addColorStop(1, '#050510');
   ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-  drawPaw(ctx, w / 2, 150, 90, '#f5b301');
-  ctx.fillStyle = '#f5b301'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 240px Arial';
-  ctx.fillText('FWF', w / 2, h / 2 + 40);
-  ctx.fillStyle = '#ffffff'; fitFill(ctx, 'FELINE WRESTLING FEDERATION', w / 2, h - 80, w - 80, 52, 'bold');
-}, { repeat: [1, 1] });
+  if (titantronBgImg) { ctx.globalAlpha = 0.18; ctx.drawImage(titantronBgImg, 0, 0, w, h); ctx.globalAlpha = 1; }
+  // Animated diagonal light stripes sweeping the wall.
+  ctx.save(); ctx.globalAlpha = 0.10; ctx.fillStyle = cA;
+  const off = (now * 90) % 240;
+  for (let x = -h; x < w + h; x += 240) {
+    ctx.beginPath();
+    ctx.moveTo(x + off, h); ctx.lineTo(x + off + 70, h); ctx.lineTo(x + off + 70 + h * 0.5, 0); ctx.lineTo(x + off + h * 0.5, 0);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const pulse = 0.5 + 0.5 * Math.sin(now * 3.2);
+  if (Titantron.mode === 'entrance' && Titantron.names[0]) {
+    drawCatSilhouette(ctx, 250, 290, 165, cA);
+    ctx.fillStyle = '#ffffff'; ctx.font = '900 44px Arial';
+    ctx.fillText('NOW ENTERING', 660, 120);
+    ctx.fillStyle = cA; fitFill(ctx, Titantron.names[0].toUpperCase(), 660, 250, 640, 150, '900', '"Arial Black", Arial');
+    ctx.fillStyle = cB; ctx.fillRect(360, 345, 600, 10 + pulse * 8);
+    ctx.fillStyle = '#ffffff'; fitFill(ctx, 'MEOW IS WAR', 660, 425, 600, 58, '900', '"Arial Black", Arial');
+  } else if (Titantron.mode === 'vs' && Titantron.names.length >= 2) {
+    // Center-stacked: the seating tiers crop the screen's outer thirds
+    // from most game cameras, so the names ride the middle column.
+    drawCatSilhouette(ctx, 150, 270, 85, cA);
+    drawCatSilhouette(ctx, w - 150, 270, 85, cB, -1);
+    ctx.fillStyle = '#ffffff'; ctx.font = '900 42px Arial';
+    ctx.fillText('FELINE WRESTLING FEDERATION', w / 2, 52);
+    ctx.fillStyle = cA; fitFill(ctx, Titantron.names[0].toUpperCase(), w / 2, 140, 560, 92, '900', '"Arial Black", Arial');
+    ctx.fillStyle = '#f5b301'; ctx.font = '900 120px "Arial Black", Arial';
+    ctx.fillText('VS', w / 2, 245 + Math.sin(now * 4) * 6);
+    ctx.fillStyle = cB; fitFill(ctx, Titantron.names[1].toUpperCase(), w / 2, 350, 560, 92, '900', '"Arial Black", Arial');
+    if (Titantron.names.length > 2) {
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 40px Arial';
+      ctx.fillText('vs ' + Titantron.names.slice(2).join(' vs '), w / 2, 435);
+    }
+  } else if (Titantron.mode === 'winner' && Titantron.names[0]) {
+    // Rotating rays behind the champion silhouette.
+    ctx.save(); ctx.translate(w / 2, 270); ctx.globalAlpha = 0.16; ctx.fillStyle = '#f5b301';
+    for (let i = 0; i < 12; i++) {
+      ctx.rotate(Math.PI / 6 + now * 0.002);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(560, -42); ctx.lineTo(560, 42); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+    drawCatSilhouette(ctx, w / 2, 345, 115, cA);
+    ctx.fillStyle = '#f5b301'; ctx.font = '900 64px "Arial Black", Arial';
+    ctx.fillText('WINNER', w / 2, 70);
+    ctx.fillStyle = '#ffffff'; fitFill(ctx, Titantron.names[0].toUpperCase(), w / 2, 180, 900, 110, '900', '"Arial Black", Arial');
+  } else { // idle logo animation
+    ctx.strokeStyle = cA; ctx.lineWidth = 6; ctx.globalAlpha = 0.35 + pulse * 0.5;
+    ctx.beginPath(); ctx.arc(w / 2, 235, 150 + pulse * 22, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+    drawCatSilhouette(ctx, w / 2, 255, 105, '#f5b301');
+    ctx.fillStyle = '#f5b301'; ctx.font = '900 150px "Arial Black", Arial';
+    ctx.fillText('FWF', w / 2, 425);
+    ctx.fillStyle = '#ffffff'; fitFill(ctx, 'MEOW IS WAR', w / 2, 58, w - 120, 56, '900', '"Arial Black", Arial');
+  }
+  // LED scanlines + frame.
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  for (let y = 0; y < h; y += 6) ctx.fillRect(0, y, w, 2);
+  ctx.strokeStyle = cA; ctx.lineWidth = 10; ctx.strokeRect(5, 5, w - 10, h - 10);
+  titantronTexture.needsUpdate = true;
+}
+
+// LED ribbon board (Kyle, Dec 14): scrolling text panels ringing the
+// barricades (outside face, toward the crowd/camera). One canvas, cloned
+// textures per panel so the phrase repeats at a constant world size and
+// scrolls in sync. No paw prints — text and stars only.
+const LedRibbon = { text: 'MEOW IS WAR', accent: '#d90429' };
+const ledCanvas = document.createElement('canvas'); ledCanvas.width = 1024; ledCanvas.height = 128;
+const ledTextures = []; // { tex, repeat }
+function drawLedRibbon() {
+  const ctx = ledCanvas.getContext('2d'), w = ledCanvas.width, h = ledCanvas.height;
+  ctx.fillStyle = '#07070c'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = LedRibbon.accent; ctx.fillRect(0, 0, w, 8); ctx.fillRect(0, h - 8, w, 8);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // Two phrase slots per canvas tile; the tile repeats along each panel.
+  for (const cx of [w * 0.25, w * 0.75]) {
+    ctx.fillStyle = '#ffffff';
+    fitFill(ctx, LedRibbon.text, cx, h / 2 + 2, w / 2 - 70, 76, '900', '"Arial Black", Arial');
+    drawStar(ctx, cx - w / 4 + 26, h / 2, 20, LedRibbon.accent);
+  }
+  // LED dot grid.
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  for (let y = 4; y < h; y += 8) for (let x = 4; x < w; x += 8) ctx.fillRect(x, y, 2, 2);
+  for (const e of ledTextures) e.tex.needsUpdate = true;
+}
+function setLedRibbon(text, accentCss) {
+  if (text) LedRibbon.text = text.toUpperCase();
+  if (accentCss) LedRibbon.accent = accentCss;
+  drawLedRibbon();
+}
 
 // Arena floor: dark concrete with scuffs, so the big
 // open brawl floor reads as a lived-in arena floor, not a flat void.
@@ -1115,6 +1235,44 @@ function makeBarricade(length) {
   barricadesGroup.add(crowdBannerMesh);
 }
 
+// LED ribbon panels on the outside face of the barricade ring (Kyle,
+// Dec 14) — scrolling MEOW IS WAR / cat names, facing crowd + camera.
+// West side splits around the ramp gap like the barricade itself.
+const ledGroup = new THREE.Group();
+ledGroup.name = 'ledRibbon';
+scene.add(ledGroup);
+{
+  const D = BARRICADE_DIST + 0.22, H = 0.78, Y = 1.68; // top-mounted on the barricade so the broadcast camera reads it
+  const backingMat = new THREE.MeshStandardMaterial({ color: 0x0b0b10, roughness: 0.7, metalness: 0.3 });
+  const panel = (len, x, z, ry) => {
+    const tex = new THREE.CanvasTexture(ledCanvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    const repeat = Math.max(1, Math.round(len / 11)); // one canvas tile (2 phrases) per ~11 m
+    tex.repeat.set(repeat, 1);
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    ledTextures.push({ tex, repeat });
+    const back = new THREE.Mesh(new THREE.BoxGeometry(len, H + 0.1, 0.1), backingMat);
+    back.position.set(x, Y, z); back.rotation.y = ry; ledGroup.add(back);
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(len, H),
+      new THREE.MeshBasicMaterial({ map: tex })
+    );
+    face.position.set(x + Math.sin(ry) * 0.06, Y, z + Math.cos(ry) * 0.06);
+    face.rotation.y = ry;
+    face.name = 'ledPanel';
+    ledGroup.add(face);
+  };
+  const lenZ = BARRICADE_DIST * 2, lenX = BARRICADE_DIST * 2 - 0.06 * S;
+  panel(lenZ, 0, D, 0);                    // +Z (camera side)
+  panel(lenZ, 0, -D, Math.PI);             // -Z
+  panel(lenX, D, 0, Math.PI / 2);          // +X (camera side)
+  const gapHalf = 1.5 * S, segLen = (lenX - gapHalf * 2) / 2;
+  panel(segLen, -D, gapHalf + segLen / 2, -Math.PI / 2);   // -X split, ramp gap clear
+  panel(segLen, -D, -(gapHalf + segLen / 2), -Math.PI / 2);
+  drawLedRibbon();
+}
+
 // ---------------------------------------------------------------------------
 // Stage + ramp + titantron (entrance side, -X)
 // PHYSICS: stage + ramp = static box bodies (ramp as a rotated box).
@@ -1144,6 +1302,16 @@ scene.add(stageGroup);
   screen.position.set(STAGE_X - 2.6 * S, 3.4 * S, 0);
   screen.name = 'titantron';
   stageGroup.add(screen);
+  // Animated graphic face on the +X side (Kyle, Dec 14): a plane so the
+  // canvas text reads correctly (box UVs mirror on that face).
+  const screenFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(7 * S, 4 * S),
+    new THREE.MeshBasicMaterial({ map: titantronTexture, toneMapped: false })
+  );
+  screenFace.position.set(STAGE_X - 2.6 * S + 0.21 * S, 3.4 * S, 0);
+  screenFace.rotation.y = Math.PI / 2;
+  screenFace.name = 'titantronFace';
+  stageGroup.add(screenFace);
   const truss = new THREE.Mesh(new THREE.BoxGeometry(0.8 * S, 6.5 * S, 7.6 * S), M.truss);
   truss.position.set(STAGE_X - 3.1 * S, 3.25 * S, 0);
   truss.name = 'titantronTruss';
@@ -2417,6 +2585,37 @@ function buildGarden(cx, cz, gate, bodies) {
     stone.position.set(gx + dir * (1.2 + i * 1.5), 0.05, (i % 2 ? 0.35 : -0.35));
     stone.receiveShadow = true; g.add(stone);
   }
+  // String lights along the north + west fence (Kyle, Dec 14): sagging
+  // spans of warm bulbs, one Points draw. Pure decoration, no physics.
+  {
+    const pts = [], cols = [];
+    const bulbCols = [new THREE.Color(0xffd98a), new THREE.Color(0xffb36b), new THREE.Color(0xfff3d0), new THREE.Color(0xff9d7a)];
+    const span = (ax, az, bx, bz) => {
+      const n = 14;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, sag = Math.sin(t * Math.PI) * 0.42;
+        pts.push(ax + (bx - ax) * t, 2.78 - sag, az + (bz - az) * t);
+        const c = bulbCols[(pts.length / 3) % bulbCols.length | 0];
+        cols.push(c.r, c.g, c.b);
+      }
+    };
+    for (let x = -HX + 0.6; x < HX - 0.6; x += 2.9) span(x, -HZ + 0.12, Math.min(x + 2.9, HX - 0.6), -HZ + 0.12); // north fence
+    const westX = gate === 'west' ? -HX + 0.12 : -HX + 0.12;
+    for (let z = -HZ + 0.6; z < HZ - 0.6; z += 2.9) {
+      if (gate === 'west' && Math.abs(z + 1.45) < 1.7) continue; // keep the gate span clear
+      span(westX, z, westX, Math.min(z + 2.9, HZ - 0.6));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cols), 3));
+    const lights = new THREE.Points(geo, new THREE.PointsMaterial({
+      size: 0.17, vertexColors: true, transparent: true, opacity: 0.95,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    lights.name = 'gardenStringLights';
+    lights.frustumCulled = false;
+    g.add(lights);
+  }
   // Daylight sun.
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.4);
   sun.position.set(14, 20, 8); sun.castShadow = true;
@@ -2529,7 +2728,7 @@ function setEnvironment(env) {
   const alt = env !== 'arena';
   kitchenGroup.visible = env === 'kitchen';
   gardenGroup.visible = env === 'garden';
-  for (const grp of [ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, beltStandGroup]) grp.visible = !alt;
+  for (const grp of [ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, beltStandGroup, ledGroup]) grp.visible = !alt;
   floor.visible = !alt;
   for (const b of ARENA_BODIES) b.collisionFilterGroup = alt ? 0 : 1;
   for (const b of kitchenBodies) b.collisionFilterGroup = env === 'kitchen' ? 1 : 0;
@@ -3509,6 +3708,15 @@ function startMatch(type, opts = {}) {
   { const champ = beltChampionCat(); for (const c of cats) setWearingBelt(c, c === champ); }
   // Backstage interview slot between cat pick and entrances (not in
   // multiplayer; story mode scripts its own beats via opts.segment).
+  // VS match graphic pre-match (Kyle, Dec 14).
+  {
+    const [a, b] = Match.fighters;
+    if (a && b) {
+      setTitantron('vs', Match.fighters.map((c) => c.name),
+        [cssHex(entranceConfig(a).lasers), cssHex(entranceConfig(b).lasers)]);
+      setLedRibbon(`${a.name} VS ${b.name}`, cssHex(entranceConfig(a).lasers));
+    }
+  }
   const seg = opts.segment !== undefined ? opts.segment
     : (!Net.active && Math.random() < 0.5 ? 'pre-interview' : null);
   if (seg && typeof runSegment === 'function') {
@@ -3568,6 +3776,7 @@ function endMatch(winner) {
 
 function endMatchToSetup() {
   stopEntrances();
+  setTitantron('idle'); setLedRibbon('MEOW IS WAR', '#d90429');
   setEnvironment('arena'); // menu backdrop is the arena again
   restoreGameCamera();
   Match.state = 'setup';
@@ -5929,10 +6138,9 @@ upgradeTexture('assets/textures/ramp.webp', (tex) => {
 // Replaces the scrolling procedural FWF screen; scroll stops on upgrade.
 let stageScreenUpgraded = false;
 upgradeTexture('assets/textures/stage-screen.webp', (tex) => {
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  M.screen.emissiveMap = tex; M.screen.emissiveIntensity = 1.0;
-  M.screen.needsUpdate = true;
-  titantronTexture.offset.set(0, 0);
+  // Kyle, Dec 14: the generated LED-wall art is now the dimmed backdrop
+  // layer of the animated titantron canvas, not a static replacement.
+  if (tex.image) { titantronBgImg = tex.image; Titantron.lastDraw = -1; }
   stageScreenUpgraded = true;
 });
 let apronUpgraded = false;
@@ -6023,15 +6231,217 @@ function updatePyro(dt) {
   pyroFlash.intensity = Math.max(0, pyroFlash.intensity - dt * 400 * S * S);
 }
 
+// --- Pyro columns + confetti (Kyle, Dec 14) -------------------------------
+// Columns: sustained vertical spark jets (ramp sides on the taunt, ring
+// corners on a win; door/gate sides in kitchen/garden), per-cat colours,
+// fired in sync with the existing pyro SFX. One Points draw, capped.
+const PYRO_COL_N = 480;
+const pyroColGeo = new THREE.BufferGeometry();
+const pyroColPos = new Float32Array(PYRO_COL_N * 3);
+const pyroColCol = new Float32Array(PYRO_COL_N * 3);
+pyroColGeo.setAttribute('position', new THREE.BufferAttribute(pyroColPos, 3));
+pyroColGeo.setAttribute('color', new THREE.BufferAttribute(pyroColCol, 3));
+const pyroColPoints = new THREE.Points(pyroColGeo, new THREE.PointsMaterial({
+  size: 0.13 * S, map: sparkTexture, vertexColors: true, transparent: true,
+  opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false,
+}));
+pyroColPoints.visible = false; pyroColPoints.frustumCulled = false;
+pyroColPoints.name = 'pyroColumns';
+scene.add(pyroColPoints);
+const pyroColState = { life: 0, origins: [], colors: [0xffffff, 0xffd76a], height: 1 };
+// Translucent jet cores under the spark columns (one cone per emitter).
+const pyroJets = [];
+for (let i = 0; i < 6; i++) {
+  const jet = new THREE.Mesh(
+    new THREE.ConeGeometry(0.42, 1, 14, 1, true),
+    makeBeamMaterial(0xffffff, 0.5)
+  );
+  jet.visible = false; jet.frustumCulled = false;
+  scene.add(jet); pyroJets.push(jet);
+}
+const pyroColVel = new Float32Array(PYRO_COL_N * 3);
+const pyroColAge = new Float32Array(PYRO_COL_N).fill(9);
+const pyroColMaxAge = new Float32Array(PYRO_COL_N).fill(1);
+function respawnPyroCol(i) {
+  const o = pyroColState.origins[i % pyroColState.origins.length];
+  pyroColPos[i * 3] = o.x + (Math.random() - 0.5) * 0.22;
+  pyroColPos[i * 3 + 1] = o.y;
+  pyroColPos[i * 3 + 2] = o.z + (Math.random() - 0.5) * 0.22;
+  const a = Math.random() * Math.PI * 2, r = Math.random() * 0.55;
+  pyroColVel[i * 3] = Math.cos(a) * r;
+  pyroColVel[i * 3 + 1] = (8.5 + Math.random() * 5.0) * pyroColState.height;
+  pyroColVel[i * 3 + 2] = Math.sin(a) * r;
+  const c = new THREE.Color(pyroColState.colors[Math.random() < 0.55 ? 0 : 1]);
+  pyroColCol[i * 3] = c.r; pyroColCol[i * 3 + 1] = c.g; pyroColCol[i * 3 + 2] = c.b;
+  pyroColAge[i] = 0;
+  pyroColMaxAge[i] = 0.65 + Math.random() * 0.55;
+}
+function firePyroColumns(origins, cfg, dur = 2.2, opts = {}) {
+  if (!origins || !origins.length) return;
+  pyroColState.origins = origins;
+  pyroColState.colors = [cfg.pyro, cfg.pyro2];
+  pyroColState.height = opts.height || 1;
+  pyroColState.life = Math.max(pyroColState.life, dur);
+  for (let i = 0; i < PYRO_COL_N; i++) { respawnPyroCol(i); pyroColAge[i] = Math.random() * pyroColMaxAge[i]; }
+  pyroColGeo.attributes.position.needsUpdate = true;
+  pyroColGeo.attributes.color.needsUpdate = true;
+  pyroColPoints.visible = true;
+  pyroJets.forEach((jet, i) => {
+    const o = origins[i % origins.length];
+    const hgt = 7.5 * pyroColState.height;
+    jet.visible = i < origins.length;
+    jet.position.set(o.x, o.y + hgt / 2, o.z);
+    jet.scale.set(1, hgt, 1);
+    jet.material.uniforms.uColor.value.set(i % 2 ? cfg.pyro2 : cfg.pyro);
+    jet.material.uniforms.uOpacity.value = 0.55;
+  });
+  pyroFlash.position.copy(origins[0]);
+  pyroFlash.color.set(cfg.pyro);
+  pyroFlash.intensity = Math.max(pyroFlash.intensity, 90 * S * S);
+  if (opts.sound !== false) playSfx('pyro'); // synced with the jets
+}
+function rampPyroOrigins() {
+  if (currentEnv !== 'arena') { // kitchen door / garden gate sides, smaller
+    return [new THREE.Vector3(-8.1, 0.1, -2.1), new THREE.Vector3(-8.1, 0.1, 2.1)];
+  }
+  return [
+    new THREE.Vector3(STAGE_EDGE_X + 0.4, STAGE_H, -1.35 * S),
+    new THREE.Vector3(STAGE_EDGE_X + 0.4, STAGE_H, 1.35 * S),
+    new THREE.Vector3(RAMP_FOOT_X - 1.2, 0.1, -1.35 * S),
+    new THREE.Vector3(RAMP_FOOT_X - 1.2, 0.1, 1.35 * S),
+  ];
+}
+function winPyroOrigins() {
+  if (currentEnv !== 'arena') {
+    return [[-6, -4], [6, -4], [-6, 4], [6, 4]].map(([x, z]) => new THREE.Vector3(x, 0.1, z));
+  }
+  return POST_TOPS.map((p) => new THREE.Vector3(p.x * 1.18, 0.1, p.z * 1.18));
+}
+function updatePyroColumns(dt) {
+  if (pyroColState.life <= 0 && !pyroColPoints.visible) return;
+  pyroColState.life -= dt;
+  let alive = 0;
+  for (let i = 0; i < PYRO_COL_N; i++) {
+    pyroColAge[i] += dt;
+    if (pyroColAge[i] >= pyroColMaxAge[i]) {
+      if (pyroColState.life > 0) respawnPyroCol(i);
+      else { pyroColPos[i * 3 + 1] = -50; continue; }
+    }
+    alive++;
+    pyroColVel[i * 3 + 1] -= 8.5 * dt;
+    pyroColPos[i * 3] += pyroColVel[i * 3] * dt;
+    pyroColPos[i * 3 + 1] += pyroColVel[i * 3 + 1] * dt;
+    pyroColPos[i * 3 + 2] += pyroColVel[i * 3 + 2] * dt;
+  }
+  pyroColGeo.attributes.position.needsUpdate = true;
+  pyroColGeo.attributes.color.needsUpdate = true;
+  for (const jet of pyroJets) {
+    if (pyroColState.life > 0) jet.material.uniforms.uOpacity.value = 0.4 + Math.random() * 0.3;
+    else jet.visible = false;
+  }
+  if (pyroColState.life <= 0 && alive === 0) pyroColPoints.visible = false;
+}
+
+// Confetti cannons: instanced paper pieces, physics-lite (gravity, drag,
+// flutter, floor rest + fade). Per-cat colours. One draw call, capped.
+const CONFETTI_N = 260;
+const confettiMesh = new THREE.InstancedMesh(
+  new THREE.PlaneGeometry(0.17, 0.11),
+  new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
+  CONFETTI_N
+);
+confettiMesh.name = 'confetti';
+confettiMesh.frustumCulled = false;
+confettiMesh.visible = false;
+scene.add(confettiMesh);
+const confettiState = Array.from({ length: CONFETTI_N }, () => ({
+  active: false, pos: new THREE.Vector3(0, -50, 0), vel: new THREE.Vector3(),
+  rot: new THREE.Euler(), rotVel: new THREE.Vector3(), life: 0, phase: Math.random() * 9,
+}));
+let confettiCursor = 0;
+const _confM = new THREE.Matrix4(), _confQ = new THREE.Quaternion(), _confS = new THREE.Vector3(1, 1, 1);
+function fireConfetti(cfg, count = 220) {
+  const cols = [cfg.lasers, cfg.laser2, cfg.pyro2, 0xffffff, 0xf5b301].map((c) => new THREE.Color(c));
+  const arena = currentEnv === 'arena';
+  const cannons = arena
+    ? [new THREE.Vector3(-RING_HALF - 1.2, MAT_TOP + 0.4, -RING_HALF - 1.2), new THREE.Vector3(RING_HALF + 1.2, MAT_TOP + 0.4, RING_HALF + 1.2),
+       new THREE.Vector3(-RING_HALF - 1.2, MAT_TOP + 0.4, RING_HALF + 1.2), new THREE.Vector3(RING_HALF + 1.2, MAT_TOP + 0.4, -RING_HALF - 1.2)]
+    : [new THREE.Vector3(-6.5, 1.2, -4.2), new THREE.Vector3(6.5, 1.2, 4.2),
+       new THREE.Vector3(-6.5, 1.2, 4.2), new THREE.Vector3(6.5, 1.2, -4.2)];
+  const n = Math.min(count, CONFETTI_N);
+  for (let k = 0; k < n; k++) {
+    const i = confettiCursor; confettiCursor = (confettiCursor + 1) % CONFETTI_N;
+    const c = confettiState[i], o = cannons[k % cannons.length];
+    c.active = true; c.life = 0;
+    c.pos.copy(o);
+    // Aim up and toward the centre, with spread.
+    c.vel.set(-o.x * (0.32 + Math.random() * 0.22), 6.2 + Math.random() * 3.2, -o.z * (0.32 + Math.random() * 0.22));
+    c.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    c.rotVel.set((Math.random() - 0.5) * 11, (Math.random() - 0.5) * 11, (Math.random() - 0.5) * 11);
+    confettiMesh.setColorAt(i, cols[k % cols.length]);
+  }
+  if (confettiMesh.instanceColor) confettiMesh.instanceColor.needsUpdate = true;
+  confettiMesh.visible = true;
+}
+function updateConfetti(dt) {
+  if (!confettiMesh.visible) return;
+  let alive = 0;
+  const floorY = currentEnv === 'arena' ? MAT_TOP + 0.03 : 0.05;
+  for (let i = 0; i < CONFETTI_N; i++) {
+    const c = confettiState[i];
+    if (!c.active) { _confM.makeScale(0, 0, 0); confettiMesh.setMatrixAt(i, _confM); continue; }
+    c.life += dt;
+    if (c.life > 7) { c.active = false; _confM.makeScale(0, 0, 0); confettiMesh.setMatrixAt(i, _confM); continue; }
+    alive++;
+    const drag = Math.max(0, 1 - 1.15 * dt);
+    c.vel.x *= drag; c.vel.z *= drag;
+    c.vel.y -= 4.6 * dt;
+    if (c.vel.y < -1.5) c.vel.y = -1.5 - Math.sin(showTime * 3 + c.phase) * 0.35; // flutter terminal fall
+    c.pos.addScaledVector(c.vel, dt);
+    c.pos.x += Math.sin(showTime * 2.6 + c.phase) * dt * 0.55;
+    const inRing = Math.abs(c.pos.x) < RING_HALF && Math.abs(c.pos.z) < RING_HALF;
+    const restY = (currentEnv === 'arena' && !inRing) ? 0.04 : floorY;
+    if (c.pos.y <= restY && c.vel.y < 0) { c.pos.y = restY; c.vel.set(0, 0, 0); c.rotVel.multiplyScalar(0.8); }
+    c.rot.x += c.rotVel.x * dt; c.rot.y += c.rotVel.y * dt; c.rot.z += c.rotVel.z * dt;
+    const fade = c.life > 5.5 ? Math.max(0, 1 - (c.life - 5.5) / 1.5) : 1;
+    _confQ.setFromEuler(c.rot);
+    _confS.setScalar(Math.max(0.001, fade));
+    _confM.compose(c.pos, _confQ, _confS);
+    confettiMesh.setMatrixAt(i, _confM);
+  }
+  confettiMesh.instanceMatrix.needsUpdate = true;
+  if (alive === 0) confettiMesh.visible = false;
+}
+
+// Show-FX ticker: titantron redraw (~12 fps), LED scroll, pyro columns,
+// confetti. Called every frame from animate() and from stepGame().
+function updateShowFx(dt) {
+  showTime += dt;
+  if (Titantron.until && showTime > Titantron.until && Titantron.mode !== 'idle') {
+    setTitantron('idle'); setLedRibbon('MEOW IS WAR', '#d90429');
+  }
+  if (showTime - Titantron.lastDraw >= 1 / 12) { Titantron.lastDraw = showTime; drawTitantron(showTime); }
+  for (const e of ledTextures) e.tex.offset.x = (e.tex.offset.x - dt * 0.055 * e.repeat) % 1;
+  updatePyroColumns(dt);
+  updateConfetti(dt);
+}
+
 // Win celebration: one big pyro burst at ring centre + all 4 posts, in
 // the winner's entrance colours (white/gold on a draw), plus cheer + boom,
 // the end-of-match bell x3, and a victory meow from the winner.
 function celebrateWin(winner) {
   crowdReact('cheer', 4);
   const cfg = winner ? entranceConfig(winner) : FWF_ENTRANCE;
-  const origins = [new THREE.Vector3(0, MAT_TOP + 1.5 * S, 0)];
+  const origins = [new THREE.Vector3(0, (currentEnv === 'arena' ? MAT_TOP : 0) + 1.5 * S, 0)];
   for (const p of POST_TOPS) origins.push(new THREE.Vector3(p.x, p.y + 0.5 * S, p.z));
   firePyro(origins, cfg.pyro, cfg.pyro2);
+  // Kyle, Dec 14: winner graphic + LED + pyro columns + confetti.
+  if (winner) {
+    setTitantron('winner', [winner.name], [cssHex(cfg.lasers), cssHex(cfg.laser2)], 9);
+    setLedRibbon(`${winner.name} WINS`, cssHex(cfg.lasers));
+  }
+  firePyroColumns(winPyroOrigins(), cfg, 2.6, { sound: false }); // pyro SFX below, synced
+  fireConfetti(cfg, 240);
   cheerBurst();
   playSfx('pyro');
   playBell('end');
@@ -7346,6 +7756,12 @@ function startNextEntrance() {
   // Taunt pyro + cheer swell, peaking while the cat rears up.
   firePyro(new THREE.Vector3(tsp.x, tsp.y + 1.2 * S, -1.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
   firePyro(new THREE.Vector3(tsp.x, tsp.y + 1.2 * S, 1.5 * S), Entrance.cfg.pyro, Entrance.cfg.pyro2);
+  // Entrance graphic on the titantron + LED name + pyro columns flanking
+  // the ramp (door/gate in kitchen/garden), synced with the pyro SFX.
+  setTitantron('entrance', [cat.name], [cssHex(Entrance.cfg.lasers), cssHex(Entrance.cfg.laser2)]);
+  setLedRibbon(`${cat.name} \u2605 MEOW IS WAR`, cssHex(Entrance.cfg.lasers));
+  firePyroColumns(rampPyroOrigins(), Entrance.cfg, TAUNT_DUR,
+    { height: currentEnv === 'arena' ? 1 : 0.62 });
   playSfx('cheer');
   playBank('meow', cat); // taunt: the entering cat meows
   playTheme(cat);
@@ -7382,6 +7798,12 @@ function finishEntrances() {
   document.getElementById('endMatchBtn').style.display = 'block';
   restoreGameCamera();
   Match.state = 'fighting';
+  { // VS graphic holds for the opening seconds, then back to idle.
+    const [a, b] = Match.fighters;
+    if (a && b) setTitantron('vs', Match.fighters.map((c) => c.name),
+      [cssHex(entranceConfig(a).lasers), cssHex(entranceConfig(b).lasers)], 4.5);
+    setLedRibbon('MEOW IS WAR', '#d90429');
+  }
   beatStart = performance.now() / 1000; // the beat clock starts with the fight
   Match.message = 'Fight!';
   playBell('start');
@@ -7434,6 +7856,8 @@ function entranceUpdate(dt) {
       // the headshot camera and the head, never directly over the head.
       firePyro(new THREE.Vector3(STAGE_EDGE_X - 1.5 * S, STAGE_H + 0.8 * S, -2.2 * S), E.cfg.pyro, E.cfg.pyro2);
       firePyro(new THREE.Vector3(STAGE_EDGE_X - 1.5 * S, STAGE_H + 0.8 * S, 2.2 * S), E.cfg.pyro, E.cfg.pyro2);
+      firePyroColumns(rampPyroOrigins(), E.cfg, 1.3,
+        { sound: false, height: currentEnv === 'arena' ? 1 : 0.62 });
       playSfx('pyro');
     }
   } else {
@@ -10070,6 +10494,10 @@ function storyOnMatchEnd(winner, showPanel) {
     return true;
   }
   storyWrite({ heat, wins: (save.wins || 0) + 1, chapter: chapter + 1 });
+  // Chapter win (Kyle, Dec 14): second confetti cannon + LED callout.
+  fireConfetti(entranceConfig(player), 260);
+  setLedRibbon(chapter === 3 ? `${player.name} IS CHAMPION` : `CHAPTER ${chapter} COMPLETE`,
+    cssHex(entranceConfig(player).lasers));
   if (chapter === 1) {
     document.getElementById('winnerSub').textContent =
       `Story Mode — Chapter 1 complete. ${oppName} is not taking it well. Heat: ${heat[oppName]}.`;
@@ -10193,13 +10621,8 @@ function animate() {
   updateSelectPreviews(dt); // character select live previews (setup only)
 
   // Apron banner stays put — single MEOW IS WAR banner per side, no
-  // repeat, no scroll (Kyle, Dec 13).
-  // Titantron: slow FWF scroll across the procedural screen + shimmer.
-  // The generated stage-screen texture stays put (no scroll).
-  if (typeof stageScreenUpgraded === 'undefined' || !stageScreenUpgraded) {
-    titantronTexture.offset.x -= dt * 0.03;
-    titantronTexture.offset.y = Math.sin(elapsed * 0.4) * 0.02;
-  }
+  // repeat, no scroll (Kyle, Dec 13). Titantron/LED/pyro/confetti tick:
+  updateShowFx(dt);
 
   // Moving spotlights sweep their own zones (see MOVING_SPOT_ZONES).
   // FX are for entrances mostly (Kyle, Dec 13): during the match the
@@ -10410,6 +10833,7 @@ window.__fwfArena = {
           updateCatClips();
           for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
           updateHUD();
+          updateShowFx(dt);
           updateRumble(dt); updateRopes(dt);
           continue;
         }
@@ -10437,6 +10861,7 @@ window.__fwfArena = {
         if (Match.state === 'fighting') updateCameraFollow(dt);
         updateHUD();
         updatePyro(dt); // win bursts keep animating after entrances are over
+        updateShowFx(dt);
         updateRumble(dt); updateRopes(dt); updateDestructibles(dt);
       }
       return { pin: Match.pin.t, state: Match.state, winner: Match.winner ? Match.winner.name : null, entrance: Entrance.active ? { current: Entrance.current ? Entrance.current.name : null, t: Entrance.t } : null, hp: Match.fighters.map((c) => ({ name: c.name, hp: Math.round(c.hp) })) };
@@ -10483,6 +10908,24 @@ window.__fwfArena = {
       return res;
     },
     skipEntrances: () => skipEntrances(),
+    showFx: (kind) => {
+      const a = Match.fighters[0] || cats[0], b = Match.fighters[1] || cats[1];
+      if (kind === 'confetti' && a) fireConfetti(entranceConfig(a), 240);
+      if (kind === 'pyro' && a) firePyroColumns(rampPyroOrigins(), entranceConfig(a), 2.6);
+      if (kind === 'winpyro' && a) firePyroColumns(winPyroOrigins(), entranceConfig(a), 2.6);
+      if (kind === 'winner' && a) { setTitantron('winner', [a.name], [cssHex(entranceConfig(a).lasers), cssHex(entranceConfig(a).laser2)], 9); setLedRibbon(`${a.name} WINS`, cssHex(entranceConfig(a).lasers)); }
+      if (kind === 'vs' && a && b) { setTitantron('vs', [a.name, b.name], [cssHex(entranceConfig(a).lasers), cssHex(entranceConfig(b).lasers)]); setLedRibbon(`${a.name} VS ${b.name}`, cssHex(entranceConfig(a).lasers)); }
+      if (kind === 'entrance' && a) { setTitantron('entrance', [a.name], [cssHex(entranceConfig(a).lasers), cssHex(entranceConfig(a).laser2)]); setLedRibbon(`${a.name} \u2605 MEOW IS WAR`, cssHex(entranceConfig(a).lasers)); }
+      if (kind === 'idle') { setTitantron('idle'); setLedRibbon('MEOW IS WAR', '#d90429'); }
+      drawTitantron(showTime);
+      return {
+        titantron: { mode: Titantron.mode, names: Titantron.names.slice() },
+        led: { text: LedRibbon.text, panels: ledGroup.children.filter((c) => c.name === 'ledPanel').length, visible: ledGroup.visible },
+        pyroColumns: { visible: pyroColPoints.visible, life: Math.round(pyroColState.life * 100) / 100, origins: pyroColState.origins.length },
+        confetti: { visible: confettiMesh.visible, active: confettiState.filter((c) => c.active).length },
+        env: currentEnv,
+      };
+    },
     lighting: () => ({ toneMapping: renderer.toneMapping, exposure: renderer.toneMappingExposure,
       shadowType: renderer.shadowMap.type, canvasFilter: renderer.domElement.style.filter,
       fog: [scene.fog.near, scene.fog.far], env: currentEnv,
