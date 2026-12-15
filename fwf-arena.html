@@ -5547,6 +5547,7 @@ function updateEntranceCamera(dt) {
 function restoreGameCamera() {
   camera.position.copy(CAM_HOME);
   if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
+  if (typeof resetCamAnchor === 'function') resetCamAnchor();
   controls.target.copy(TARGET_HOME);
   if (currentEnv !== 'arena') controls.target.y = 0.8;
   controls.enabled = true;
@@ -5568,7 +5569,16 @@ function dynCamTrigger(kind, cat, target, dur = 1.2, pos = null) {
   if (typeof Touch !== 'undefined' && Touch.mode === 'charge') return false; // never during charge/aim
   const now = performance.now() / 1000;
   if (DynCam.kind && kind !== 'impact' && kind !== 'ko' && kind !== 'pin') return false;
-  if (now - DynCam.lastAt < 0.7 && kind !== 'impact' && kind !== 'ko') return false;
+  // Outside the ring the broadcast angle holds steady (Kyle, Dec 14):
+  // routine cuts (pounce/throw/break/kickout) don't fire out there at
+  // all, and even impact cuts cool down longer — repeated east-side
+  // close-ups vs the wide home view were ping-ponging the angle.
+  const subj = cat ? cat.bodies.torso.position : pos;
+  const bnd = (typeof ENV_BOUNDS !== 'undefined' && ENV_BOUNDS[currentEnv]) || { x: 4.5, z: 4.5 };
+  const outside = !!subj && (Math.abs(subj.x) > bnd.x + 0.7 || Math.abs(subj.z) > bnd.z + 0.7);
+  if (outside && kind !== 'impact' && kind !== 'ko' && kind !== 'pin') return false;
+  const cooldown = kind === 'ko' ? 0 : outside ? 2.5 : kind === 'impact' ? 0.9 : 1.6;
+  if (now - DynCam.lastAt < cooldown) return false;
   DynCam.kind = kind; DynCam.cat = cat; DynCam.target = target; DynCam.pos = pos;
   DynCam.t = 0; DynCam.dur = Math.min(1.5, dur); DynCam.lastAt = now;
   DynCam.fromPos = camera.position.clone();
@@ -5610,8 +5620,11 @@ function updateDynCam(dt) {
   let a = Math.min(1, DynCam.t / inT);
   if (DynCam.t > DynCam.dur - outT) a = Math.min(a, Math.max(0, (DynCam.dur - DynCam.t) / outT));
   a = a * a * (3 - 2 * a); // smoothstep blend in/out
-  camera.position.lerpVectors(CAM_HOME, pos, a);
-  controls.target.lerpVectors(TARGET_HOME, look, a);
+  // Blend from/to where the broadcast camera actually is (the follow
+  // anchor), not CAM_HOME — snapping home after every cut, then easing
+  // back out to the outside-ring action, was the back-and-forth.
+  camera.position.lerpVectors(CamAnchor.pos, pos, a);
+  controls.target.lerpVectors(CamAnchor.tgt, look, a);
   if (DynCam.kind === 'impact' && DynCam.t < 0.35) {
     const sa = 0.06 * (1 - DynCam.t / 0.35);
     camera.position.x += (Math.random() - 0.5) * sa;
@@ -5620,24 +5633,60 @@ function updateDynCam(dt) {
   camera.lookAt(controls.target);
   if (DynCam.t >= DynCam.dur) {
     DynCam.kind = null;
-    camera.position.copy(CAM_HOME);
-    controls.target.copy(TARGET_HOME);
+    camera.position.copy(CamAnchor.pos);
+    controls.target.copy(CamAnchor.tgt);
   }
   return true;
 }
 
-// Broadcast follow: ease the orbit target toward the action centroid so
-// the fight stays framed. Small weight — the view tracks the action
-// without whipping around.
+// Broadcast follow: ease toward the action centroid so the fight stays
+// framed — as a PAN, not a swing. Camera and target translate together
+// (same angle, shifted frame), the goal has a deadzone so small
+// centroid wobbles and ring-edge crossings don't move it, and the
+// offset clamps so outside-ring action holds one steady angle instead
+// of chasing cats around the barricade (Kyle, Dec 14).
+const CamAnchor = {
+  pos: CAM_HOME.clone(), tgt: TARGET_HOME.clone(),
+  goal: TARGET_HOME.clone(), lastCx: 0, lastCz: 0,
+};
+function resetCamAnchor() {
+  CamAnchor.pos.copy(CAM_HOME);
+  CamAnchor.tgt.copy(TARGET_HOME);
+  if (currentEnv !== 'arena') CamAnchor.tgt.y = 0.8;
+  CamAnchor.goal.copy(CamAnchor.tgt);
+  CamAnchor.lastCx = 0; CamAnchor.lastCz = 0;
+}
 function updateCameraFollow(dt) {
   const fighters = Match.fighters.filter((c) => c.state === 'in');
   if (!fighters.length) return;
   let cx = 0, cz = 0;
   for (const c of fighters) { cx += c.bodies.torso.position.x; cz += c.bodies.torso.position.z; }
   cx /= fighters.length; cz /= fighters.length;
-  const goal = new THREE.Vector3(cx * 0.65, currentEnv === 'arena' ? TARGET_HOME.y : 0.8, cz * 0.65);
-  const k = 1 - Math.exp(-dt * 2.0);
-  controls.target.lerp(goal, k);
+  // Deadzone hysteresis: only re-aim when the centroid has genuinely
+  // relocated (> 0.9 m from where the goal was set).
+  if (Math.hypot(cx - CamAnchor.lastCx, cz - CamAnchor.lastCz) > 0.9) {
+    CamAnchor.lastCx = cx; CamAnchor.lastCz = cz;
+    const clamp = (v, m) => Math.max(-m, Math.min(m, v));
+    CamAnchor.goal.set(
+      clamp(cx * 0.62, 5.6),
+      currentEnv === 'arena' ? TARGET_HOME.y : 0.8,
+      clamp(cz * 0.62, 5.6)
+    );
+  }
+  const k = 1 - Math.exp(-dt * 1.15); // slow ease — no whipping
+  const prevTgt = CamAnchor.tgt.clone();
+  CamAnchor.tgt.lerp(CamAnchor.goal, k);
+  CamAnchor.pos.copy(CAM_HOME).add(
+    CamAnchor.tgt.clone().sub(TARGET_HOME).multiplyScalar(0.85)
+  );
+  if (currentEnv !== 'arena') CamAnchor.pos.y = CAM_HOME.y;
+  // Apply only the anchor's movement delta, and only while no dynamic
+  // shot owns the camera — a user's own orbit offset is preserved.
+  if (!DynCam.kind) {
+    const delta = CamAnchor.tgt.clone().sub(prevTgt);
+    camera.position.add(delta.clone().multiplyScalar(0.85));
+    controls.target.add(delta);
+  }
 }
 
 const Entrance = {
@@ -10609,9 +10658,9 @@ function animate() {
     // OrbitControls.update would fight it by re-aiming at its target.
     if (Hub.active) {
       updateHubCamera(dt);
-    } else if (!updateDynCam(dt)) {
+    } else {
       if (Match.state === 'fighting') updateCameraFollow(dt);
-      controls.update();
+      if (!updateDynCam(dt)) controls.update();
     }
   }
   updateRumble(dt);
@@ -10859,6 +10908,7 @@ window.__fwfArena = {
           if (Net.active && Net.isHost) mpHostTick(dt);
         }
         if (Match.state === 'fighting') updateCameraFollow(dt);
+        updateDynCam(dt); // deterministic probes tick the shot clock too
         updateHUD();
         updatePyro(dt); // win bursts keep animating after entrances are over
         updateShowFx(dt);
@@ -10908,6 +10958,17 @@ window.__fwfArena = {
       return res;
     },
     skipEntrances: () => skipEntrances(),
+    // Camera steadiness probe (Kyle, Dec 14): anchor + live angle.
+    cam: () => ({
+      pos: camera.position.toArray().map((v) => Math.round(v * 100) / 100),
+      tgt: controls.target.toArray().map((v) => Math.round(v * 100) / 100),
+      anchorPos: CamAnchor.pos.toArray().map((v) => Math.round(v * 100) / 100),
+      anchorTgt: CamAnchor.tgt.toArray().map((v) => Math.round(v * 100) / 100),
+      dynKind: DynCam.kind,
+      yaw: Math.round(Math.atan2(camera.position.x - controls.target.x,
+        camera.position.z - controls.target.z) * 180 / Math.PI * 10) / 10,
+    }),
+    dynTrigger: (kind) => dynCamTrigger(kind, Match.fighters[0], Match.fighters[1], 1.1),
     showFx: (kind) => {
       const a = Match.fighters[0] || cats[0], b = Match.fighters[1] || cats[1];
       if (kind === 'confetti' && a) fireConfetti(entranceConfig(a), 240);
