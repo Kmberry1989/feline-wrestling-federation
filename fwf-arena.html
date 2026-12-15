@@ -2758,7 +2758,7 @@ function addGardenAtmosphere(g, HX, HZ, gate, blooms) {
     bf.userData = { wings, cx, cz, ph: Math.random() * 9 };
     g.add(bf); a.butterflies.push(bf);
   }
-  // Seasonal: falling snow, snow blanket, caps on tree/fence/cat tree.
+  // Seasonal: falling snow, snow blanket, caps on tree/fence.
   const seas = new THREE.Group(); seas.name = 'gardenSeasonal';
   const blanket = new THREE.Mesh(new THREE.PlaneGeometry(31.6, 25.2),
     new THREE.MeshStandardMaterial({ color: 0xf4f8fc, roughness: 0.9, transparent: true, opacity: 0.88 }));
@@ -2774,10 +2774,6 @@ function addGardenAtmosphere(g, HX, HZ, gate, blooms) {
   };
   rail(17.6, 0, -HZ, 0); rail(17.6, 0, HZ, 0);
   rail(13.2, -HX, 0, Math.PI / 2); rail(13.2, HX, 0, Math.PI / 2);
-  for (const [px, pz, ph] of [[6.05, 4.95, 2.6], [7.15, 4.05, 3.4]]) {
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 1.3), capMat);
-    cap.position.set(px, ph + 0.2, pz); seas.add(cap);
-  }
   a.snow = _atmosPoints(420, 0xffffff, 0.11, 0.9, false);
   seas.add(a.snow.points);
   a.seasonal = seas; g.add(seas);
@@ -3250,7 +3246,7 @@ function buildKitchen(cx, cz, door, bodies) {
 }
 
 // Garden: lawn, picket-fence boundary (textured, roses), flower beds,
-// tree, cat tree, birdbath, stepping-stone path. gate: 'west' (match
+// tree, birdbath, stepping-stone path. gate: 'west' (match
 // entrance) | 'east' (hub, from the parking lot).
 function buildGarden(cx, cz, gate, bodies) {
   const g = new THREE.Group(); g.position.set(cx, 0, cz);
@@ -3310,16 +3306,7 @@ function buildGarden(cx, cz, gate, bodies) {
   for (const [i, x, z] of [[0, -4.5, 2.5], [1, 3.5, -3.5], [2, 0.5, 4.2], [3, -2.5, -2.8], [4, 5.5, 3.8], [5, -6.2, 0.8]])
     addPlant(`${tag}-tuft-${i}`, 'Grass tuft', buildGrassTuftClump(), x, 0, z, i, 0x5a9a3e,
       { threshold: 1.0, hard: 2.0 });
-  // Cat tree (SE): sisal posts + carpet platforms + hidey box.
-  const carpet = new THREE.MeshStandardMaterial({ color: 0x8a7a68, roughness: 1 });
-  _envBox(g, 1.7, 0.16, 1.7, 6.6, 0.08, 4.5, carpet);
-  _envBox(g, 1.15, 1.0, 1.15, 6.6, 0.66, 4.5, carpet);
-  _envBox(g, 0.7, 0.7, 0.06, 6.6, 0.66, 3.9, ENV_MATS.soil);
-  for (const [px, pz, ph] of [[6.05, 4.95, 2.6], [7.15, 4.05, 3.4]]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, ph, 12), ENV_MATS.butcher);
-    post.position.set(px, ph / 2, pz); post.castShadow = true; g.add(post);
-    _envBox(g, 1.25, 0.14, 1.25, px, ph + 0.07, pz, carpet);
-  }
+  // Cat tree removed from garden (Kyle, Dec 14).
   // Birdbath (east-centre): pedestal + bowl + water.
   const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.48, 1.25, 14), ENV_MATS.stone);
   ped.position.set(5.4, 0.63, -3.1); ped.castShadow = true; g.add(ped);
@@ -3374,8 +3361,8 @@ function buildGarden(cx, cz, gate, bodies) {
   sun.shadow.camera.near = 4; sun.shadow.camera.far = 45;
   sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.025;
   g.add(sun, sun.target);
-  // Physics: tall invisible fence walls (gate gap only), beds, tree, cat
-  // tree, birdbath solid.
+  // Physics: tall invisible fence walls (gate gap only), beds, tree,
+  // birdbath solid.
   _envBody(bodies, HX + 0.3, 4.5, 0.25, cx, 4.5, cz - HZ);
   _envBody(bodies, HX + 0.3, 4.5, 0.25, cx, 4.5, cz + HZ);
   if (gate === 'west') {
@@ -3389,7 +3376,6 @@ function buildGarden(cx, cz, gate, bodies) {
   }
   _envBody(bodies, (W - 2.4) / 2, 0.3, 0.6, cx, 0.3, cz - HZ + 0.65);
   _envBody(bodies, (W - 2.4) / 2, 0.3, 0.6, cx, 0.3, cz + HZ - 0.65);
-  _envBody(bodies, 0.85, 1.8, 0.85, cx + 6.6, 1.8, cz + 4.5); // cat tree
   _envBody(bodies, 0.55, 0.8, 0.55, cx + 5.4, 0.8, cz - 3.1); // birdbath
   addGardenAtmosphere(g, HX, HZ, gate, gardenBlooms);
   return g;
@@ -3407,7 +3393,7 @@ gardenGroup.name = 'gardenArena'; gardenGroup.visible = false; scene.add(gardenG
 // island / birdbath).
 const ENV_PROP_LAYOUT = {
   kitchen: { cups: [0, 1.57, 0], plant: [-6.7, 0, 4.4], boxes: [6.5, 0, 4.6], chair: [5.9, 0, -4.5], crate: [-6.5, 0, -4.6], table: null, trophy: null },
-  garden: { cups: [5.4, 1.55, -3.1], plant: [-6.7, 0, 4.5], boxes: [-3.6, 0, -4.3], chair: [6.3, 0, 1.8], crate: [6.6, 0, -5.0], table: null, trophy: null },
+  garden: { cups: [5.4, 1.55, -3.1], plant: [-6.7, 0, 4.5], boxes: null, chair: [6.3, 0, 1.8], crate: [6.6, 0, -5.0], table: null, trophy: null },
 };
 function layoutEnvProps(env) {
   for (const prop of DESTRUCTIBLES) {
@@ -10871,7 +10857,6 @@ function buildHub() {
   d = _setChair(); setProp(K, 'hub-kitchen-chair', 'Folding chair', 5.9, 0, -4.5, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
   d = _setPlant(); setProp(G, 'hub-garden-plant', 'Potted plant', -6.7, 0, 4.5, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-ceramic', 0x6b4a2f);
   d = _setCrate(1.5); setProp(G, 'hub-garden-crate', 'Wooden crate', 6.6, 0, -5.0, -0.15, d.g, d.pieces, d.bodyH, d.bodyY, 'break-wood', 0xa9803e);
-  d = _setBoxes(2, 1.3); setProp(G, 'hub-garden-boxes', 'Cardboard boxes', -3.6, 0, -4.3, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
   d = _setChair(); setProp(G, 'hub-garden-chair', 'Folding chair', 6.3, 0, 1.8, -0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
   d = _setCone(); setProp(G, 'hub-garden-cone', 'Traffic cone', -3.5, 0, 3.4, 0.7, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cups', 0xe8641b);
 }

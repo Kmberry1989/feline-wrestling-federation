@@ -905,14 +905,6 @@ function buildGarden() {
     const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), leafM);
     ball.position.set(-6.8 + ox, oy, -4.4 + oz); ball.castShadow = true; g.add(ball);
   }
-  const carpet = segMat(0x8a7a68);
-  box(g, 1.7, 0.16, 1.7, 6.6, 0.08, 4.5, carpet);
-  box(g, 1.15, 1.0, 1.15, 6.6, 0.66, 4.5, carpet);
-  for (const [px, pz, ph] of [[6.05, 4.95, 2.6], [7.15, 4.05, 3.4]]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, ph, 12), segMat(0xb98a5a));
-    post.position.set(px, ph / 2, pz); post.castShadow = true; g.add(post);
-    box(g, 1.25, 0.14, 1.25, px, ph + 0.07, pz, carpet);
-  }
   const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.48, 1.25, 14), segMat(0x9a958c));
   ped.position.set(5.4, 0.63, -3.1); ped.castShadow = true; g.add(ped);
   const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.45, 0.34, 18), segMat(0x9a958c));
@@ -932,7 +924,6 @@ function buildGarden() {
   g.add(sun, sun.target);
   propCups(g, 5.4, 1.55, -3.1, -0.3);  label('garden', 'Cup pyramid', 5.4, 3.0, -3.1);
   propPlant(g, -6.7, 4.5, 1.15);       label('garden', 'Potted plant', -6.7, 2.9, 4.5);
-  propBoxes(g, -3.6, -4.3, 0.4, 0.9);  label('garden', 'Cardboard boxes', -3.6, 3.2, -4.3);
   propChair(g, 6.3, 1.8, -0.4);        label('garden', 'Folding chair', 6.3, 2.2, 1.8);
   propCrate(g, 6.6, -5.0, -0.15, 1.5); label('garden', 'Wooden crate', 6.6, 2.3, -5.0);
   buildCrowd(g, envCrowdSeats('garden'));
