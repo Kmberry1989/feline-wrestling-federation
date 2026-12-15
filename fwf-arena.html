@@ -641,7 +641,7 @@ const RAMP_FOOT_X    = STAGE_EDGE_X + RAMP_LEN * Math.cos(RAMP_ANGLE); // ramp m
 // ---------------------------------------------------------------------------
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050510);
-scene.fog = new THREE.Fog(0x050510, 28 * S, 95 * S);
+scene.fog = new THREE.Fog(0x050510, 20, 72); // lighting pass: real depth haze (crowd/stage fall off, ring stays clear)
 
 // FOV 55 (was 60) + a closer home position, so the combatants fill the
 // frame instead of the whole arena. The home view is an elevated
@@ -663,7 +663,10 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.08; // lighting pass Dec 14: ACES, pulled down — white fur was blowing out at 1.15
+// Slight saturation/contrast on the canvas only (UI untouched) — cheaper
+// than a postprocessing pass on phones; grey interview backdrop unaffected.
+renderer.domElement.style.filter = 'saturate(1.08) contrast(1.02)';
 document.body.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -1494,12 +1497,12 @@ function updateCrowdWave() {
 // (r160 physical lights: spot/point intensities are candela-ish; values are
 // tuned for a spotlight ~12 m above the ring.)
 // ---------------------------------------------------------------------------
-const hemiLight = new THREE.HemisphereLight(0x8fa3cc, 0x2a1e14, 0.55); // sky/ground fill, softer than flat ambient
+const hemiLight = new THREE.HemisphereLight(0x8fa3cc, 0x2a1e14, 0.62); // sky/ground fill, softer than flat ambient
 scene.add(hemiLight);
 const ambLight = new THREE.AmbientLight(0xffffff, 0.16);
 scene.add(ambLight);
 
-const mainSpot = new THREE.SpotLight(0xfff2d8, 620 * S * S, 60 * S, 0.5, 0.65, 2);
+const mainSpot = new THREE.SpotLight(0xfff2d8, 540 * S * S, 60 * S, 0.5, 0.65, 2); // lighting pass: was 620, cats clipped to white
 mainSpot.position.set(0, 13 * S, 0);
 mainSpot.target.position.set(0, MAT_TOP, 0);
 mainSpot.castShadow = true;
@@ -1572,6 +1575,38 @@ const stageWash = new THREE.SpotLight(0xffe0b3, 155 * S * S, 30 * S, 0.7, 0.8, 2
 stageWash.position.set(STAGE_X + 2 * S, 7 * S, 0);
 stageWash.target.position.set(STAGE_X + 4 * S, 0.4 * S, 0);
 scene.add(stageWash, stageWash.target);
+
+// Lighting pass (Dec 14): kitchen + backstage sets + hub had point lights
+// with NO shadows, so cats/props floated. One roaming shadow-casting spot
+// follows the action focus (kitchen centre / active segment set / hub cat)
+// instead of a shadow map per set — phone-safe. Off in arena (mainSpot)
+// and garden (sun). PCFSoft everywhere via renderer.shadowMap.type.
+const setShadowSpot = new THREE.SpotLight(0xffe8c8, 0, 42, 0.95, 0.85, 1.6);
+setShadowSpot.castShadow = true;
+setShadowSpot.shadow.mapSize.set(1024, 1024);
+setShadowSpot.shadow.bias = -0.0003;
+setShadowSpot.shadow.normalBias = 0.03;
+setShadowSpot.shadow.camera.near = 2;
+setShadowSpot.shadow.camera.far = 30;
+setShadowSpot.visible = false;
+scene.add(setShadowSpot, setShadowSpot.target);
+const _setShadowFocus = new THREE.Vector3();
+function updateSetShadow() {
+  let on = false;
+  if (typeof Segment !== 'undefined' && Segment.active && Segment.set) {
+    _setShadowFocus.copy(Segment.set.origin); on = true;
+  } else if (typeof Hub !== 'undefined' && Hub.active) {
+    const p = cats.find((c) => c.isPlayer);
+    if (p) { _setShadowFocus.copy(p.bodies.torso.position); on = true; }
+  } else if (typeof currentEnv !== 'undefined' && currentEnv === 'kitchen') {
+    _setShadowFocus.set(0, 0, 0); on = true;
+  }
+  setShadowSpot.visible = on;
+  if (!on) return;
+  setShadowSpot.intensity = 450;
+  setShadowSpot.position.set(_setShadowFocus.x + 3.5, _setShadowFocus.y + 10.5, _setShadowFocus.z + 4.5);
+  setShadowSpot.target.position.copy(_setShadowFocus);
+}
 
 // ============================================================================
 // PHYSICS + GAMEPLAY — Blueprint C: ragdoll physics, moves, match rules.
@@ -2386,9 +2421,10 @@ function buildGarden(cx, cz, gate, bodies) {
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.4);
   sun.position.set(14, 20, 8); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -16; sun.shadow.camera.right = 16;
-  sun.shadow.camera.top = 16; sun.shadow.camera.bottom = -16;
-  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+  sun.shadow.camera.left = -14; sun.shadow.camera.right = 14;
+  sun.shadow.camera.top = 14; sun.shadow.camera.bottom = -14;
+  sun.shadow.camera.near = 4; sun.shadow.camera.far = 45;
+  sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.025;
   g.add(sun, sun.target);
   // Physics: tall invisible fence walls (gate gap only), beds, tree, cat
   // tree, birdbath solid.
@@ -2506,18 +2542,18 @@ function setEnvironment(env) {
   for (const m of movingSpots) { m.spot.visible = !alt; if (m.fixture) m.fixture.visible = !alt; }
   if (env === 'kitchen') {
     scene.background.set(0x2a2018); scene.fog.color.set(0x2a2018);
-    scene.fog.near = 40; scene.fog.far = 140;
+    scene.fog.near = 26; scene.fog.far = 95;
     hemiLight.intensity = 0.85; hemiLight.color.set(0xffe8cc); hemiLight.groundColor.set(0x4a3420);
     ambLight.intensity = 0.3;
   } else if (env === 'garden') {
     scene.background.set(0x87bfe8); scene.fog.color.set(0xa8d4f0);
-    scene.fog.near = 55; scene.fog.far = 200;
+    scene.fog.near = 38; scene.fog.far = 130; // daylight haze, garden stays bright
     hemiLight.intensity = 1.05; hemiLight.color.set(0xcfe8ff); hemiLight.groundColor.set(0x4a6b3a);
     ambLight.intensity = 0.35;
   } else {
     scene.background.set(0x050510); scene.fog.color.set(0x050510);
-    scene.fog.near = 28 * S; scene.fog.far = 95 * S;
-    hemiLight.intensity = 0.55; hemiLight.color.set(0x8fa3cc); hemiLight.groundColor.set(0x2a1e14);
+    scene.fog.near = 20; scene.fog.far = 72;
+    hemiLight.intensity = 0.62; hemiLight.color.set(0x8fa3cc); hemiLight.groundColor.set(0x2a1e14);
     ambLight.intensity = 0.16;
   }
   layoutEnvProps(env);
@@ -5539,6 +5575,50 @@ for (const m of movingSpots) {
   m.beam = beam;
 }
 
+// Lighting pass (Dec 14): visible shaft under the main ring spot + dust
+// motes drifting in the arena haze. One cone + 260 points, additive,
+// arena only (hidden in kitchen/garden/segments by updateDustMotes).
+const mainShaft = new THREE.Mesh(
+  new THREE.ConeGeometry(4.6, 1, 32, 1, true),
+  makeBeamMaterial(0xfff2d8, 0.1)
+);
+mainShaft.material.uniforms.uOpacity.value = 0.16;
+mainShaft.material.side = THREE.BackSide; // camera sits inside/above the cone — front faces read as a flat grey ring
+mainShaft.frustumCulled = false;
+scene.add(mainShaft);
+const DUST_N = 260;
+const dustBase = new Float32Array(DUST_N * 3);
+const dustPos = new Float32Array(DUST_N * 3);
+for (let i = 0; i < DUST_N; i++) {
+  dustBase[i * 3] = -22 + Math.random() * 34;      // stage -> past ring
+  dustBase[i * 3 + 1] = 0.6 + Math.random() * 8.5; // low haze band
+  dustBase[i * 3 + 2] = -9 + Math.random() * 18;
+}
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+const dustMotes = new THREE.Points(dustGeo, new THREE.PointsMaterial({
+  size: 0.07, map: sparkTexture, color: 0xffe9c4, transparent: true,
+  opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false,
+}));
+dustMotes.frustumCulled = false;
+scene.add(dustMotes);
+function updateDustMotes(elapsed) {
+  const on = (typeof currentEnv === 'undefined' || currentEnv === 'arena')
+    && !(typeof Segment !== 'undefined' && Segment.active);
+  dustMotes.visible = on;
+  mainShaft.visible = on;
+  if (!on) return;
+  aimCone(mainShaft, new THREE.Vector3(0, 21, 0), new THREE.Vector3(0, MAT_TOP, 0));
+  dustMotes.material.opacity = Entrance.active ? 0.45 : 0.32;
+  for (let i = 0; i < DUST_N; i++) {
+    const ph = i * 1.7;
+    dustPos[i * 3] = dustBase[i * 3] + Math.sin(elapsed * 0.11 + ph) * 0.55;
+    dustPos[i * 3 + 1] = dustBase[i * 3 + 1] + Math.sin(elapsed * 0.07 + ph * 2.1) * 0.4;
+    dustPos[i * 3 + 2] = dustBase[i * 3 + 2] + Math.cos(elapsed * 0.09 + ph) * 0.55;
+  }
+  dustGeo.attributes.position.needsUpdate = true;
+}
+
 const PYRO_N = 300;
 const pyroGeo = new THREE.BufferGeometry();
 const pyroPos = new Float32Array(PYRO_N * 3);
@@ -8032,7 +8112,30 @@ function attachGLB(cat, gltfScene) {
   cat.fitScale = s; cat.bindHeight = size.y;
   gltfScene.scale.setScalar(s);
   gltfScene.position.set(-center.x * s, -center.y * s - 0.02 * S, -center.z * s);
-  gltfScene.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  gltfScene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  // Lighting pass (Dec 14): per-cat fresnel rim so fur edges separate from
+  // dark backgrounds; tint = the cat's entrance colour, kept subtle.
+  {
+    const rimCol = new THREE.Color(entranceConfig(cat).lasers).lerp(new THREE.Color(0xffffff), 0.45);
+    gltfScene.traverse((o) => {
+      if (!o.isMesh || !o.material || o.material.userData.fwfRim) return;
+      o.material = o.material.clone();
+      o.material.userData.fwfRim = true;
+      const prev = o.material.onBeforeCompile;
+      o.material.onBeforeCompile = (shader, renderer) => {
+        if (prev) prev(shader, renderer);
+        shader.uniforms.uRimColor = { value: rimCol };
+        shader.uniforms.uRimStrength = { value: 0.22 };
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform vec3 uRimColor;\nuniform float uRimStrength;')
+          .replace('#include <emissivemap_fragment>',
+            `#include <emissivemap_fragment>
+             float fwfRim = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), 3.0);
+             totalEmissiveRadiance += uRimColor * fwfRim * uRimStrength;`);
+      };
+      o.material.customProgramCacheKey = () => 'fwf-rim';
+    });
+  }
   const g = new THREE.Group();
   g.add(gltfScene);
   cat.visual = g;
@@ -10107,11 +10210,13 @@ function animate() {
     m.spot.intensity = (Entrance.active ? 210 : 85) * S * S;
     if (m.beam) {
       aimCone(m.beam, m.spot.position, m.spot.target.position);
-      m.beam.material.uniforms.uOpacity.value = Entrance.active ? 0.16 : 0.05;
+      m.beam.material.uniforms.uOpacity.value = Entrance.active ? 0.22 : 0.08; // lighting pass: shafts read in the haze
     }
   }
   stageWash.intensity = (Entrance.active ? 155 : 85) * S * S;
   updateBubbles(dt, elapsed);
+  updateSetShadow();
+  updateDustMotes(elapsed);
 
   // Camera micro-shake on the biggest impacts (small — not nauseating).
   let shakeOffset = null;
@@ -10378,6 +10483,13 @@ window.__fwfArena = {
       return res;
     },
     skipEntrances: () => skipEntrances(),
+    lighting: () => ({ toneMapping: renderer.toneMapping, exposure: renderer.toneMappingExposure,
+      shadowType: renderer.shadowMap.type, canvasFilter: renderer.domElement.style.filter,
+      fog: [scene.fog.near, scene.fog.far], env: currentEnv,
+      setShadow: { visible: setShadowSpot.visible, intensity: setShadowSpot.intensity,
+        pos: setShadowSpot.position.toArray().map((v) => Math.round(v * 10) / 10) },
+      dustVisible: dustMotes.visible, shaftVisible: mainShaft.visible,
+      rimCats: cats.map((c) => { let r = false; if (c.glb) c.glb.traverse((o) => { if (o.isMesh && o.material && o.material.userData.fwfRim) r = true; }); return { name: c.name, rim: r }; }) }),
     startMatch: (type, env, segment) => startMatch(type, { ...(env ? { env } : {}), ...(segment !== undefined ? { segment } : {}) }),
     endMatchToSetup,
     grab: (name) => tryGrab(findCat(name)),
