@@ -10,7 +10,7 @@
   canvas { display: block; touch-action: none; }
   /* Match HUD — top centre, below the health bars. */
   #matchHud {
-    position: absolute; top: 62px; left: 50%; transform: translateX(-50%); z-index: 10;
+    position: absolute; top: 66px; left: 50%; transform: translateX(-50%); z-index: 10;
     text-align: center; color: #fff; pointer-events: none;
     font: 13px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
     text-shadow: 0 1px 4px #000; display: none;
@@ -19,20 +19,57 @@
   #matchHud .hud-msg { color: #f5b301; font-weight: 700; }
   #matchHud .hud-pin { color: #ff5a5a; font-weight: 800; font-size: 18px; letter-spacing: 0.2em; }
   #matchHud .hud-count { color: #ff9d5c; font-weight: 800; font-size: 20px; letter-spacing: 0.15em; }
-  /* Health bars — one per fighter, across the top. */
+  /* Health plates — broadcast wrestling plates across the top: portrait
+     chip (live render of the cat's real GLB), name, segmented bar with a
+     ghost trail on damage, low-HP pulse. */
   #healthBars {
     position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 10;
-    display: none; gap: 10px; pointer-events: none;
+    display: none; gap: 8px; pointer-events: none; width: min(700px, 97vw);
+    justify-content: center;
     font: 700 12px/1.3 -apple-system, "Segoe UI", Roboto, sans-serif;
   }
   #healthBars.on { display: flex; }
-  .hb { width: min(110px, 26vw); }
-  .hb .hb-name { color: #fff; text-shadow: 0 1px 3px #000; display: flex; justify-content: space-between; }
-  .hb .hb-bar { height: 9px; border-radius: 5px; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.35); overflow: hidden; margin-top: 2px; }
-  .hb .hb-fill { height: 100%; width: 100%; transition: width 0.15s ease; }
-  .hb.hit .hb-bar { border-color: #fff; box-shadow: 0 0 10px rgba(255,255,255,0.8); }
-  .hb.ko .hb-fill { background: #555 !important; }
-  .hb .hb-hp { color: rgba(255,255,255,0.85); }
+  .hb {
+    flex: 1 1 0; max-width: 172px; min-width: 0; display: flex; align-items: center; gap: 7px;
+    padding: 5px 12px 6px 6px; box-sizing: border-box;
+    background: linear-gradient(100deg, rgba(10,10,22,0.92), rgba(24,10,18,0.88));
+    border: 1px solid rgba(255,255,255,0.28);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.55);
+  }
+  .hb-chip {
+    flex: none; width: 34px; height: 34px; border-radius: 50%; overflow: hidden;
+    border: 2px solid var(--hb-color, #fff); box-sizing: border-box;
+    background: radial-gradient(ellipse at 50% 65%, #2b2b44 0%, #10101a 78%);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font: 900 15px/1 -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .hb-chip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .hb-main { flex: 1; min-width: 0; }
+  .hb .hb-name { color: #fff; text-shadow: 0 1px 3px #000; display: flex; justify-content: space-between; gap: 4px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .hb .hb-name span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hb .hb-bar { position: relative; height: 10px; background: rgba(0,0,0,0.65); border: 1px solid rgba(255,255,255,0.35); overflow: hidden; margin-top: 3px; transform: skewX(-12deg); }
+  .hb .hb-ghost { position: absolute; inset: 0 auto 0 0; width: 100%; background: rgba(255,235,160,0.85); transition: width 0.7s ease 0.3s; }
+  .hb .hb-fill { position: absolute; inset: 0 auto 0 0; height: 100%; width: 100%; background: var(--hb-color, #fff); transition: width 0.12s ease; }
+  .hb .hb-bar::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 9px, rgba(0,0,0,0.45) 9px 11px); }
+  .hb.hit { animation: hbHit 0.22s ease; }
+  .hb.hit .hb-bar { border-color: #fff; box-shadow: 0 0 12px rgba(255,255,255,0.9); }
+  @keyframes hbHit { 0% { filter: brightness(1.9); } 100% { filter: brightness(1); } }
+  .hb.low { animation: hbLow 0.9s ease-in-out infinite; }
+  .hb.low .hb-fill { background: #ff3b30; }
+  @keyframes hbLow { 0%, 100% { box-shadow: 0 0 0 rgba(255,59,48,0); } 50% { box-shadow: 0 0 16px rgba(255,59,48,0.85); } }
+  .hb.ko { opacity: 0.62; }
+  .hb.ko .hb-fill { background: #555; }
+  .hb.ko .hb-chip img { filter: grayscale(1); }
+  .hb .hb-hp { color: rgba(255,255,255,0.85); flex: none; }
+  @media (max-width: 560px) {
+    .hb { gap: 5px; padding: 4px 9px 5px 4px; }
+    .hb-chip { width: 27px; height: 27px; font-size: 12px; }
+    #healthBars { font-size: 11px; gap: 5px; }
+    /* Plates span the top on phones; End match drops to bottom-left,
+       clear of the lower third (124px) and the match bug (right). */
+    #endMatchBtn { top: auto; right: auto; left: 14px; bottom: 14px; }
+  }
   #skipEntranceBtn {
     position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); z-index: 30;
     border: 1px solid #e11d2e; background: #b91c1c; color: #fff; border-radius: 8px;
@@ -312,20 +349,67 @@
     background: rgba(185, 28, 28, 0.12); border: 3px dashed #e11d2e; box-sizing: border-box;
     color: #fff; font: 700 22px -apple-system, "Segoe UI", Roboto, sans-serif; text-shadow: 0 2px 8px #000;
   }
-  /* Entrance name card — big wrestling-broadcast lower third. */
+  /* Entrance lower third — broadcast plate, name only (Kyle), entrance
+     colour accent, slides in from the left above the Skip button. */
   #nameCard {
-    position: absolute; left: 50%; bottom: 18%; transform: translateX(-50%) scale(0.96);
-    z-index: 25; text-align: center; pointer-events: none;
-    opacity: 0; transition: opacity 0.35s ease, transform 0.35s ease;
+    position: absolute; left: 14px; bottom: 124px; z-index: 25; pointer-events: none;
+    display: flex; align-items: stretch; max-width: min(460px, 82vw);
+    opacity: 0; transform: translateX(-115%);
+    transition: opacity 0.3s ease, transform 0.45s cubic-bezier(0.16, 0.9, 0.24, 1);
     font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    filter: drop-shadow(0 8px 22px rgba(0,0,0,0.65));
   }
-  #nameCard.on { opacity: 1; transform: translateX(-50%) scale(1); }
+  #nameCard.on { opacity: 1; transform: translateX(0); }
+  #nameCard .nc-tag {
+    flex: none; display: flex; align-items: center; padding: 0 10px;
+    background: #d90429; color: #fff; font-weight: 900; letter-spacing: 0.14em;
+    font-size: clamp(13px, 3.4vw, 18px);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  }
+  #nameCard .nc-main {
+    padding: 8px 26px 10px 16px; margin-left: -4px;
+    background: linear-gradient(100deg, rgba(8,8,18,0.94), rgba(26,10,20,0.9));
+    border-top: 3px solid var(--nc-accent, #fff);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+  }
   #nameCard .nc-name {
-    font-size: clamp(44px, 13vw, 84px); font-weight: 900; letter-spacing: 0.06em;
-    text-transform: uppercase; color: #fff; line-height: 1;
-    text-shadow: 0 0 18px var(--nc-glow, #fff), 0 4px 0 rgba(0,0,0,0.45), 0 8px 24px rgba(0,0,0,0.7);
+    font-size: clamp(34px, 9vw, 58px); font-weight: 900; letter-spacing: 0.05em;
+    text-transform: uppercase; color: #fff; line-height: 1.02; white-space: nowrap;
+    text-shadow: 0 0 16px var(--nc-glow, #fff), 0 3px 0 rgba(0,0,0,0.45);
   }
-  #nameCard .nc-bar { height: 6px; margin: 10px auto 8px; width: 62%; background: var(--nc-accent, #fff); border-radius: 3px; box-shadow: 0 0 14px var(--nc-accent, #fff); }
+  #nameCard .nc-bar { height: 5px; margin-top: 7px; width: 100%; background: var(--nc-accent, #fff); box-shadow: 0 0 12px var(--nc-accent, #fff); transform: skewX(-18deg); }
+  /* Match bug — FWF LIVE + clock + mode, bottom-right corner. */
+  #matchBug {
+    position: absolute; right: 14px; bottom: 14px; z-index: 24; pointer-events: none;
+    display: none; align-items: stretch; overflow: hidden;
+    font: 800 12px/1.25 -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff;
+    filter: drop-shadow(0 4px 12px rgba(0,0,0,0.6));
+  }
+  #matchBug.on { display: flex; }
+  #matchBug .mb-live { display: flex; align-items: center; gap: 6px; background: #d90429; padding: 6px 10px; letter-spacing: 0.1em; }
+  #matchBug .mb-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: mbPulse 1.2s ease-in-out infinite; }
+  @keyframes mbPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+  #matchBug .mb-info { background: rgba(8,8,18,0.92); padding: 5px 12px 5px 10px; text-align: right; }
+  #matchBug .mb-clock { font-size: 16px; font-weight: 900; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
+  #matchBug .mb-mode { font-size: 10px; letter-spacing: 0.14em; color: rgba(255,255,255,0.75); text-transform: uppercase; white-space: nowrap; }
+  /* Replay wipe — diagonal broadcast bands sweep, REPLAY bug holds. */
+  #replayWipe { position: absolute; inset: 0; z-index: 27; pointer-events: none; overflow: hidden; display: none; }
+  #replayWipe.on { display: block; }
+  #replayWipe .rw-band { position: absolute; top: -20%; bottom: -20%; width: 34%; transform: skewX(-18deg) translateX(-320%); }
+  #replayWipe .rw-a { left: 0; background: linear-gradient(90deg, transparent, rgba(217,4,41,0.92) 55%, rgba(217,4,41,0.92)); }
+  #replayWipe .rw-b { left: 16%; background: linear-gradient(90deg, transparent, rgba(8,8,18,0.94) 55%, rgba(8,8,18,0.94)); }
+  #replayWipe.on .rw-band { animation: rwSweep 0.55s cubic-bezier(0.5, 0, 0.2, 1) forwards; }
+  #replayWipe.on .rw-b { animation-delay: 0.06s; }
+  @keyframes rwSweep { to { transform: skewX(-18deg) translateX(460%); } }
+  #replayBug {
+    position: absolute; left: 14px; bottom: 124px; z-index: 27; pointer-events: none;
+    display: none; align-items: stretch; overflow: hidden;
+    font: 900 14px/1.2 -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff; letter-spacing: 0.12em;
+    filter: drop-shadow(0 4px 12px rgba(0,0,0,0.6));
+  }
+  #replayBug.on { display: flex; }
+  #replayBug .rb-tag { background: #d90429; padding: 7px 10px; }
+  #replayBug .rb-label { background: rgba(8,8,18,0.92); padding: 7px 14px 7px 10px; text-transform: uppercase; }
   /* Touch: charge power meter (only while charging) — sits under the
      health bars at the top so the bottom of the screen stays clean. */
   #powerMeter {
@@ -433,7 +517,10 @@
 </script>
 </head>
 <body>
-<div id="nameCard"><div class="nc-name" id="ncName"></div><div class="nc-bar"></div></div>
+<div id="nameCard"><div class="nc-tag">FWF</div><div class="nc-main"><div class="nc-name" id="ncName"></div><div class="nc-bar"></div></div></div>
+<div id="matchBug"><div class="mb-live"><span class="mb-dot"></span>FWF LIVE</div><div class="mb-info"><div class="mb-clock" id="mbClock">0:00</div><div class="mb-mode" id="mbMode"></div></div></div>
+<div id="replayWipe"><div class="rw-band rw-a"></div><div class="rw-band rw-b"></div></div>
+<div id="replayBug"><div class="rb-tag">REPLAY</div><div class="rb-label" id="rbLabel"></div></div>
 <div id="powerMeter"><div id="powerFill"></div><div id="powerSweet"></div></div>
 <div id="perfectFlash">PERFECT!</div>
 <div id="joyBase"></div><div id="joyNub"></div>
@@ -3688,6 +3775,7 @@ function startMatch(type, opts = {}) {
   for (const c of cats) if (!Match.fighters.includes(c)) parkCat(c); // not on the card: ringside, hidden
   Match.winner = null;
   Match.falls = 0;
+  Broadcast.clock = 0; Broadcast.lastReplayAt = -1e9;
   Match.pin = { target: null, by: null, t: 0 };
   Match.champion = null;
   Match.queue = [];
@@ -5234,6 +5322,7 @@ function onFall(winner, loser, how) {
   crowdReact('fall', 4); // boo/sad/cheer split for the fall
   if (how === 'ko') { playLab2('ko-sting'); dynCamTrigger('ko', loser, winner, 1.5); } // Round 2 KO sting C
   if (how === 'pin') cheerBurst();
+  broadcastReplay(how === 'pin' ? 'Pin fall' : 'KO');
   // KO celebration (FFA ends the match right below, and endMatch celebrates there).
   if (how === 'ko' && Match.type !== 'ffa') celebrateWin(winner);
   if (Match.type === 'ffa') { endMatch(winner || firstAlive()); return; }
@@ -8180,6 +8269,7 @@ function updateSlingBand() {
 let perfectTimer = null;
 function flashPerfect() {
   playLab2('perfect'); // Round 2 Perfect C
+  broadcastReplay('Perfect');
   const el = document.getElementById('perfectFlash');
   el.classList.add('on');
   clearTimeout(perfectTimer);
@@ -9237,6 +9327,80 @@ document.getElementById('rematchBtn').addEventListener('click', () => {
 }); // no rematch in 1v1 — back to the lobby instead
 document.getElementById('setupBtn').addEventListener('click', () => { if (Net.active) mpExitToSetup(); else endMatchToSetup(); });
 
+// --- Broadcast graphics (Kyle, Dec 14): match bug, replay wipe, portraits ---
+const Broadcast = { clock: 0, lastTs: 0, replayUntil: 0, slowUntil: 0, lastReplayAt: -1e9, label: '' };
+const portraitCache = new Map();
+// One-shot live render of the cat's real GLB as a headshot chip (never a
+// generated picture). Falls back to an initial medallion without a GLB.
+function captureCatPortrait(cat) {
+  if (portraitCache.has(cat.name)) return portraitCache.get(cat.name);
+  let url = null;
+  if (cat.glb) {
+    try {
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+      const scene = new THREE.Scene();
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x333344, 1.5));
+      const key = new THREE.DirectionalLight(0xfff2d8, 1.7); key.position.set(1.5, 2.5, 2); scene.add(key);
+      const model = cloneSkinned(cat.glb);
+      const group = new THREE.Group(); group.add(model); group.position.y = 0.575 * CAT_H;
+      group.rotation.y = 0.35;
+      scene.add(group);
+      const clipName = cat.clips && (cat.clips['idle'] ? 'idle' : cat.clips['stand'] ? 'stand' : null);
+      if (clipName) { const mx = new THREE.AnimationMixer(model); mx.clipAction(cat.clips[clipName]).play(); mx.update(0.25); applyNeckCounter(group); }
+      const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 50);
+      camera.position.set(0, 0.94 * CAT_H, 1.02 * CAT_H);
+      camera.lookAt(0, 0.76 * CAT_H, 0);
+      renderer.render(scene, camera);
+      url = canvas.toDataURL('image/png');
+      renderer.dispose(); renderer.forceContextLoss();
+    } catch (e) { url = null; }
+  }
+  portraitCache.set(cat.name, url);
+  return url;
+}
+function broadcastModeLabel() {
+  if (typeof Story !== 'undefined' && Story.active) return `Story \u00b7 Chapter ${Story.chapter}`;
+  const base = Net.active ? 'Multiplayer 1v1'
+    : Match.type === 'kotR' ? 'King of the Ring'
+    : Match.type === 'lcs' ? 'Last Cat Standing' : 'Free-for-all';
+  return currentEnv === 'arena' ? base : `${base} \u00b7 ${currentEnv}`;
+}
+function updateMatchBug() {
+  const bug = document.getElementById('matchBug');
+  const now = performance.now() / 1000;
+  const dtReal = Broadcast.lastTs ? Math.min(0.25, now - Broadcast.lastTs) : 0;
+  Broadcast.lastTs = now;
+  if (Match.state === 'fighting') Broadcast.clock += dtReal;
+  const show = Match.type !== 'training' && !Hub.active
+    && (Match.state === 'entrances' || Match.state === 'fighting' || Match.state === 'over')
+    && !(typeof Segment !== 'undefined' && Segment.active);
+  bug.classList.toggle('on', !!show);
+  if (!show) return;
+  const m = Math.floor(Broadcast.clock / 60), sec = Math.floor(Broadcast.clock % 60);
+  document.getElementById('mbClock').textContent = `${m}:${String(sec).padStart(2, '0')}`;
+  document.getElementById('mbMode').textContent = broadcastModeLabel();
+}
+// Replay moment: diagonal wipe + REPLAY bug + brief slow-mo. Not a true
+// replay — rewinding the live ragdoll sim would fight the match; the
+// slow-mo lets the big move land. Disabled slow-mo in multiplayer.
+function broadcastReplay(label) {
+  const now = performance.now() / 1000;
+  if (Match.state !== 'fighting' && Match.state !== 'over') return;
+  if (now - Broadcast.lastReplayAt < 4) return;
+  Broadcast.lastReplayAt = now;
+  Broadcast.label = label;
+  const wipe = document.getElementById('replayWipe');
+  const bug = document.getElementById('replayBug');
+  document.getElementById('rbLabel').textContent = label;
+  wipe.classList.remove('on'); void wipe.offsetWidth; wipe.classList.add('on');
+  bug.classList.add('on');
+  Broadcast.replayUntil = now + 1.9;
+  if (!Net.active) Broadcast.slowUntil = now + 1.15;
+  clearTimeout(broadcastReplay._t);
+  broadcastReplay._t = setTimeout(() => { wipe.classList.remove('on'); bug.classList.remove('on'); }, 1950);
+}
+
 // Health bars: one per fighter, rebuilt when the fighter set changes.
 function updateHealthBars() {
   const wrap = document.getElementById('healthBars');
@@ -9250,19 +9414,25 @@ function updateHealthBars() {
     for (const c of Match.fighters) {
       const d = document.createElement('div');
       d.className = 'hb'; d.id = `hb-${c.index}`;
-      d.innerHTML = '<div class="hb-name"><span></span><span class="hb-hp"></span></div><div class="hb-bar"><div class="hb-fill"></div></div>';
+      d.innerHTML = '<div class="hb-chip"></div><div class="hb-main"><div class="hb-name"><span></span><span class="hb-hp"></span></div><div class="hb-bar"><div class="hb-ghost"></div><div class="hb-fill"></div></div></div>';
       d.querySelector('.hb-name span').textContent = c.name;
+      const chip = d.querySelector('.hb-chip');
+      const portrait = captureCatPortrait(c);
+      if (portrait) { const img = document.createElement('img'); img.src = portrait; img.alt = ''; chip.appendChild(img); }
+      else chip.textContent = (c.name || '?').charAt(0).toUpperCase();
       wrap.appendChild(d);
     }
   }
   for (const c of Match.fighters) {
     const d = document.getElementById(`hb-${c.index}`);
     if (!d) continue;
-    const fill = d.querySelector('.hb-fill');
-    fill.style.background = '#' + c.barColor.toString(16).padStart(6, '0');
-    fill.style.width = `${Math.max(0, Math.round((c.hp / c.maxHp) * 100))}%`;
+    const pct = Math.max(0, Math.round((c.hp / c.maxHp) * 100));
+    d.style.setProperty('--hb-color', '#' + c.barColor.toString(16).padStart(6, '0'));
+    d.querySelector('.hb-fill').style.width = `${pct}%`;
+    d.querySelector('.hb-ghost').style.width = `${pct}%`;
     d.querySelector('.hb-hp').textContent = `${Math.ceil(c.hp)}`;
     d.classList.toggle('ko', c.state === 'ko' || c.hp <= 0);
+    d.classList.toggle('low', c.state !== 'ko' && c.hp > 0 && c.hp <= 0.3 * c.maxHp);
   }
 }
 function flashHealthBar(cat) {
@@ -9274,6 +9444,7 @@ function flashHealthBar(cat) {
 }
 
 function updateHUD() {
+  updateMatchBug();
   const hud = document.getElementById('matchHud');
   if (Match.state === 'setup' || Hub.active) { hud.style.display = 'none'; return; }
   if (Match.type === 'training') { hud.style.display = 'none'; updateHealthBars(); return; } // the training panel carries the label instead
@@ -10599,7 +10770,8 @@ const introStartMs = performance.now();
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  let dt = Math.min(clock.getDelta(), 0.05);
+  if (performance.now() / 1000 < Broadcast.slowUntil && Match.state === 'fighting') dt *= 0.35; // replay slow-mo
   elapsed += dt;
 
   // Physics + gameplay. During entrances the walking cat is held by
@@ -11139,6 +11311,23 @@ window.__fwfArena = {
     cameraPos: () => camera.position.toArray(),
     cameraShot: () => Entrance.shot,
     nameCard: () => ({ visible: document.getElementById('nameCard').classList.contains('on'), name: document.getElementById('ncName').textContent }),
+    broadcast: () => ({
+      bug: document.getElementById('matchBug').classList.contains('on'),
+      clock: document.getElementById('mbClock').textContent,
+      mode: document.getElementById('mbMode').textContent,
+      replay: document.getElementById('replayBug').classList.contains('on'),
+      replayLabel: document.getElementById('rbLabel').textContent,
+      slowMo: performance.now() / 1000 < Broadcast.slowUntil,
+      plates: [...document.querySelectorAll('#healthBars .hb')].map((d) => ({
+        name: d.querySelector('.hb-name span').textContent,
+        portrait: !!d.querySelector('.hb-chip img'),
+        low: d.classList.contains('low'), ko: d.classList.contains('ko'),
+        rect: (() => { const r = d.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
+      })),
+      bugRect: (() => { const r = document.getElementById('matchBug').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
+      nameCardRect: (() => { const r = document.getElementById('nameCard').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
+    }),
+    replay: (label) => { Broadcast.lastReplayAt = -1e9; broadcastReplay(label || 'Perfect'); }, 
     beat: () => ({ interval: beatInterval(), phase: beatPhase(), onTime: beatOnTime() }),
     keys: () => ({ ...keys }),
     touch: () => ({ mode: Touch.mode, power: Touch.power, aim: { x: Touch.aimX, z: Touch.aimZ } }),
