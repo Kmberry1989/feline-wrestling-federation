@@ -72,3 +72,26 @@ export function blankPlayer(token: string, name: string, cat: CatId, belt: Belt,
 export function blankState(code: string): RoomState {
   return { code, createdAt: Date.now(), players: [null, null], startedAt: null, finished: false, winner: null, finishReason: null };
 }
+
+// Next alarm time for a room. NEVER in the past: setAlarm(past) refires
+// immediately, and an alarm that reschedules itself in the past is a
+// tight loop that burns the account's whole Durable Objects daily quota
+// (Dec 15, 2026: a lobby disconnect before match start left
+// disconnectedAt + FORFEIT_MS in the past with no forfeit to apply —
+// forfeitWinner needs a started match — and the room fired ~87,000
+// alarms in two hours). Past-due work is always applied by the alarm
+// invocation itself before it reschedules, so dropping past times here
+// loses nothing. The forfeit deadline only exists once a match has
+// started; before that, a disconnected lobby player just waits for the
+// room TTL. If everything is past due (TTL included), fire in 1 s so
+// the expiry branch runs.
+export function nextAlarmAt(state: RoomState, now: number): number {
+  const times: number[] = [state.createdAt + ROOM_TTL_MS];
+  if (state.startedAt !== null && !state.finished) {
+    for (const p of state.players) {
+      if (p?.disconnectedAt) times.push(p.disconnectedAt + FORFEIT_MS);
+    }
+  }
+  const future = times.filter((t) => t > now);
+  return future.length ? Math.min(...future) : now + 1000;
+}

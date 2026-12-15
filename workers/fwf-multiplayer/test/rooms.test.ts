@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner } from '../src/logic.js';
+import { cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, nextAlarmAt, ROOM_TTL_MS } from '../src/logic.js';
 import type { RoomState } from '../src/logic.js';
 
 const belt = { v: 1, cat: 'Moxie', strap: 'crimson', plate: 'classic', finish: 'bronze', gem: 'ruby' } as const;
@@ -70,5 +70,25 @@ describe('forfeitWinner', () => {
     expect(forfeitWinner(lobby, 1000 + 60_000)).toBeNull();
     const done = state({ players: [player(0, true, 't0'), gone], startedAt: 500, finished: true, winner: 0 });
     expect(forfeitWinner(done, 1000 + 60_000)).toBeNull();
+  });
+});
+
+describe('nextAlarmAt', () => {
+  it('never schedules in the past: lobby disconnect waits for TTL, not a past forfeit time', () => {
+    // Regression, Dec 15 2026: host disconnects in the lobby before the
+    // match starts. disconnectedAt + 30 s goes past with no forfeit to
+    // apply, and the old scheduleAlarm refired immediately ~87,000 times.
+    const gone = player(0, false, 't0'); gone.disconnectedAt = 2000;
+    const lobby = state({ players: [gone, null] });
+    expect(nextAlarmAt(lobby, 2000 + 60_000)).toBe(1000 + ROOM_TTL_MS);
+  });
+  it('schedules the forfeit deadline mid-match', () => {
+    const gone = player(1, true, 't1'); gone.disconnectedAt = 5000;
+    const s = state({ players: [player(0, true, 't0'), gone], startedAt: 4000 });
+    expect(nextAlarmAt(s, 6000)).toBe(5000 + 30_000);
+  });
+  it('fires in 1 s when everything is past due so expiry runs', () => {
+    const s = state();
+    expect(nextAlarmAt(s, 1000 + ROOM_TTL_MS + 5000)).toBe(1000 + ROOM_TTL_MS + 6000);
   });
 });

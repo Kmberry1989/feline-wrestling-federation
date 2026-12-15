@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { ROOM_TTL_MS, FORFEIT_MS, RECONNECT_SECONDS, cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, blankPlayer, blankState } from './logic';
+import { ROOM_TTL_MS, FORFEIT_MS, RECONNECT_SECONDS, cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, blankPlayer, blankState, nextAlarmAt } from './logic';
 import type { RoomState } from './logic';
 
 // FWF multiplayer relay — online 1v1 for the Feline Wrestling Federation.
@@ -103,12 +103,9 @@ export class FwfRoom extends DurableObject<Env> {
   private async load(): Promise<RoomState> { await this.statePromise; return (await this.ctx.storage.get<RoomState>('room'))!; }
   private async save(state: RoomState) { await this.ctx.storage.put('room', state); }
   private async scheduleAlarm(state: RoomState) {
-    const times: number[] = [state.createdAt + ROOM_TTL_MS];
-    for (const p of state.players) {
-      if (!p) continue;
-      if (p.disconnectedAt && !state.finished) times.push(p.disconnectedAt + FORFEIT_MS);
-    }
-    await this.ctx.storage.setAlarm(Math.min(...times));
+    // nextAlarmAt never returns a past time — a past alarm refires
+    // immediately and loops, burning the DO daily quota (see logic.ts).
+    await this.ctx.storage.setAlarm(nextAlarmAt(state, Date.now()));
   }
   private socketsFor(token: string) {
     return this.ctx.getWebSockets().filter((ws) => { try { return (ws.deserializeAttachment() as any).token === token; } catch { return false; } });
@@ -195,6 +192,12 @@ export class FwfRoom extends DurableObject<Env> {
     const state = await this.load();
     const p = state.players[attachment?.slot];
     if (!p || p.token !== attachment.token) return;
+    // Match over: nothing a client sends can change anything, and every
+    // message still costs a Durable Object request. Close the socket so
+    // a forgotten tab streaming snapshots/inputs at 10-20 Hz can't burn
+    // the daily quota until the room TTL. The arena client only
+    // reconnects from the lobby or mid-fight, never after the finish.
+    if (state.finished) { try { ws.close(1000, 'Match ended'); } catch {} return; }
     let packet: any;
     try { packet = JSON.parse(typeof message === 'string' ? message : new TextDecoder().decode(message)); } catch { return; }
     const now = Date.now();
