@@ -3862,12 +3862,21 @@ function nearestOpponent(cat) {
 // rate: fast enough to track a circling opponent, slow enough to read as
 // a real cat turning, never a snap. Model forward is +Z (verified headless:
 // the Head bone sits at local +Z 0.77).
-const FACE_TURN_RATE = 7.0;       // rad/s of yaw correction per radian of error
-const FACE_MAX_RATE = 7.0;        // rad/s — a real cat spins fast; still reads as a turn, never a snap
-const FACE_BOOST_RATE = 11.0;      // rad/s right after a move fires (whip around, no snap)
+// Kyle, Dec 15: movement kept turning into spinning. Root cause: the old
+// close-range ramp reached 11 rad/s at ordinary fighting distance
+// (d < 0.8*S = 2.4 m), and the desired bearing flips ~180 deg when cats
+// cross — so the torso chased a flipping bearing at >1 rev/s. Rates are
+// now capped at a readable turn, the desired yaw itself is slew-limited,
+// and the applied spin is acceleration-limited + damped (see updateFacing).
+const FACE_TURN_RATE = 4.2;       // rad/s of yaw correction per radian of error
+const FACE_MAX_RATE = 4.0;        // rad/s hard cap — a turn, never a spin
+const FACE_BOOST_RATE = 5.4;      // rad/s right after a move fires
 const FACE_BOOST_WINDOW = 0.6;    // s of boosted turn after a move
 const FACE_LAUNCH_WINDOW = 0.4;   // s the launch-direction override holds
-const FACE_DAMPING = 0.5;         // derivative damping: brake the spin as the error closes, so the turn settles instead of ringing
+const FACE_DAMPING = 0.9;         // derivative damping: brake spin as error closes
+const FACE_DEADZONE = 0.07;       // rad — inside this, decay spin instead of steering
+const FACE_DESIRED_SLEW = 4.6;    // rad/s max speed the desired yaw itself may swing
+const FACE_ACCEL = 26;            // rad/s^2 max change in applied yaw rate
 
 function wrapAngle(a) {
   while (a > Math.PI) a -= 2 * Math.PI;
@@ -3921,43 +3930,83 @@ function faceSteerable(cat) {
   return true;
 }
 
-function updateFacing(cat) {
-  if (!faceSteerable(cat)) return;
-  const p = cat.bodies.torso.position;
+function updateFacing(cat, dt = 1 / 60) {
+  const b = cat.bodies.torso;
+  // Hard anti-spin clamp while upright and not freshly thrown/pounced:
+  // collisions can inject yaw spin past the steering cap. Ragdoll flight
+  // and downed cats keep their physics spin.
+  const now0 = performance.now() / 1000;
+  if (cat.state === 'in' && !cat.grabbedBy && torsoUp(cat).y > 0.5 &&
+      now0 - (cat.thrownAt || -9) > 1.0 && now0 - (cat.pounceAt || -9) > 0.6 &&
+      Math.abs(b.angularVelocity.y) > FACE_BOOST_RATE) {
+    b.angularVelocity.y = Math.sign(b.angularVelocity.y) * FACE_BOOST_RATE;
+  }
+  if (!faceSteerable(cat)) { cat._faceRate = 0; cat._faceDesired = undefined; return; }
+  const p = b.position;
   const now = performance.now() / 1000;
   let desired;
   let d = Infinity; // engagement distance — drives the close-range turn ramp
+  const moving = now - (cat.lastMoveAt || 0) < 0.2 &&
+    Math.hypot(cat.lastMoveX || 0, cat.lastMoveZ || 0) > 0.1;
   if (cat._faceYawOverride !== undefined && now < (cat._faceYawOverrideUntil || 0)) {
     // Launching: face along the flight path, not at the nearest opponent.
     desired = cat._faceYawOverride;
   } else if (typeof Hub !== 'undefined' && Hub.active) {
     // Hub: face the movement direction while walking.
-    if (now - (cat.lastMoveAt || 0) > 0.25) return;
+    if (!moving) return;
     desired = Math.atan2(cat.lastMoveX || 0, cat.lastMoveZ || 0);
+  } else if (cat.isPlayer && moving && !cat.grabbing) {
+    // Player: face where you are headed while moving (Kyle, Dec 15).
+    // Chasing the opponent bearing while strafing/circling is what read
+    // as spinning; standing still still squares up to the opponent.
+    desired = Math.atan2(cat.lastMoveX || 0, cat.lastMoveZ || 0);
+    const target = nearestOpponent(cat);
+    if (target) { const tp = target.bodies.torso.position; d = Math.hypot(tp.x - p.x, tp.z - p.z); }
   } else {
     // Engagement target: the cat being held, else the nearest opponent.
     const target = cat.grabbing || nearestOpponent(cat);
     if (!target) return;
     const tp = target.bodies.torso.position;
     d = Math.hypot(tp.x - p.x, tp.z - p.z);
-    desired = Math.atan2(tp.x - p.x, tp.z - p.z);
+    // Very close, the bearing is noise (bodies overlap, bearing flips on
+    // centimetre jitter) — hold the current desired yaw in the clinch
+    // instead of chasing flips.
+    if (d < 0.45 && cat._faceDesired !== undefined) desired = cat._faceDesired;
+    else desired = Math.atan2(tp.x - p.x, tp.z - p.z);
   }
-  const err = wrapAngle(desired - torsoForwardYaw(cat));
-  if (Math.abs(err) < 0.02) return;
-  const b = cat.bodies.torso;
-  // Close in, the bearing slews fast (a sidestep at 0.5 m swings the
-  // bearing ~90 deg) — turn harder in the clinch so the cats stay
-  // face-to-face while scuffling. Still a continuous turn, capped at the
-  // same rate as the move-moment whip, never a snap.
+  // Slew-limit the desired yaw: a bearing flip (crossing the opponent, a
+  // joystick reversal) becomes a deliberate turn, not an instant demand
+  // for full spin the other way.
+  if (cat._faceDesired === undefined) cat._faceDesired = torsoForwardYaw(cat);
+  const slew = wrapAngle(desired - cat._faceDesired);
+  const maxSlew = FACE_DESIRED_SLEW * dt;
+  cat._faceDesired = wrapAngle(cat._faceDesired + Math.max(-maxSlew, Math.min(maxSlew, slew)));
+  let err = wrapAngle(cat._faceDesired - torsoForwardYaw(cat));
+  // Near-behind is direction-ambiguous; keep turning the way we already
+  // are instead of flip-flopping sign on jitter.
+  if (Math.abs(err) > 2.8 && cat._faceTurnSign && Math.sign(err) !== cat._faceTurnSign) {
+    err = err > 0 ? err - 2 * Math.PI : err + 2 * Math.PI;
+  }
+  if (Math.abs(err) < FACE_DEADZONE) {
+    // Settle: actively decay any residual spin rather than leaving it.
+    b.angularVelocity.y *= Math.max(0, 1 - dt * 10);
+    cat._faceRate = b.angularVelocity.y;
+    return;
+  }
+  cat._faceTurnSign = Math.sign(err);
   const closeK = d < 0.8 * S ? 1 : d > 2.0 * S ? 0 : 1 - (d - 0.8 * S) / (1.2 * S);
-  const kRate = FACE_TURN_RATE + closeK * (FACE_BOOST_RATE - FACE_TURN_RATE);
-  const kMax = FACE_MAX_RATE + closeK * (FACE_BOOST_RATE - FACE_MAX_RATE);
+  const kRate = FACE_TURN_RATE + closeK * 1.0;
+  const kMax = FACE_MAX_RATE + closeK * 0.6;
   const maxRate = now < (cat._faceBoostUntil || 0) ? FACE_BOOST_RATE : kMax;
-  // PD turn: proportional drive plus derivative damping off the body's own
-  // spin, so the turn settles on target instead of ringing past it.
-  const rate = Math.max(-maxRate, Math.min(maxRate, err * kRate - b.angularVelocity.y * FACE_DAMPING));
+  // PD turn with stronger damping, then acceleration-limit the applied
+  // rate so spin can never jump or reverse in one frame.
+  let rate = Math.max(-maxRate, Math.min(maxRate, err * kRate - b.angularVelocity.y * FACE_DAMPING));
+  const prev = cat._faceRate || 0;
+  const maxDelta = FACE_ACCEL * dt;
+  rate = prev + Math.max(-maxDelta, Math.min(maxDelta, rate - prev));
+  cat._faceRate = rate;
   b.wakeUp();
-  b.angularVelocity.y = rate;
+  b.angularVelocity.y = Math.max(-FACE_BOOST_RATE, Math.min(FACE_BOOST_RATE, rate));
 }
 
 function findCat(name) { return cats.find((c) => c.name === name) || null; }
@@ -5860,14 +5909,16 @@ function mpBlock(on) {
   if (p) setBlock(p, !!on);
   if (mpIsGuest()) Net.guestBlock = !!on;
 }
-// Move packets at 20 Hz, same camera-relative math as updatePlayer
-// (WASD + touch joystick). Acts go out at once via mpAct.
+// Move packets at 10 Hz (Kyle, Dec 15 — quota trim; host snapshots are
+// already 10 Hz and host input staleness is 250 ms, so 100 ms move
+// packets stay well inside it). Same camera-relative math as
+// updatePlayer (WASD + touch joystick). Acts go out at once via mpAct.
 function mpSendGuestInput(dt) {
   const player = playerCat();
   if (!player || Match.state !== 'fighting') return;
   updateAutoBlock();
   Net.inputTimer += dt;
-  if (Net.inputTimer < 0.05) return;
+  if (Net.inputTimer < 0.1) return;
   Net.inputTimer = 0;
   const fwd = new THREE.Vector3();
   camera.getWorldDirection(fwd);
@@ -5881,7 +5932,17 @@ function mpSendGuestInput(dt) {
   let mag = 0;
   if (Touch.mode === 'charge') { fx = 0; fz = 0; }
   else if (Math.hypot(fx, fz) > 0.01) { const l = Math.hypot(fx, fz); fx /= l; fz /= l; mag = isBlocking(player) ? 0.35 : 1; }
-  else if (Touch.mode === 'move' && Touch.moveMag > 0.05) { fx = Touch.moveX; fz = Touch.moveZ; mag = Touch.moveMag * (isBlocking(player) ? 0.35 : 1); }
+  else if (Touch.mode === 'move' && Touch.moveMag > 0.05) {
+    if (Touch.wantX !== undefined) { // heading turn cap, mirror updatePlayer
+      const cur = Math.atan2(Touch.moveX, Touch.moveZ);
+      let diff = Math.atan2(Touch.wantX, Touch.wantZ) - cur;
+      while (diff > Math.PI) diff -= 2 * Math.PI;
+      while (diff < -Math.PI) diff += 2 * Math.PI;
+      const na = cur + Math.max(-9 * dt, Math.min(9 * dt, diff));
+      Touch.moveX = Math.sin(na); Touch.moveZ = Math.cos(na);
+    }
+    fx = Touch.moveX; fz = Touch.moveZ; mag = Touch.moveMag * (isBlocking(player) ? 0.35 : 1);
+  }
   // Hold-to-grab retry while G is held (mirror of updatePlayer).
   const now = performance.now() / 1000;
   if (keys['KeyG'] && !player.grabbing && now - player.lastGrabAttempt > 0.3) { player.lastGrabAttempt = now; mpAct('grab', player); }
@@ -6369,14 +6430,36 @@ function updateDynCam(dt) {
 // of chasing cats around the barricade (Kyle, Dec 14).
 const CamAnchor = {
   pos: CAM_HOME.clone(), tgt: TARGET_HOME.clone(),
-  goal: TARGET_HOME.clone(), lastCx: 0, lastCz: 0,
+  goal: TARGET_HOME.clone(), baseGoal: TARGET_HOME.clone(),
+  lead: new THREE.Vector3(), lastCx: 0, lastCz: 0,
 };
 function resetCamAnchor() {
   CamAnchor.pos.copy(CAM_HOME);
   CamAnchor.tgt.copy(TARGET_HOME);
   if (currentEnv !== 'arena') CamAnchor.tgt.y = 0.8;
   CamAnchor.goal.copy(CamAnchor.tgt);
+  CamAnchor.baseGoal.copy(CamAnchor.tgt);
+  CamAnchor.lead.set(0, 0, 0);
   CamAnchor.lastCx = 0; CamAnchor.lastCz = 0;
+}
+// Where the player is headed (Kyle, Dec 15): smoothed heading lead so the
+// frame shows the ground ahead of the cat, not just where it is. Zero
+// when no move input; decays smoothly on stop/reversal.
+function playerHeadingLead(dt) {
+  const player = (typeof playerCat === 'function') ? playerCat() : null;
+  const goal = new THREE.Vector3();
+  if (player && player.state === 'in' && typeof playerMoveInputActive === 'function' && playerMoveInputActive()) {
+    const v = player.bodies.torso.velocity;
+    const spd = Math.hypot(v.x, v.z);
+    if (spd > 0.4) {
+      const mag = Math.min(2.3, 0.55 + spd * 0.3); // ~2.3 m look-ahead at full speed
+      goal.set(v.x / spd * mag, 0, v.z / spd * mag);
+    }
+  }
+  const k = 1 - Math.exp(-dt * 2.4);
+  CamAnchor.lead.lerp(goal, k);
+  if (CamAnchor.lead.lengthSq() < 0.0004) CamAnchor.lead.set(0, 0, 0);
+  return CamAnchor.lead;
 }
 function updateCameraFollow(dt) {
   const fighters = Match.fighters.filter((c) => c.state === 'in');
@@ -6384,17 +6467,32 @@ function updateCameraFollow(dt) {
   let cx = 0, cz = 0;
   for (const c of fighters) { cx += c.bodies.torso.position.x; cz += c.bodies.torso.position.z; }
   cx /= fighters.length; cz /= fighters.length;
-  // Deadzone hysteresis: only re-aim when the centroid has genuinely
-  // relocated (> 0.9 m from where the goal was set).
+  // Bias the focus toward the player so heading lead frames their path,
+  // while the opponent stays in shot via the centroid share.
+  const player = fighters.find((c) => c.isPlayer);
+  if (player) {
+    cx = cx * 0.55 + player.bodies.torso.position.x * 0.45;
+    cz = cz * 0.55 + player.bodies.torso.position.z * 0.45;
+  }
+  // Deadzone hysteresis: only re-aim the BASE goal when the focus has
+  // genuinely relocated (> 0.9 m) — steady outside-ring angle (Dec 14).
   if (Math.hypot(cx - CamAnchor.lastCx, cz - CamAnchor.lastCz) > 0.9) {
     CamAnchor.lastCx = cx; CamAnchor.lastCz = cz;
     const clamp = (v, m) => Math.max(-m, Math.min(m, v));
-    CamAnchor.goal.set(
+    CamAnchor.baseGoal.set(
       clamp(cx * 0.62, 5.6),
       currentEnv === 'arena' ? TARGET_HOME.y : 0.8,
       clamp(cz * 0.62, 5.6)
     );
   }
+  // Heading lead rides on top continuously (smooth, no deadzone steps).
+  const lead = playerHeadingLead(dt);
+  const clampG = (v, m) => Math.max(-m, Math.min(m, v));
+  CamAnchor.goal.set(
+    clampG(CamAnchor.baseGoal.x + lead.x, 6.9),
+    CamAnchor.baseGoal.y,
+    clampG(CamAnchor.baseGoal.z + lead.z, 6.9)
+  );
   const k = 1 - Math.exp(-dt * 1.15); // slow ease — no whipping
   const prevTgt = CamAnchor.tgt.clone();
   CamAnchor.tgt.lerp(CamAnchor.goal, k);
@@ -8925,7 +9023,18 @@ function updatePlayer(dt) {
     catMove(player, fx / len, fz / len, isBlocking(player) ? 0.35 : 1);
     player.lastMoveDir.set(fx / len, 0, fz / len);
   } else if (Touch.mode === 'move' && Touch.moveMag > 0.05) {
-    // Touch joystick: drag direction, speed by drag distance.
+    // Touch joystick: drag direction, speed by drag distance. Heading is
+    // turn-capped per frame (not just on pointermove, so a held reversal
+    // still completes) — instant snaps fed the spin (Kyle, Dec 15).
+    if (Touch.wantX !== undefined) {
+      const cur = Math.atan2(Touch.moveX, Touch.moveZ);
+      let diff = Math.atan2(Touch.wantX, Touch.wantZ) - cur;
+      while (diff > Math.PI) diff -= 2 * Math.PI;
+      while (diff < -Math.PI) diff += 2 * Math.PI;
+      const maxTurn = 9 * dt;
+      const na = cur + Math.max(-maxTurn, Math.min(maxTurn, diff));
+      Touch.moveX = Math.sin(na); Touch.moveZ = Math.cos(na);
+    }
     catMove(player, Touch.moveX, Touch.moveZ, Touch.moveMag * (isBlocking(player) ? 0.35 : 1));
     player.lastMoveDir.set(Touch.moveX, 0, Touch.moveZ);
   } else {
@@ -9190,8 +9299,12 @@ function onCanvasPointerMove(e) {
   if (Touch.mode === 'move') {
     moveJoystick(e.clientX, e.clientY);
     const w = screenToWorldDir(dx, dy);
-    Touch.moveX = w.x; Touch.moveZ = w.z;
-    Touch.moveMag = Math.min(1, dist / 90);
+    // Deadzone + direction smoothing (Kyle, Dec 15): near the stick centre
+    // the raw direction is jitter, and instant direction snaps fed the
+    // spin. Magnitude starts past 20 px; heading turns at a capped rate.
+    Touch.wantX = w.x; Touch.wantZ = w.z; // smoothed per-frame in updatePlayer
+    if (!Touch.moveMag) { Touch.moveX = w.x; Touch.moveZ = w.z; }
+    Touch.moveMag = Math.max(0, Math.min(1, (dist - 20) / 70));
   } else if (Touch.mode === 'charge') {
     // Drag to aim: the drag direction is the throw direction.
     if (dist > 8) {
@@ -10892,10 +11005,11 @@ function updateHubCamera(dt) {
   const player = playerCat();
   if (!player) return;
   const p = player.bodies.torso.position;
-  const goal = new THREE.Vector3(p.x + 4.2, p.y + 8.6, p.z + 4.2); // steep enough to see over backstage walls
+  const lead = playerHeadingLead(dt); // show where you are headed (Dec 15)
+  const goal = new THREE.Vector3(p.x + 4.2 + lead.x * 0.55, p.y + 8.6, p.z + 4.2 + lead.z * 0.55);
   const k = 1 - Math.exp(-dt * 3.2);
   camera.position.lerp(goal, k);
-  camera.lookAt(p.x, p.y + 0.4, p.z);
+  camera.lookAt(p.x + lead.x * 0.8, p.y + 0.4, p.z + lead.z * 0.8);
 }
 
 // Generated set textures (Kyle, Dec 13); missing files keep procedural.
@@ -11482,7 +11596,7 @@ function animate() {
     updateHUD();
     updatePyro(dt); // win bursts keep animating after entrances are over
   } else {
-    for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat); }
+    for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat, dt); }
     world.step(1 / 60, dt, 3);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
@@ -11747,7 +11861,7 @@ window.__fwfArena = {
           mpSendGuestInput(dt);
           updateTouch(dt);
         } else {
-          for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat); }
+          for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat, dt); }
           world.step(1 / 60, dt, 3);
           for (const cat of cats) syncCatVisual(cat);
           updateCatClips();
@@ -11818,10 +11932,21 @@ window.__fwfArena = {
       anchorPos: CamAnchor.pos.toArray().map((v) => Math.round(v * 100) / 100),
       anchorTgt: CamAnchor.tgt.toArray().map((v) => Math.round(v * 100) / 100),
       dynKind: DynCam.kind,
+      lead: CamAnchor.lead.toArray().map((v) => Math.round(v * 100) / 100),
+      goal: CamAnchor.goal.toArray().map((v) => Math.round(v * 100) / 100),
       yaw: Math.round(Math.atan2(camera.position.x - controls.target.x,
         camera.position.z - controls.target.z) * 180 / Math.PI * 10) / 10,
     }),
     dynTrigger: (kind) => dynCamTrigger(kind, Match.fighters[0], Match.fighters[1], 1.1),
+    // Heading/spin probe (Kyle, Dec 15): yaw, applied yaw rate, camera lead.
+    heading: () => cats.filter((c) => c.state === 'in').map((c) => ({
+      name: c.name, isPlayer: !!c.isPlayer,
+      yaw: Math.round(torsoForwardYaw(c) * 1000) / 1000,
+      angVelY: Math.round(c.bodies.torso.angularVelocity.y * 1000) / 1000,
+      faceRate: Math.round((c._faceRate || 0) * 1000) / 1000,
+      pos: c.bodies.torso.position.toArray().map((v) => Math.round(v * 100) / 100),
+      vel: c.bodies.torso.velocity.toArray().map((v) => Math.round(v * 100) / 100),
+    })),
     showFx: (kind) => {
       const a = Match.fighters[0] || cats[0], b = Match.fighters[1] || cats[1];
       if (kind === 'confetti' && a) fireConfetti(entranceConfig(a), 240);
