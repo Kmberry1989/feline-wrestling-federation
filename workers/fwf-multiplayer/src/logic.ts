@@ -196,3 +196,51 @@ export function nextAlarmAt(state: RoomState, now: number): number {
   if (times.some((t) => t <= now)) return now + 1000;
   return Math.min(...times);
 }
+
+// --- Incoming rate cap (quota guard, Kyle Dec 15, 2026) -----------------
+// Legitimate rates: host snapshots 10 Hz, guest inputs 10 Hz (trimmed
+// from 20 Hz Dec 15), guest acts immediate but human-paced. The cap
+// forwards at most one position packet per FORWARD_GAP_MS per player
+// (25 Hz = 2.5x legitimate), coalescing excess latest-state-wins
+// instead of queueing or dropping the newest state. Act/event packets
+// bypass via force() so a pounce or pin event is never delayed.
+// Incoming WebSocket messages bill 20:1 whether forwarded or not, so
+// dropping alone cannot stop a runaway tab burning quota — sustained
+// flooding past the cap (EXCESS_LIMIT excess packets inside
+// EXCESS_WINDOW_MS, ~60/s over the cap for 5 s; no legitimate client
+// comes close) closes the socket, which is what actually stops the
+// billing. The arena client reconnects from the lobby/mid-fight, so a
+// closed flooder can rejoin at a sane rate.
+export const FORWARD_GAP_MS = 40;
+export const EXCESS_LIMIT = 300;
+export const EXCESS_WINDOW_MS = 5000;
+
+export type RateVerdict = 'pass' | 'coalesce' | 'close';
+
+export class IncomingRateCap {
+  private lastPassAt = -Infinity;
+  private excess = 0;
+  private windowStart = 0;
+  constructor(private gapMs: number = FORWARD_GAP_MS) {}
+  // Milliseconds until a coalesced packet may be flushed.
+  flushInMs(now: number): number {
+    return Math.max(0, this.lastPassAt + this.gapMs - now);
+  }
+  check(now: number): RateVerdict {
+    if (now - this.lastPassAt >= this.gapMs) {
+      this.lastPassAt = now;
+      return 'pass';
+    }
+    if (now - this.windowStart >= EXCESS_WINDOW_MS) {
+      this.windowStart = now;
+      this.excess = 0;
+    }
+    this.excess++;
+    return this.excess > EXCESS_LIMIT ? 'close' : 'coalesce';
+  }
+  // Immediate pass for act/event packets; resets the gap clock so the
+  // next position packet is measured from this one.
+  force(now: number): void {
+    this.lastPassAt = now;
+  }
+}

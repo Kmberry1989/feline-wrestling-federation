@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { ROOM_TTL_MS, FORFEIT_MS, RECONNECT_SECONDS, cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, blankPlayer, blankState, nextAlarmAt, guestInputActive, snapActivity, snapRefFrom, idleExpired } from './logic';
+import { ROOM_TTL_MS, FORFEIT_MS, RECONNECT_SECONDS, cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, blankPlayer, blankState, nextAlarmAt, guestInputActive, snapActivity, snapRefFrom, idleExpired, IncomingRateCap } from './logic';
 import type { RoomState, SnapRef } from './logic';
 
 // FWF multiplayer relay — online 1v1 for the Feline Wrestling Federation.
@@ -45,9 +45,11 @@ import type { RoomState, SnapRef } from './logic';
 
 export interface Env { ROOMS: DurableObjectNamespace<FwfRoom> }
 
-// Forwarding rate floor: snapshots run ~10 Hz, inputs ~15-60 Hz. Anything
-// faster than this is dropped, never queued — stale input is useless.
-const MIN_FORWARD_GAP_MS = 8;
+// Incoming rate cap (see logic.ts IncomingRateCap): snapshots and guest
+// inputs both run 10 Hz; forwarding is capped at 25 Hz per player with
+// latest-state-wins coalescing, act/event packets bypass immediately,
+// and sustained flooding closes the socket (dropped messages still
+// bill 20:1, so closing is the only thing that stops quota burn).
 
 // lastInputAt is tracked in memory on every real input and persisted at
 // most this often (persisting per packet would itself burn quota). The
@@ -103,7 +105,9 @@ export default {
 
 export class FwfRoom extends DurableObject<Env> {
   private statePromise: Promise<RoomState>;
-  private lastForwardAt = new Map<string, number>();
+  private rateCaps = new Map<string, IncomingRateCap>();
+  private pendingForward = new Map<string, { toToken: string; message: string }>();
+  private flushTimers = new Map<string, ReturnType<typeof setTimeout>>();
   // Idle-timeout tracking (in-memory; lastInputAt also persisted
   // throttled so an evicted instance still has a recent value).
   private lastInputAtMem: number | null = null;
@@ -153,6 +157,46 @@ export class FwfRoom extends DurableObject<Env> {
   }
   private sendTo(token: string, message: string) {
     for (const ws of this.socketsFor(token)) { try { ws.send(message); } catch {} }
+  }
+  private capFor(token: string): IncomingRateCap {
+    let cap = this.rateCaps.get(token);
+    if (!cap) { cap = new IncomingRateCap(); this.rateCaps.set(token, cap); }
+    return cap;
+  }
+  // Forward a position packet under the incoming rate cap. Excess is
+  // coalesced latest-state-wins and flushed when the gap expires;
+  // urgent packets (guest act, snapshot events) pass immediately.
+  private forwardCapped(ws: WebSocket, fromToken: string, toToken: string, message: string, urgent: boolean, now: number) {
+    const cap = this.capFor(fromToken);
+    if (urgent) {
+      cap.force(now);
+      this.pendingForward.delete(fromToken);
+      this.sendTo(toToken, message);
+      return;
+    }
+    const verdict = cap.check(now);
+    if (verdict === 'pass') {
+      this.pendingForward.delete(fromToken);
+      this.sendTo(toToken, message);
+      return;
+    }
+    if (verdict === 'close') {
+      this.pendingForward.delete(fromToken);
+      try { ws.close(1008, 'Sending too fast'); } catch {}
+      return;
+    }
+    this.pendingForward.set(fromToken, { toToken, message });
+    if (!this.flushTimers.has(fromToken)) {
+      const timer = setTimeout(() => {
+        this.flushTimers.delete(fromToken);
+        const pending = this.pendingForward.get(fromToken);
+        if (!pending) return;
+        this.pendingForward.delete(fromToken);
+        cap.force(Date.now());
+        this.sendTo(pending.toToken, pending.message);
+      }, cap.flushInMs(now));
+      this.flushTimers.set(fromToken, timer);
+    }
   }
   private async maybeStart(state: RoomState) {
     if (!shouldStartMatch(state, this.onlineTokens())) return false;
@@ -262,10 +306,7 @@ export class FwfRoom extends DurableObject<Env> {
       // (mag 0, no block, no act) does not. Counted before the rate
       // floor: a dropped-for-rate act is still the player inputting.
       if (guestInputActive(packet)) await this.noteInput(now);
-      const last = this.lastForwardAt.get(p.token) || 0;
-      if (now - last < MIN_FORWARD_GAP_MS) return;
-      this.lastForwardAt.set(p.token, now);
-      this.sendTo(other.token, typeof message === 'string' ? message : new TextDecoder().decode(message));
+      this.forwardCapped(ws, p.token, other.token, typeof message === 'string' ? message : new TextDecoder().decode(message), !!packet.act, now);
       return;
     }
     // Host -> guest snapshot. Only the host (slot 0) may send it, only
@@ -282,10 +323,8 @@ export class FwfRoom extends DurableObject<Env> {
       } else if (!this.snapRef) {
         this.snapRef = snapRefFrom(packet);
       }
-      const last = this.lastForwardAt.get(p.token) || 0;
-      if (now - last < MIN_FORWARD_GAP_MS) return;
-      this.lastForwardAt.set(p.token, now);
-      this.sendTo(other.token, typeof message === 'string' ? message : new TextDecoder().decode(message));
+      const urgent = Array.isArray(packet.events) && packet.events.length > 0;
+      this.forwardCapped(ws, p.token, other.token, typeof message === 'string' ? message : new TextDecoder().decode(message), urgent, now);
       return;
     }
     // Host declares the match over (its sim saw a pin / KO / count-out).
@@ -304,7 +343,13 @@ export class FwfRoom extends DurableObject<Env> {
       await this.broadcast(state);
       return;
     }
-    if (packet.type === 'ping') { try { ws.send(JSON.stringify({ type: 'pong' })); } catch {} }
+    if (packet.type === 'ping') {
+      // Pings share the position cap's flood accounting: a ping flood
+      // closes the socket the same way, legitimate pings get a pong.
+      const verdict = this.capFor(p.token).check(now);
+      if (verdict === 'close') { try { ws.close(1008, 'Sending too fast'); } catch {} return; }
+      if (verdict === 'pass') { try { ws.send(JSON.stringify({ type: 'pong' })); } catch {} }
+    }
   }
 
   async webSocketClose(ws: WebSocket) {

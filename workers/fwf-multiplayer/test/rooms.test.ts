@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, nextAlarmAt, guestInputActive, snapActivity, snapRefFrom, idleExpired, ROOM_TTL_MS, IDLE_MS } from '../src/logic.js';
+import { cleanName, cleanCat, cleanBelt, shouldStartMatch, forfeitWinner, nextAlarmAt, guestInputActive, snapActivity, snapRefFrom, idleExpired, IncomingRateCap, FORWARD_GAP_MS, EXCESS_LIMIT, ROOM_TTL_MS, IDLE_MS } from '../src/logic.js';
 import type { RoomState } from '../src/logic.js';
 
 const belt = { v: 1, cat: 'Moxie', strap: 'crimson', plate: 'classic', finish: 'bronze', gem: 'ruby' } as const;
@@ -205,5 +205,40 @@ describe('snapActivity', () => {
     expect(snapActivity(null, null)).toBe(false);
     expect(snapActivity(null, {})).toBe(false);
     expect(snapRefFrom({})).toBeNull();
+  });
+});
+
+
+describe('IncomingRateCap (quota guard)', () => {
+  it('passes legitimate 10 Hz snapshots/inputs untouched', () => {
+    const cap = new IncomingRateCap();
+    for (let t = 0; t < 10000; t += 100) expect(cap.check(t)).toBe('pass');
+  });
+  it('caps forwarding at 25 Hz and coalesces excess', () => {
+    const cap = new IncomingRateCap();
+    expect(cap.check(0)).toBe('pass');
+    expect(cap.check(10)).toBe('coalesce');
+    expect(cap.check(39)).toBe('coalesce');
+    expect(cap.flushInMs(10)).toBe(FORWARD_GAP_MS - 10);
+    expect(cap.check(FORWARD_GAP_MS)).toBe('pass');
+  });
+  it('act/event bypass via force() resets the gap clock', () => {
+    const cap = new IncomingRateCap();
+    expect(cap.check(0)).toBe('pass');
+    cap.force(10); // act packet forwarded immediately at t=10
+    expect(cap.check(30)).toBe('coalesce'); // measured from the act
+    expect(cap.check(50)).toBe('pass');
+  });
+  it('closes only on sustained flooding, not a brief burst', () => {
+    const cap = new IncomingRateCap();
+    expect(cap.check(0)).toBe('pass');
+    for (let i = 0; i < EXCESS_LIMIT; i++) expect(cap.check(1)).toBe('coalesce');
+    expect(cap.check(1)).toBe('close');
+    // A fresh window resets the excess count.
+    const cap2 = new IncomingRateCap();
+    cap2.check(0);
+    for (let i = 0; i < EXCESS_LIMIT; i++) cap2.check(1);
+    expect(cap2.check(6000)).toBe('pass');
+    expect(cap2.check(6001)).toBe('coalesce');
   });
 });
