@@ -74,6 +74,11 @@ export default {
     if (request.method !== 'POST') return json({ error: 'Not found' }, 404);
     let body: any;
     try { body = await request.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
+    // Valid JSON that is not an object (null, a string, a number) must
+    // not reach body.cat / body.code below — reading a property of null
+    // throws, and an uncaught throw is Cloudflare's HTML 500 page, not
+    // the JSON error shape the client reads.
+    if (!body || typeof body !== 'object') return json({ error: 'Invalid JSON' }, 400);
     if (url.pathname === '/api/rooms/create') {
       const cat = cleanCat(body.cat);
       if (!cat) return json({ error: 'Pick a cat: Moxie, Mabel, or Margo.' }, 400);
@@ -81,7 +86,12 @@ export default {
       if (!belt) return json({ error: 'That belt is not valid.' }, 400);
       const code = randomId(6), token = randomId(32);
       const room = env.ROOMS.get(env.ROOMS.idFromName(code));
-      const response = await room.fetch('https://room/reserve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, token, name: cleanName(body.name), slot: 0, cat, belt }) });
+      // A rejected Durable Object call (e.g. daily quota exhausted)
+      // must surface as the JSON error, not an uncaught throw.
+      let response: Response;
+      try {
+        response = await room.fetch('https://room/reserve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, token, name: cleanName(body.name), slot: 0, cat, belt }) });
+      } catch { return json({ error: 'Could not create room' }, 500); }
       if (!response.ok) return json({ error: 'Could not create room' }, 500);
       return json({ code, token, slot: 0 });
     }
@@ -94,9 +104,12 @@ export default {
       if (!belt) return json({ error: 'That belt is not valid.' }, 400);
       const token = randomId(32);
       const room = env.ROOMS.get(env.ROOMS.idFromName(code));
-      const response = await room.fetch('https://room/reserve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, token, name: cleanName(body.name), slot: 1, cat, belt }) });
-      if (!response.ok) return json({ error: (await response.json() as any).error || 'Room is unavailable.' }, response.status);
-      const reserved = await response.json() as any;
+      let response: Response;
+      try {
+        response = await room.fetch('https://room/reserve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, token, name: cleanName(body.name), slot: 1, cat, belt }) });
+      } catch { return json({ error: 'Room is unavailable.' }, 500); }
+      if (!response.ok) return json({ error: (await response.json().catch(() => ({})) as any).error || 'Room is unavailable.' }, response.status);
+      const reserved = await response.json().catch(() => ({})) as any;
       return json({ code, token, slot: 1, host: reserved.host || null });
     }
     return json({ error: 'Not found' }, 404);
