@@ -1123,8 +1123,12 @@ const postsGroup = new THREE.Group();
 postsGroup.name = 'ringPosts';
 ringGroup.add(postsGroup);
 const postGeo = new THREE.CylinderGeometry(POST_R, POST_R, POST_TOP, 16);
-const padGeo = new THREE.BoxGeometry(0.22 * S, 0.3 * S, 0.1 * S);
+const padGeo = new THREE.BoxGeometry(0.24 * S, 0.32 * S, 0.12 * S);
 const tbGeo = new THREE.BoxGeometry(0.07 * S, 0.07 * S, 0.2 * S);
+// Individual turnbuckle per post per rope level (Kyle, Dec 24): pad +
+// two assemblies (one per adjoining rope) — eye ring on the post, body,
+// hook into the rope end. Pads are climbable (see updateCornerClimb).
+const CORNER_PADS = []; // { x, z, topY, level } standable pad tops
 const cornerSigns = [
   { x:  POST_OFFSET, z:  POST_OFFSET },
   { x: -POST_OFFSET, z:  POST_OFFSET },
@@ -1138,12 +1142,32 @@ for (const c of cornerSigns) {
   post.name = 'cornerPost';
   postsGroup.add(post);
   // Pads face the ring centre at each rope height.
-  for (const y of ROPE_Y) {
+  ROPE_Y.forEach((y, level) => {
     const pad = new THREE.Mesh(padGeo, M.postPad);
     pad.position.set(c.x * 0.93, y, c.z * 0.93);
     pad.lookAt(0, y, 0);
+    pad.castShadow = true;
+    pad.name = 'turnbucklePad';
     postsGroup.add(pad);
-  }
+    CORNER_PADS.push({ x: c.x * 0.93, z: c.z * 0.93, topY: y + 0.16 * S, level });
+    // One turnbuckle assembly per adjoining rope at this level.
+    for (const alongX of [true, false]) {
+      const tb = new THREE.Group();
+      const dirSign = alongX ? Math.sign(c.x) : Math.sign(c.z);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.035 * S, 0.035 * S, 0.22 * S, 10), M.turnbuckle);
+      body.rotation.x = Math.PI / 2;
+      const eye = new THREE.Mesh(new THREE.TorusGeometry(0.05 * S, 0.016 * S, 8, 16), M.turnbuckle);
+      eye.position.z = 0.14 * S;
+      const hook = new THREE.Mesh(new THREE.TorusGeometry(0.045 * S, 0.014 * S, 8, 16, Math.PI * 1.4), M.turnbuckle);
+      hook.position.z = -0.15 * S; hook.rotation.z = 0.6;
+      tb.add(body, eye, hook);
+      tb.traverse((o) => { o.castShadow = true; });
+      if (alongX) { tb.position.set(c.x - dirSign * 0.16 * S, y, c.z); tb.rotation.y = Math.PI / 2; }
+      else { tb.position.set(c.x, y, c.z - dirSign * 0.16 * S); }
+      tb.name = 'turnbuckle';
+      postsGroup.add(tb);
+    }
+  });
 }
 
 // Ropes: 3 heights x 4 sides, red, with turnbuckles at the ends.
@@ -1155,9 +1179,9 @@ for (const c of cornerSigns) {
 const ropesGroup = new THREE.Group();
 ropesGroup.name = 'ringRopes';
 ringGroup.add(ropesGroup);
-const ropes = []; // { side, heightIdx, y, segments: [{ mesh, rest, u }], amp, phase, normal }
-let ropeMaxDisp = 0; // largest segment displacement this frame (test API)
-const ROPE_SEGS = 10;
+const ropes = []; // verlet ropes (Kyle, Dec 24): points + segment meshes
+let ropeMaxDisp = 0; // largest point displacement this frame (test API)
+const ROPE_SEGS = 16;
 const ropeLen = POST_OFFSET * 2;
 const ropeSegGeo = new THREE.CylinderGeometry(0.025 * S, 0.025 * S, ropeLen / ROPE_SEGS, 8);
 for (let hi = 0; hi < ROPE_Y.length; hi++) {
@@ -1168,34 +1192,22 @@ for (let hi = 0; hi < ROPE_Y.length; hi++) {
     const normal = new THREE.Vector3(
       side === 2 ? 1 : side === 3 ? -1 : 0, 0,
       side === 0 ? 1 : side === 1 ? -1 : 0);
-    const rope = { side, heightIdx: hi, y, segments: [], amp: 0, phase: Math.random() * Math.PI * 2, normal };
+    const rope = { side, heightIdx: hi, y, segments: [], points: [], amp: 0, normal, alongX, fixed };
+    for (let i = 0; i <= ROPE_SEGS; i++) {
+      const u = i / ROPE_SEGS;
+      const sag = Math.sin(Math.PI * u) * 0.045 * S; // resting sag
+      const rest = alongX
+        ? new THREE.Vector3(-ropeLen / 2 + u * ropeLen, y - sag, fixed)
+        : new THREE.Vector3(fixed, y - sag, -ropeLen / 2 + u * ropeLen);
+      rope.points.push({ pos: rest.clone(), prev: rest.clone(), rest, u, pinned: i === 0 || i === ROPE_SEGS });
+    }
     for (let i = 0; i < ROPE_SEGS; i++) {
-      const u = (i + 0.5) / ROPE_SEGS;
       const seg = new THREE.Mesh(ropeSegGeo, M.rope);
       seg.castShadow = true;
-      const rest = alongX
-        ? new THREE.Vector3(-ropeLen / 2 + u * ropeLen, y, fixed)
-        : new THREE.Vector3(fixed, y, -ropeLen / 2 + u * ropeLen);
-      seg.position.copy(rest);
-      if (alongX) seg.rotation.z = Math.PI / 2;
-      else seg.rotation.x = Math.PI / 2;
       ropesGroup.add(seg);
-      rope.segments.push({ mesh: seg, rest, u });
+      rope.segments.push({ mesh: seg, u: (i + 0.5) / ROPE_SEGS });
     }
     ropes.push(rope);
-  }
-  // Turnbuckles: small blocks where each rope meets each post.
-  for (const c of cornerSigns) {
-    for (const along of [-1, 1]) {
-      const tb = new THREE.Mesh(tbGeo, M.turnbuckle);
-      // one pair runs along X (on the +/-Z sides), one along Z (on the +/-X sides)
-      tb.position.set(c.x, y, c.z * 0.92);
-      ropesGroup.add(tb);
-      const tb2 = new THREE.Mesh(tbGeo, M.turnbuckle);
-      tb2.rotation.y = Math.PI / 2;
-      tb2.position.set(c.x * 0.92, y, c.z);
-      ropesGroup.add(tb2);
-    }
   }
 }
 
@@ -1247,31 +1259,132 @@ function wobbleRopesNear(x, z, y, strength) {
   let hi = 0;
   for (let i = 1; i < ROPE_Y.length; i++) if (Math.abs(y - ROPE_Y[i]) < Math.abs(y - ROPE_Y[hi])) hi = i;
   const rope = ropes.find((r) => r.side === bi && r.heightIdx === hi);
-  if (rope) rope.amp = Math.min(1.5, rope.amp + strength);
+  if (rope) {
+    rope.amp = Math.min(1.5, rope.amp + strength);
+    // Impulse into the verlet points nearest the impact, outward.
+    const along = rope.alongX ? x : z;
+    for (const pt of rope.points) {
+      if (pt.pinned) continue;
+      const pa = rope.alongX ? pt.rest.x : pt.rest.z;
+      const fall = Math.max(0, 1 - Math.abs(pa - along) / (2.2 * S));
+      pt.prev.addScaledVector(rope.normal, -strength * fall * 0.028 * S);
+      pt.prev.y += strength * fall * 0.02 * S;
+    }
+  }
 }
-// Standing-wave wobble along each rope; amplitude decays exponentially.
-// Segment displacement is mostly horizontal (outward normal) with a
-// smaller vertical component, so the rope visibly shudders.
+// Verlet ropes (Kyle, Dec 24): solid elastic rope — points integrate
+// with damping, spring back to a sagging rest line, and hold neighbour
+// distance, so impacts travel along the rope and settle. Cats bounce
+// off: a cat crossing a rope plane outward at fighting speed gets
+// sprung back in (irish-whip feel); a hard throw/pounce still spills
+// through with a big rope deflection. Corner pads are climbable.
+const _ropeDir = new THREE.Vector3(), _ropeUp = new THREE.Vector3(0, 1, 0), _ropeQ = new THREE.Quaternion();
 function updateRopes(dt) {
   ropeMaxDisp = 0;
+  const step = Math.min(dt, 1 / 30);
   for (const rope of ropes) {
-    if (rope.amp < 0.005) {
-      if (rope.amp !== 0) {
-        for (const seg of rope.segments) seg.mesh.position.copy(seg.rest);
-        rope.amp = 0;
-      }
-      continue;
-    }
     rope.amp *= Math.exp(-dt * 2.2);
-    rope.phase += dt * 16;
-    for (const seg of rope.segments) {
-      const w = rope.amp * Math.sin(Math.PI * seg.u) * Math.sin(rope.phase - seg.u * 5);
-      const disp = w * 0.18 * S;
-      seg.mesh.position.copy(seg.rest)
-        .addScaledVector(rope.normal, disp)
-        .add(new THREE.Vector3(0, w * 0.06 * S, 0));
-      const ad = Math.abs(disp);
-      if (ad > ropeMaxDisp) ropeMaxDisp = ad;
+    for (const pt of rope.points) {
+      if (pt.pinned) continue;
+      const vx = (pt.pos.x - pt.prev.x) * 0.9, vy = (pt.pos.y - pt.prev.y) * 0.9, vz = (pt.pos.z - pt.prev.z) * 0.9;
+      pt.prev.copy(pt.pos);
+      // Elastic pull to the sagging rest line (rest already sags).
+      pt.pos.x += vx + (pt.rest.x - pt.pos.x) * 0.09;
+      pt.pos.y += vy + (pt.rest.y - pt.pos.y) * 0.09;
+      pt.pos.z += vz + (pt.rest.z - pt.pos.z) * 0.09;
+    }
+    // Neighbour distance constraints (rope does not stretch apart).
+    const restLen = ropeLen / ROPE_SEGS;
+    for (let iter = 0; iter < 2; iter++) {
+      for (let i = 0; i < ROPE_SEGS; i++) {
+        const a = rope.points[i], b = rope.points[i + 1];
+        _ropeDir.subVectors(b.pos, a.pos);
+        const d = _ropeDir.length() || 1e-6;
+        const diff = (d - restLen) / d * 0.5;
+        if (!a.pinned) a.pos.addScaledVector(_ropeDir, diff);
+        if (!b.pinned) b.pos.addScaledVector(_ropeDir, -diff);
+      }
+    }
+    for (let i = 0; i < ROPE_SEGS; i++) {
+      const a = rope.points[i].pos, b = rope.points[i + 1].pos;
+      const seg = rope.segments[i].mesh;
+      seg.position.addVectors(a, b).multiplyScalar(0.5);
+      _ropeDir.subVectors(b, a);
+      const len = _ropeDir.length() || 1e-6;
+      seg.scale.set(1, len / (ropeLen / ROPE_SEGS), 1);
+      seg.quaternion.setFromUnitVectors(_ropeUp, _ropeDir.multiplyScalar(1 / len));
+    }
+    for (const pt of rope.points) {
+      const disp = pt.pos.distanceTo(pt.rest);
+      if (disp > ropeMaxDisp) ropeMaxDisp = disp;
+    }
+  }
+  updateRopeBounce(dt);
+  updateCornerClimb(dt);
+}
+// Elastic bounce: cats at rope height crossing outward spring back.
+function updateRopeBounce(dt) {
+  if (typeof cats === 'undefined' || currentEnv !== 'arena') return;
+  const now = performance.now() / 1000;
+  for (const cat of cats) {
+    if (cat.state !== 'in' || cat.grabbedBy || cat.entering) continue;
+    const b = cat.bodies.torso, p = b.position, v = b.velocity;
+    if (p.y < MAT_TOP + 0.1 || p.y > ROPE_Y[2] + 0.9) continue;
+    const thrown = cat.thrownAt >= 0 && now - cat.thrownAt < 1.2;
+    for (const rope of ropes) {
+      if (Math.abs(p.y - rope.y) > 0.75) continue;
+      const fixed = rope.fixed, n = rope.normal;
+      const along = rope.alongX ? p.x : p.z;
+      if (Math.abs(along) > POST_OFFSET - 0.2) continue; // corners are pads, not rope
+      const out = rope.alongX ? (p.z - fixed) * n.z : (p.x - fixed) * n.x;
+      const vOut = rope.alongX ? v.z * n.z : v.x * n.x;
+      if (out > -0.55 && out < 0.35 && vOut > 0.4) {
+        // Deflect the rope points near the cat.
+        for (const pt of rope.points) {
+          if (pt.pinned) continue;
+          const pa = rope.alongX ? pt.rest.x : pt.rest.z;
+          const fall = Math.max(0, 1 - Math.abs(pa - along) / (1.6 * S));
+          pt.pos.addScaledVector(n, vOut * fall * dt * 0.55);
+        }
+        if (!thrown && vOut < 7.5) {
+          // Spring back in — stronger the deeper the stretch.
+          const spring = (0.35 - out) * 26 * dt + vOut * 0.16;
+          if (rope.alongX) v.z -= n.z * spring; else v.x -= n.x * spring;
+          if (now - (cat._ropeBounceAt || 0) > 0.5 && vOut > 2.2) {
+            cat._ropeBounceAt = now;
+            playLab2('rope-twang', Math.min(1, vOut / 6));
+          }
+        }
+      }
+    }
+  }
+}
+// Climb the turnbuckle pads: push toward a corner to climb level by
+// level, stand on the top pad, pounce off it (boosted in doPounce).
+function updateCornerClimb(dt) {
+  if (typeof cats === 'undefined' || currentEnv !== 'arena') return;
+  const now = performance.now() / 1000;
+  for (const cat of cats) {
+    if (!cat.isPlayer || cat.state !== 'in' || cat.grabbedBy) continue;
+    const b = cat.bodies.torso, p = b.position;
+    cat._onPadTop = false;
+    for (const c of cornerSigns) {
+      const dx = c.x * 0.93 - p.x, dz = c.z * 0.93 - p.z;
+      const d = Math.hypot(dx, dz);
+      const topPadY = ROPE_Y[2] + 0.16 * S;
+      if (d < 0.75 && Math.abs(p.y - (topPadY + 0.575 * CAT_H)) < 0.45) cat._onPadTop = true;
+      if (d > 1.45 || d < 0.05) continue;
+      const moving = now - (cat.lastMoveAt || 0) < 0.25;
+      const toward = moving ? ((cat.lastMoveX || 0) * dx + (cat.lastMoveZ || 0) * dz) / d : 0;
+      if (toward > 0.45 && p.y < topPadY + 0.575 * CAT_H - 0.12 && p.y > MAT_TOP - 0.4) {
+        for (const part of Object.values(cat.bodies)) {
+          part.velocity.y = Math.max(part.velocity.y, 3.0);
+          part.position.y += Math.min(dt, 0.05) * 1.5;
+          part.velocity.x += (dx / d * 1.1 - part.velocity.x) * 0.12;
+          part.velocity.z += (dz / d * 1.1 - part.velocity.z) * 0.12;
+        }
+        cat._climbingCorner = true;
+      }
     }
   }
 }
@@ -1655,9 +1768,11 @@ const SIGN_CHECK_MIN = 120, SIGN_CHECK_SPAN = 240, SIGN_FLIP_CHANCE = 0.25;
           };
           signImg.src = CROWD_SIGNS[i % CROWD_SIGNS.length].src;
           const w = 3.3, h = 4.4; // standard plane for all 12 (pair included); sign phase scales this up per pose (signCorr) so the board extends above a full-size body
+          const wobblePhase = rnd() * Math.PI * 2;
+          const crowdMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, toneMapped: false });
+          const wobble = addPaperWobble(crowdMat, wobblePhase);
           const m = new THREE.Mesh(
-            new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0),
-            new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, toneMapped: false }));
+            new THREE.PlaneGeometry(w, h, 8, 12).translate(0, h / 2, 0), crowdMat);
           m.name = 'crowdPerson-' + person.slug;
           m.frustumCulled = false;
           crowdGroup.add(m);
@@ -1677,6 +1792,7 @@ const SIGN_CHECK_MIN = 120, SIGN_CHECK_SPAN = 240, SIGN_FLIP_CHANCE = 0.25;
             nextSignCheckAt: 0, signSwitches: 0,
             corr: scaleInfo.corr, signCorr: scaleInfo.signCorr, curScale: scaleInfo.corr,
             idleExpr: ['cheer','cheer','cheer','boo','shock','sad'][i % 6], nextExprAt: 0,
+            wobble, wobblePhase, yawCur: null, swayX: 0, swayZ: 0,
           });
           cutoutCrowd.peopleLoaded++;
         };
@@ -1684,6 +1800,28 @@ const SIGN_CHECK_MIN = 120, SIGN_CHECK_SPAN = 240, SIGN_FLIP_CHANCE = 0.25;
       });
     })
     .catch(() => { /* no people manifest: seats stay empty */ });
+}
+// Paper wobble (Kyle, Dec 24): crowd cutouts bend like held paper even
+// when the pose frame is still — vertex bend grows with height, sign
+// holders flex more (the board catches the motion), plus transform
+// sway / depth bob / camera-facing maintenance in updateCutoutCrowd.
+const crowdWobbleTime = { value: 0 };
+function addPaperWobble(mat, phase) {
+  const uniforms = { uTime: crowdWobbleTime, uPhase: { value: phase }, uAmp: { value: 0.05 } };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = 'uniform float uTime; uniform float uPhase; uniform float uAmp;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float hf = clamp(position.y / 4.4, 0.0, 1.0);
+        float bend = hf * hf;
+        float swayT = uTime * 1.35 + uPhase;
+        transformed.x += sin(swayT) * uAmp * bend;
+        transformed.z += (sin(swayT * 0.83 + hf * 2.6) * uAmp * 1.15
+          + position.x * sin(swayT * 0.61 + 1.3) * uAmp * 0.55) * bend;
+        transformed.y += sin(swayT * 1.7 + hf * 3.1) * uAmp * 0.22 * bend;`);
+  };
+  mat.customProgramCacheKey = () => 'fwf-paper-wobble';
+  return uniforms;
 }
 const _cutoutDummy = new THREE.Object3D();
 _cutoutDummy.rotation.order = 'YZX';
@@ -1702,6 +1840,7 @@ function crowdPersonOnScreen(rp) {
   return _crowdFrustum.intersectsSphere(_crowdSphere);
 }
 function updateCutoutCrowd(now, cheering) {
+  crowdWobbleTime.value = now;
   const bobAmp = cheering ? 0.20 : 0.045;
   const bobSpeed = cheering ? 2.8 : 0.95;
   const bobOf = (p) => {
@@ -1763,6 +1902,10 @@ function updateCutoutCrowd(now, cheering) {
     }
     const p = rp.slot;
     const excited = cheering || moodActive || rp.expr === 'cheer';
+    // Paper wobble amplitude: always moving a little, sign boards flex
+    // most, excitement raises it. Eased so it never pops.
+    const ampTarget = signPhase ? (excited ? 0.15 : 0.1) : (excited ? 0.063 : 0.045);
+    if (rp.wobble) rp.wobble.uAmp.value += (ampTarget - rp.wobble.uAmp.value) * 0.04;
     if (rp.segPos) {
       rp.mesh.position.set(rp.segPos.x, rp.segPos.y + Math.abs(Math.sin(now * 7 + rp.phase)) * 0.12, rp.segPos.z);
       rp.mesh.rotation.order = 'YZX';
@@ -1770,10 +1913,34 @@ function updateCutoutCrowd(now, cheering) {
       rp.mesh.scale.setScalar(rp.curScale);
       continue;
     }
-    rp.mesh.position.set(p.x, p.baseY + bobOf(p) * (excited ? 1 : 0.3), p.z);
+    // Left/right sway along the seat tangent + slight depth (radial)
+    // bob, so the cutout has 3D range even between pose frames.
+    const envSc = p.envScale || 1;
+    const sway = Math.sin(now * (excited ? 1.5 : 0.85) + rp.wobblePhase) * (excited ? 0.13 : 0.065) * envSc;
+    const depth = Math.sin(now * 0.62 + rp.wobblePhase * 1.7) * 0.055 * envSc;
+    rp.swayX = -Math.sin(p.a) * sway + Math.cos(p.a) * depth;
+    rp.swayZ = Math.cos(p.a) * sway + Math.sin(p.a) * depth;
+    rp.mesh.position.set(p.x + rp.swayX, p.baseY + bobOf(p) * (excited ? 1 : 0.3), p.z + rp.swayZ);
+    // Facing maintenance: base yaw faces the ring; ease partway toward
+    // the camera (clamped) so faces/signs stay readable as it moves.
+    const baseYaw = -p.a - Math.PI / 2;
+    const camYaw = Math.atan2(camera.position.x - p.x, camera.position.z - p.z);
+    let yawErr = camYaw - baseYaw;
+    while (yawErr > Math.PI) yawErr -= Math.PI * 2;
+    while (yawErr < -Math.PI) yawErr += Math.PI * 2;
+    const wantYaw = baseYaw + Math.max(-0.38, Math.min(0.38, yawErr)) +
+      Math.sin(now * 0.5 + rp.wobblePhase) * 0.03;
+    if (rp.yawCur == null) rp.yawCur = wantYaw;
+    let dy = wantYaw - rp.yawCur;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    rp.yawCur += dy * 0.045;
     rp.mesh.rotation.order = 'YZX';
-    rp.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (excited ? 1.4 : 0.6) + rp.phase) * (excited ? 0.07 : 0.02));
-    rp.mesh.scale.setScalar(rp.curScale * (p.envScale || 1));
+    rp.mesh.rotation.set(
+      Math.sin(now * 0.74 + rp.wobblePhase * 2.1) * (excited ? 0.035 : 0.018),
+      rp.yawCur,
+      Math.sin(now * (excited ? 1.4 : 0.6) + rp.phase) * (excited ? 0.07 : 0.03));
+    rp.mesh.scale.setScalar(rp.curScale * envSc);
   }
 }
 
@@ -2134,6 +2301,121 @@ function buildPlantGeometry(r, h) {
   return g;
 }
 
+// Nice folding chair (Kyle, Dec 24): tubular steel frame, padded seat +
+// back, hinge discs, stretchers, feet caps. Flattenable: back folds
+// onto the seat and the legs fold under (parts lerp to a flat stack),
+// then a further hit breaks it into pieces.
+function buildFoldingChair(w, seatY) {
+  const g = new THREE.Group();
+  const frame = PROP_MATS.steel, pad = PROP_MATS.chairMetal;
+  const tube = (x0, y0, z0, x1, y1, z1, r = 0.035) => {
+    const a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, y1, z1);
+    const len = a.distanceTo(b);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), frame);
+    m.position.addVectors(a, b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+    m.castShadow = true;
+    return m;
+  };
+  const hw = w / 2;
+  const seat = new THREE.Group();
+  const seatPad = _mesh(new THREE.BoxGeometry(w, 0.07, w * 0.92), pad, 0, 0, 0);
+  seat.add(seatPad);
+  seat.position.set(0, seatY, 0);
+  const back = new THREE.Group();
+  const backPad = _mesh(new THREE.BoxGeometry(w * 0.94, seatY * 0.95, 0.06), pad, 0, seatY * 0.55, 0);
+  back.add(backPad);
+  back.add(tube(-hw + 0.04, 0, 0, -hw + 0.04, seatY * 1.08, 0));
+  back.add(tube(hw - 0.04, 0, 0, hw - 0.04, seatY * 1.08, 0));
+  back.add(tube(-hw + 0.04, seatY * 1.08, 0, hw - 0.04, seatY * 1.08, 0));
+  back.position.set(0, seatY, -hw + 0.03);
+  back.rotation.x = -0.1;
+  const frontLegs = new THREE.Group();
+  frontLegs.add(tube(-hw + 0.05, seatY, hw - 0.06, -hw + 0.02, 0, hw + 0.04));
+  frontLegs.add(tube(hw - 0.05, seatY, hw - 0.06, hw - 0.02, 0, hw + 0.04));
+  frontLegs.add(tube(-hw + 0.03, seatY * 0.32, hw + 0.02, hw - 0.03, seatY * 0.32, hw + 0.02, 0.028));
+  const backLegs = new THREE.Group();
+  backLegs.add(tube(-hw + 0.05, seatY, -hw + 0.06, -hw + 0.02, 0, -hw - 0.05));
+  backLegs.add(tube(hw - 0.05, seatY, -hw + 0.06, hw - 0.02, 0, -hw - 0.05));
+  backLegs.add(tube(-hw + 0.03, seatY * 0.32, -hw - 0.03, hw - 0.03, seatY * 0.32, -hw - 0.03, 0.028));
+  for (const sx of [-1, 1]) { // hinge discs + feet caps
+    const hinge = _mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 14), PROP_MATS.gold, sx * (hw + 0.01), seatY, 0);
+    hinge.rotation.z = Math.PI / 2;
+    g.add(hinge);
+    for (const sz of [-1, 1]) g.add(_mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.05, 10), PROP_MATS.black, sx * (hw - 0.02), 0.025, sz * (hw + 0.04)));
+  }
+  g.add(seat, back, frontLegs, backLegs);
+  const pieces = [
+    _boxPiece(w, 0.07, w * 0.92, pad, [0, seatY, 0], 0.5),
+    _boxPiece(w * 0.94, seatY * 0.95, 0.06, pad, [0, seatY + seatY * 0.55, -hw], 0.5),
+    _boxPiece(0.07, seatY, 0.07, frame, [-hw + 0.04, seatY / 2, hw], 0.35),
+    _boxPiece(0.07, seatY, 0.07, frame, [hw - 0.04, seatY / 2, hw], 0.35),
+    _boxPiece(0.07, seatY, 0.07, frame, [-hw + 0.04, seatY / 2, -hw], 0.35),
+    _boxPiece(0.07, seatY, 0.07, frame, [hw - 0.04, seatY / 2, -hw], 0.35),
+    _boxPiece(w * 0.9, 0.05, 0.05, frame, [0, seatY * 0.32, hw], 0.25),
+    _boxPiece(w * 0.9, 0.05, 0.05, frame, [0, seatY * 1.08 + seatY, -hw], 0.25),
+  ];
+  // Flat stack targets (pos/rot per part).
+  const flatParts = [
+    { obj: back, p1: [0, 0.16, -hw + 0.03], r1: [Math.PI / 2 - 0.06, 0, 0] },
+    { obj: seat, p1: [0, 0.1, 0.02], r1: [0.04, 0, 0] },
+    { obj: frontLegs, p1: [0, -seatY + 0.06, -0.1], r1: [0, 0, 0] },
+    { obj: backLegs, p1: [0, -seatY + 0.13, 0.08], r1: [0, 0, 0] },
+  ];
+  for (const fp of flatParts) { fp.p0 = fp.obj.position.toArray(); fp.r0 = [fp.obj.rotation.x, fp.obj.rotation.y, fp.obj.rotation.z]; }
+  return { g, pieces, flatParts, bodyH: [hw + 0.05, seatY * 0.95, hw + 0.08], bodyY: seatY * 0.95 };
+}
+// Ringside ladder (Kyle, Dec 24): A-frame step ladder, climbable front,
+// tips over on a hard hit, then breaks into rails/rungs.
+function buildLadder() {
+  const g = new THREE.Group();      // fall pivot at base centre
+  const inner = new THREE.Group();  // ladder body
+  g.add(inner);
+  const railM = PROP_MATS.steel, rungM = PROP_MATS.chairMetal;
+  const H = 2.7, W = 1.05, lean = 0.21;
+  const front = new THREE.Group();
+  front.rotation.x = -lean;
+  for (const sx of [-1, 1]) {
+    const rail = _mesh(new THREE.BoxGeometry(0.09, H, 0.05), railM, sx * W / 2, H / 2, 0);
+    front.add(rail);
+  }
+  for (let i = 0; i < 6; i++) {
+    const y = 0.42 + i * 0.4;
+    const rung = _mesh(new THREE.CylinderGeometry(0.035, 0.035, W, 10), rungM, 0, y, 0.02);
+    rung.rotation.z = Math.PI / 2;
+    front.add(rung);
+    front.add(_mesh(new THREE.BoxGeometry(W * 0.92, 0.035, 0.16), rungM, 0, y + 0.03, 0.05));
+  }
+  front.position.z = 0.42;
+  const backLegs = new THREE.Group();
+  backLegs.rotation.x = lean * 1.25;
+  for (const sx of [-1, 1]) backLegs.add(_mesh(new THREE.BoxGeometry(0.08, H * 0.96, 0.05), railM, sx * W / 2, H * 0.48, 0));
+  for (let i = 0; i < 3; i++) {
+    const bar = _mesh(new THREE.CylinderGeometry(0.03, 0.03, W, 8), rungM, 0, 0.6 + i * 0.75, 0);
+    bar.rotation.z = Math.PI / 2;
+    backLegs.add(bar);
+  }
+  backLegs.position.z = -0.5;
+  const top = _mesh(new THREE.BoxGeometry(W + 0.16, 0.07, 0.62), rungM, 0, H * Math.cos(lean) + 0.02, -0.04);
+  const cap = _mesh(new THREE.BoxGeometry(W + 0.2, 0.09, 0.14), PROP_MATS.cupRed, 0, H * Math.cos(lean) + 0.1, -0.3);
+  for (const sx of [-1, 1]) { // spreader bars + feet
+    const spreader = _mesh(new THREE.BoxGeometry(0.04, 0.04, 0.95), PROP_MATS.gold, sx * (W / 2 + 0.03), 1.05, -0.04);
+    inner.add(spreader);
+    inner.add(_mesh(new THREE.BoxGeometry(0.16, 0.06, 0.24), PROP_MATS.black, sx * W / 2, 0.03, 0.46));
+    inner.add(_mesh(new THREE.BoxGeometry(0.16, 0.06, 0.24), PROP_MATS.black, sx * W / 2, 0.03, -0.56));
+  }
+  inner.add(front, backLegs, top, cap);
+  const pieces = [
+    _boxPiece(0.09, H, 0.05, railM, [-W / 2, H / 2, 0.2], 0.7),
+    _boxPiece(0.09, H, 0.05, railM, [W / 2, H / 2, 0.2], 0.7),
+    _boxPiece(0.08, H * 0.96, 0.05, railM, [-W / 2, H * 0.48, -0.4], 0.6),
+    _boxPiece(0.08, H * 0.96, 0.05, railM, [W / 2, H * 0.48, -0.4], 0.6),
+    _boxPiece(W + 0.16, 0.07, 0.62, rungM, [0, H * 0.98, 0], 0.6),
+  ];
+  for (let i = 0; i < 6; i++) pieces.push(_cylPiece(0.035, 0.035, W, rungM, [0, 0.42 + i * 0.4, 0.3], 0.25));
+  return { g, inner, pieces, topY: H * Math.cos(lean) + 0.06, bodyH: [W / 2 + 0.1, H / 2, 0.55], bodyY: H / 2 };
+}
+
 function buildDestructibles() {
   const defs = [];
   // 1 — Stacked cardboard boxes (3 high). Light: a running cat can topple
@@ -2148,7 +2430,7 @@ function buildDestructibles() {
       pieces.push(_boxPiece(b * 0.8, 0.02, b * 0.28, PROP_MATS.cardboard, [-0.2, b + i * b, 0], 0.05, 0.4, 0.8));
       pieces.push(_boxPiece(b * 0.8, 0.02, b * 0.28, PROP_MATS.cardboard, [0.2, b + i * b, 0], 0.05, 0.4, 0.8));
     }
-    defs.push({ id: 'boxes', name: 'Cardboard boxes', pos: [-7.5, 0, 5.5], rotY: 0.3, group: g,
+    defs.push({ id: 'boxes', name: 'Cardboard boxes', pos: [-50.5, 0, 2.7], rotY: 0.3, group: g, backstage: 'corridor',
       bodyH: [b / 2, 3 * b / 2, b / 2], bodyY: 3 * b / 2, pieces,
       sound: 'break-cardboard', threshold: 4.0, hard: 9, burst: 0xc9a06a, burstN: 20 });
   }
@@ -2169,7 +2451,7 @@ function buildDestructibles() {
       _boxPiece(0.08, c, 0.08, PROP_MATS.darkWood, [c / 2 - 0.04, c / 2, c / 2 - 0.04], 0.3),
       _boxPiece(0.08, c, 0.08, PROP_MATS.darkWood, [-(c / 2 - 0.04), c / 2, -(c / 2 - 0.04)], 0.3),
     ];
-    defs.push({ id: 'crate', name: 'Wooden crate', pos: [7.5, 0, -5.5], rotY: -0.2, group: g,
+    defs.push({ id: 'crate', name: 'Wooden crate', pos: [-94.5, 0, -3.8], rotY: -0.2, group: g, backstage: 'parking',
       bodyH: [c / 2, c / 2, c / 2], bodyY: c / 2, pieces,
       sound: 'break-wood', threshold: 5.5, hard: 10, burst: 0xa9803e, burstN: 24 });
   }
@@ -2221,7 +2503,7 @@ function buildDestructibles() {
       const a = i * 1.7 + 0.5;
       pieces.push(_boxPiece(0.55, 0.02, 0.28, PROP_MATS.foliage, [Math.cos(a) * 0.4, h + 0.7 + i * 0.1, Math.sin(a) * 0.4], 0.05, 0.6, 0.9));
     }
-    defs.push({ id: 'plant', name: 'Potted plant', pos: [-8.5, 0, -4.2], rotY: 0.8, group: g,
+    defs.push({ id: 'plant', name: 'Potted plant', pos: [-55.6, 0, -1.5], rotY: 0.8, group: g, backstage: 'locker',
       bodyShape: 'cyl', bodyR: [r, r * 0.78], bodyH: [0, h / 2, 0], bodyY: h / 2, pieces,
       sound: 'break-ceramic', threshold: 4.0, hard: 9, burst: 0x6b4a2f, burstN: 20 });
   }
@@ -2250,28 +2532,31 @@ function buildDestructibles() {
     ];
     // Rotated 90° so the case faces the ring from the +X side: swap the
     // body's X/Z half-extents to match.
-    defs.push({ id: 'trophy', name: 'Trophy case', pos: [8.5, 0, 2.5], rotY: Math.PI / 2, group: g,
-      bodyH: [D / 2, topY / 2, W / 2], bodyY: topY / 2, pieces,
+    defs.push({ id: 'trophy', name: 'Trophy case', pos: [-57.6, 0, -15.6], rotY: 0.25, group: g, backstage: 'interview',
+      bodyH: [W / 2, topY / 2, D / 2], bodyY: topY / 2, pieces,
       sound: 'break-glass', threshold: 5.0, hard: 10, burst: 0xbfe8ff, burstN: 28 });
   }
-  // 6 — Folding chair. Collapses into seat, backrest, and leg frames.
-  {
-    const w = 0.28 * S, seatY = 0.16 * S;
-    const g = new THREE.Group();
-    g.add(_mesh(new THREE.BoxGeometry(w, 0.05, w), PROP_MATS.chairMetal, 0, seatY, 0));
-    const back = _mesh(new THREE.BoxGeometry(w, 0.3 * S, 0.05), PROP_MATS.chairMetal, 0, seatY + 0.48, -w / 2 + 0.02);
-    back.rotation.x = -0.12; g.add(back);
-    g.add(_mesh(new THREE.BoxGeometry(w * 0.95, seatY, 0.06), PROP_MATS.steel, 0, seatY / 2, w / 2 - 0.03));
-    g.add(_mesh(new THREE.BoxGeometry(w * 0.95, seatY, 0.06), PROP_MATS.steel, 0, seatY / 2, -(w / 2 - 0.03)));
-    const pieces = [
-      _boxPiece(w, 0.05, w, PROP_MATS.chairMetal, [0, seatY, 0], 0.5),
-      _boxPiece(w, 0.3 * S, 0.05, PROP_MATS.chairMetal, [0, seatY + 0.48, -w / 2 + 0.02], 0.5),
-      _boxPiece(w * 0.95, seatY, 0.06, PROP_MATS.steel, [0, seatY / 2, w / 2 - 0.03], 0.5),
-      _boxPiece(w * 0.95, seatY, 0.06, PROP_MATS.steel, [0, seatY / 2, -(w / 2 - 0.03)], 0.5),
-    ];
-    defs.push({ id: 'chair', name: 'Folding chair', pos: [-6.2, 0, -8.6], rotY: Math.PI, group: g,
-      bodyH: [w / 2, 0.5, w / 2], bodyY: 0.5, pieces,
+  // 6 — Folding chairs ringside (Kyle, Dec 24: announcer table + a few
+  // chairs stay; everything else went backstage). Nice tubular chairs
+  // that flatten first, then break.
+  for (const [id, x, z, rotY] of [
+    ['chair', -6.2, -8.6, Math.PI],
+    ['chair2', -3.8, 8.8, 0.35],
+    ['chair3', -8.8, -3.6, Math.PI / 2 + 0.3],
+  ]) {
+    const built = buildFoldingChair(0.28 * S, 0.16 * S);
+    defs.push({ id, name: 'Folding chair', pos: [x, 0, z], rotY, group: built.g,
+      bodyH: built.bodyH, bodyY: built.bodyY, pieces: built.pieces,
+      flattenable: true, flatParts: built.flatParts,
       sound: 'break-metal', threshold: 4.5, hard: 9, burst: 0x9aa0a8, burstN: 16 });
+  }
+  // 6b — Ringside ladder: climbable, tips over, then breaks.
+  {
+    const built = buildLadder();
+    defs.push({ id: 'ladder', name: 'Ladder', pos: [8.7, 0, 3.6], rotY: -Math.PI / 2, group: built.g,
+      bodyH: built.bodyH, bodyY: built.bodyY, pieces: built.pieces,
+      tippable: true, ladderTopY: built.topY,
+      sound: 'break-metal', threshold: 5.0, hard: 10, burst: 0x9aa0a8, burstN: 22 });
   }
   // 7 — Pyramid of plastic cups (3-2-1). Breaks on a touch — pure comedy.
   {
@@ -2280,7 +2565,7 @@ function buildDestructibles() {
     const spots = [[-0.24, 0.09, 0], [0, 0.09, 1], [0.24, 0.09, 2], [-0.12, 0.27, 1], [0.12, 0.27, 0], [0, 0.45, 2]];
     for (const [x, y, ci] of spots) g.add(_mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.18, 12), cupMats[ci], x, y, 0));
     const pieces = spots.map(([x, y, ci]) => _cylPiece(0.09, 0.07, 0.18, cupMats[ci], [x, y, 0], 0.05, 0.15, 0.3));
-    defs.push({ id: 'cups', name: 'Cup pyramid', pos: [4.5, 0, 7.6], rotY: -0.4, group: g,
+    defs.push({ id: 'cups', name: 'Cup pyramid', pos: [-83.5, 0, 2.6], rotY: -0.4, group: g, backstage: 'parking',
       bodyH: [0.4, 0.27, 0.12], bodyY: 0.27, pieces,
       sound: 'break-cups', threshold: 1.0, hard: 1.0, burst: 0xffffff, burstN: 12 });
   }
@@ -2300,6 +2585,8 @@ function buildDestructibles() {
     body.addEventListener('collide', _propCollide(prop));
     world.addBody(body);
     prop.body = body;
+    prop._bodyH0 = def.bodyH.slice(); prop._bodyY0 = def.bodyY;
+    prop._threshold0 = def.threshold; prop._hard0 = def.hard;
     DESTRUCTIBLES.push(prop);
   }
 }
@@ -2318,6 +2605,16 @@ function _propCollide(prop) {
     if (!hit) return; // only cats break props — pieces and the floor never do
     const cat = hit.cat;
     const impact = impact0;
+    // Chair flatten / ladder tip: a solid hit folds/tips it first; only
+    // a huge hit smashes straight through, and the next hit breaks it.
+    const flying0 = (cat.thrownAt >= 0 && performance.now() / 1000 - cat.thrownAt < 2) ||
+      (cat.pounceAt > 0 && performance.now() / 1000 - cat.pounceAt < 0.9);
+    if (prop.flattenable && !prop.flat && impact >= 2.4 && (flying0 || impact >= 3.6) && impact < 13) {
+      flattenProp(prop); return;
+    }
+    if (prop.tippable && !prop.fallen && impact >= 3.0 && (flying0 || impact >= 5.0) && impact < 14) {
+      tipProp(prop, e.body.velocity); return;
+    }
     const now = performance.now() / 1000;
     const flying = (cat.thrownAt >= 0 && now - cat.thrownAt < 2) || (cat.pounceAt > 0 && now - cat.pounceAt < 0.9);
     if (impact < prop.threshold) return;
@@ -2331,6 +2628,39 @@ function _propCollide(prop) {
   };
 }
 
+function flattenProp(prop) {
+  if (!prop.flattenable || prop.flat || prop.broken) return false;
+  prop.flat = true;
+  prop._anim = { kind: 'flatten', t: 0, dur: 0.38 };
+  prop.threshold = 2.0; prop.hard = 3.2; // next solid hit breaks the flat chair
+  playSfx('break-metal');
+  spawnDebrisBurst(prop.pos, prop.burst, 8);
+  // Physics body becomes a low flat slab.
+  const hw = prop._bodyH0[0], hd = prop._bodyH0[2];
+  prop.body.shapes.length = 0;
+  prop.body.addShape(new CANNON.Box(new CANNON.Vec3(hw, 0.13, hd)));
+  prop.body.position.y = prop.pos.y + 0.13;
+  prop.body.updateBoundingRadius(); prop.body.updateAABB();
+  return true;
+}
+function tipProp(prop, vel) {
+  if (!prop.tippable || prop.fallen || prop.broken) return false;
+  prop.fallen = true;
+  // Fall away from the hit, sideways in local space.
+  const local = new THREE.Vector3(vel ? vel.x : 1, 0, vel ? vel.z : 0)
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), -(prop.rotY || 0));
+  prop._fallDir = local.x >= 0 ? -1 : 1;
+  prop._anim = { kind: 'tip', t: 0, dur: 0.55 };
+  prop.threshold = 2.2; prop.hard = 3.5;
+  playSfx('break-metal');
+  spawnDebrisBurst(prop.pos, prop.burst, 10);
+  const H = prop._bodyH0[1] * 2;
+  prop.body.shapes.length = 0;
+  prop.body.addShape(new CANNON.Box(new CANNON.Vec3(H / 2, 0.22, 0.55)));
+  prop.body.position.y = prop.pos.y + 0.22;
+  prop.body.updateBoundingRadius(); prop.body.updateAABB();
+  return true;
+}
 function _spawnPiece(prop, def, dir) {
   const mat = def.mat.clone();
   mat.transparent = true; // fades out with the piece; the whole-mesh copy is untouched
@@ -2399,6 +2729,35 @@ function spawnDebrisBurst(pos, color, count = 22) {
 
 function updateDestructibles(dt) {
   const now = performance.now() / 1000;
+  const backstageLive = (typeof Hub !== 'undefined' && Hub.active) ||
+    (typeof Segment !== 'undefined' && Segment.active);
+  for (const prop of DESTRUCTIBLES) {
+    if (prop.backstage && !prop._envHidden) {
+      prop.group.visible = backstageLive && !prop.broken;
+    }
+    if (prop._anim) {
+      prop._anim.t += dt;
+      const k = Math.min(1, prop._anim.t / prop._anim.dur);
+      const ease = 1 - Math.pow(1 - k, 3);
+      if (prop._anim.kind === 'flatten' && prop.flatParts) {
+        for (const fp of prop.flatParts) {
+          fp.obj.position.set(
+            fp.p0[0] + (fp.p1[0] - fp.p0[0]) * ease,
+            fp.p0[1] + (fp.p1[1] - fp.p0[1]) * ease,
+            fp.p0[2] + (fp.p1[2] - fp.p0[2]) * ease);
+          fp.obj.rotation.set(
+            fp.r0[0] + (fp.r1[0] - fp.r0[0]) * ease,
+            fp.r0[1] + (fp.r1[1] - fp.r0[1]) * ease,
+            fp.r0[2] + (fp.r1[2] - fp.r0[2]) * ease);
+        }
+      } else if (prop._anim.kind === 'tip') {
+        const bounce = k >= 1 ? 0 : Math.sin(k * Math.PI) * 0.04;
+        prop.group.rotation.z = prop._fallDir * (ease * 1.48) + bounce * prop._fallDir;
+      }
+      if (k >= 1) prop._anim = null;
+    }
+  }
+  updateLadderClimb(dt);
   for (let i = PROP_PIECES.length - 1; i >= 0; i--) {
     const pc = PROP_PIECES[i];
     const age = now - pc.born;
@@ -2436,12 +2795,52 @@ function updateDestructibles(dt) {
   }
 }
 
+// Climb the ladder front: push toward it to climb to the top platform.
+function updateLadderClimb(dt) {
+  if (typeof cats === 'undefined' || currentEnv !== 'arena') return;
+  const ladder = DESTRUCTIBLES.find((p) => p.id === 'ladder');
+  if (!ladder || ladder.broken || ladder.fallen || ladder._envHidden) return;
+  const now = performance.now() / 1000;
+  for (const cat of cats) {
+    if (!cat.isPlayer || cat.state !== 'in' || cat.grabbedBy) continue;
+    const b = cat.bodies.torso, p = b.position;
+    const dx = ladder.pos.x - p.x, dz = ladder.pos.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 1.7 || d < 0.05) continue;
+    const moving = now - (cat.lastMoveAt || 0) < 0.25;
+    const toward = moving ? ((cat.lastMoveX || 0) * dx + (cat.lastMoveZ || 0) * dz) / d : 0;
+    const topStandY = ladder.ladderTopY + 0.575 * CAT_H;
+    if (toward > 0.45 && p.y < topStandY - 0.1) {
+      for (const part of Object.values(cat.bodies)) {
+        part.velocity.y = Math.max(part.velocity.y, 3.2);
+        part.position.y += Math.min(dt, 0.05) * 1.7;
+        part.velocity.x += (dx / d * 0.9 - part.velocity.x) * 0.1;
+        part.velocity.z += (dz / d * 0.9 - part.velocity.z) * 0.1;
+      }
+      cat._climbingLadder = true;
+    }
+  }
+}
 function resetDestructibles() {
   for (const pc of PROP_PIECES) { scene.remove(pc.mesh); world.removeBody(pc.body); }
   PROP_PIECES.length = 0;
   for (const b of debrisBursts) scene.remove(b.pts);
   debrisBursts.length = 0;
   for (const prop of DESTRUCTIBLES) {
+    // Restore flattened/tipped state.
+    if (prop.flat || prop.fallen) {
+      prop.flat = false; prop.fallen = false; prop._anim = null;
+      prop.threshold = prop._threshold0; prop.hard = prop._hard0;
+      prop.group.rotation.z = 0;
+      if (prop.flatParts) for (const fp of prop.flatParts) {
+        fp.obj.position.set(fp.p0[0], fp.p0[1], fp.p0[2]);
+        fp.obj.rotation.set(fp.r0[0], fp.r0[1], fp.r0[2]);
+      }
+      prop.body.shapes.length = 0;
+      prop.body.addShape(new CANNON.Box(new CANNON.Vec3(prop._bodyH0[0], prop._bodyH0[1], prop._bodyH0[2])));
+      prop.body.position.set(prop.pos.x, prop.pos.y + prop._bodyY0, prop.pos.z);
+      prop.body.updateBoundingRadius(); prop.body.updateAABB();
+    }
     if (prop.broken) {
       prop.broken = false;
       prop.group.visible = !prop._envHidden;
@@ -3443,8 +3842,8 @@ gardenGroup.name = 'gardenArena'; gardenGroup.visible = false; scene.add(gardenG
 // trophy case sit out the kitchen/garden). y = base height (cups on the
 // island / birdbath).
 const ENV_PROP_LAYOUT = {
-  kitchen: { cups: [0, 1.57, 0], plant: [-6.7, 0, 4.4], boxes: [6.5, 0, 4.6], chair: [5.9, 0, -4.5], crate: [-6.5, 0, -4.6], table: null, trophy: null },
-  garden: { cups: [5.4, 1.55, -3.1], plant: [-6.7, 0, 4.5], boxes: null, chair: [6.3, 0, 1.8], crate: [6.6, 0, -5.0], table: null, trophy: null },
+  kitchen: { cups: [0, 1.57, 0], plant: [-6.7, 0, 4.4], boxes: [6.5, 0, 4.6], chair: [5.9, 0, -4.5], crate: [-6.5, 0, -4.6], table: null, trophy: null, chair2: null, chair3: null, ladder: null },
+  garden: { cups: [5.4, 1.55, -3.1], plant: [-6.7, 0, 4.5], boxes: null, chair: [6.3, 0, 1.8], crate: [6.6, 0, -5.0], table: null, trophy: null, chair2: null, chair3: null, ladder: null },
 };
 function layoutEnvProps(env) {
   for (const prop of DESTRUCTIBLES) {
@@ -3715,6 +4114,19 @@ const shadowRingTexture = (() => {
 // and the animation director's airborne check.
 function groundYAt(x, z) {
   if (currentEnv !== 'arena' && Math.abs(x) < 14 && Math.abs(z) < 11) return surfaceYAt(x, z);
+  // Turnbuckle pad tops + ladder top are standable once a cat is up
+  // there (climb assists lift them; this keeps them perched).
+  if (typeof CORNER_PADS !== 'undefined' && _standCat) {
+    const cy = _standCat.bodies.torso.position.y;
+    for (const pad of CORNER_PADS) {
+      if (Math.hypot(x - pad.x, z - pad.z) < 0.8 && cy > pad.topY + 0.2) return pad.topY;
+    }
+    const ladder = DESTRUCTIBLES.find((pp) => pp.id === 'ladder');
+    if (ladder && !ladder.broken && !ladder.fallen && !ladder._envHidden &&
+        Math.hypot(x - ladder.pos.x, z - ladder.pos.z) < 0.85 && cy > ladder.ladderTopY + 0.2) {
+      return ladder.ladderTopY;
+    }
+  }
   if (Math.abs(x) < RING_HALF && Math.abs(z) < RING_HALF) return MAT_TOP;
   if (x >= -47 && x < RAMP_FOOT_X && Math.abs(z) < STAGE_W / 2) return surfaceYAt(x, z);
   return 0;
@@ -4078,6 +4490,7 @@ function findCat(name) { return cats.find((c) => c.name === name) || null; }
 // the entrance side, arena floor everywhere else. The stand spring uses
 // this so a cat brawling OUTSIDE the ring stands on the FLOOR instead of
 // floating up toward the mat.
+let _standCat = null;
 function surfaceYAt(x, z) {
   if (currentEnv === 'kitchen' && Math.abs(x) < 14 && Math.abs(z) < 11) {
     if (Math.abs(x) < 2.35 && Math.abs(z) < 1.25) return 1.57; // island top
@@ -4110,7 +4523,9 @@ function applyStand(cat) {
   // feet ~9 cm into the mat (Kyle: "cats sometimes appear in the floor").
   const running = isLocomoting(cat);
   if (torsoUp(cat).y < (running ? 0.1 : 0.35)) return;
+  _standCat = cat;
   const targetY = surfaceYAt(b.position.x, b.position.z) + 0.575 * CAT_H;
+  _standCat = null;
   const dy = targetY - b.position.y;
   if (dy <= 0.005) return;
   const F = Math.min(dy * (running ? 460 : 260), running ? 190 : 95) - Math.max(0, b.velocity.y) * 7;
@@ -4298,7 +4713,10 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1, sfxName 
   // Launch the WHOLE ragdoll together: setting only the torso's velocity
   // lets the dangling limbs drag it back, so the leap falls short and never
   // connects. All parts share the velocity, so the rig flies as one unit.
-  const vel = new CANNON.Vec3(dirX * vh, vy, dirZ * vh);
+  // Top-rope / ladder-top pounce: extra height + distance (Kyle, Dec 24).
+  const highSpot = cat._onPadTop || p.y > MAT_TOP + 1.6;
+  const vel = new CANNON.Vec3(dirX * vh * (highSpot ? 1.18 : 1),
+    vy + (highSpot ? 1.6 : 0), dirZ * vh * (highSpot ? 1.18 : 1));
   for (const part of Object.values(cat.bodies)) {
     part.wakeUp();
     part.velocity.copy(vel);
@@ -10646,6 +11064,8 @@ function setProp(set, id, name, x, y, z, rotY, group, pieces, bodyH, bodyY, soun
   body.addEventListener('collide', _propCollide(prop));
   world.addBody(body);
   prop.body = body;
+  prop._bodyH0 = bodyH.slice(); prop._bodyY0 = bodyY;
+  prop._threshold0 = prop.threshold; prop._hard0 = prop.hard;
   DESTRUCTIBLES.push(prop);
   return prop;
 }
@@ -10674,20 +11094,9 @@ function _setCrate(c) {
   return { g, pieces, bodyH: [c / 2, c / 2, c / 2], bodyY: c / 2 };
 }
 function _setChair() {
-  const w = 0.95, seatY = 0.95, g = new THREE.Group();
-  const steel = PROP_MATS.chairMetal; // generated chair texture (Kyle, Dec 13)
-  g.add(_mesh(new THREE.BoxGeometry(w, 0.1, w), steel, 0, seatY, 0));
-  const back = _mesh(new THREE.BoxGeometry(w, 1.0, 0.1), steel, 0, seatY + 0.8, -w / 2 + 0.05);
-  back.rotation.x = -0.12; g.add(back);
-  for (const [ox, oz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]])
-    g.add(_mesh(new THREE.BoxGeometry(0.08, seatY, 0.08), PROP_MATS.steel, ox, seatY / 2, oz));
-  const pieces = [
-    _boxPiece(w, 0.1, w, steel, [0, seatY, 0], 0.5),
-    _boxPiece(w, 1.0, 0.1, steel, [0, seatY + 0.8, -w / 2 + 0.05], 0.5),
-    _boxPiece(w * 0.95, seatY, 0.08, PROP_MATS.steel, [0, seatY / 2, w / 2 - 0.04], 0.5),
-    _boxPiece(w * 0.95, seatY, 0.08, PROP_MATS.steel, [0, seatY / 2, -(w / 2 - 0.04)], 0.5),
-  ];
-  return { g, pieces, bodyH: [w / 2, 0.9, w / 2], bodyY: 0.9 };
+  const built = buildFoldingChair(0.95, 0.95);
+  return { g: built.g, pieces: built.pieces, bodyH: built.bodyH, bodyY: built.bodyY,
+    extra: { flattenable: true, flatParts: built.flatParts } };
 }
 function _setPlant() {
   const r = 0.5, h = 0.65, g = buildPlantGeometry(r, h);
@@ -10791,10 +11200,10 @@ function buildSetProps() {
   d = _setLamp(); setProp(I, 'set-interview-lamp', 'Floor lamp', -5.6, 0, 0.9, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0xffe9b8, d.extra);
   d = _setBoxes(2, 1.35); setProp(C, 'set-corridor-boxes', 'Cardboard boxes', 4.5, 0, -2.5, -0.2, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
   d = _setBoxes(1, 1.3); setProp(C, 'set-corridor-box', 'Cardboard box', -9.6, 0, -2.6, 0.15, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
-  d = _setChair(); setProp(C, 'set-corridor-chair', 'Folding chair', -8.6, 0, -2.9, 0.5, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+  d = _setChair(); setProp(C, 'set-corridor-chair', 'Folding chair', -8.6, 0, -2.9, 0.5, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8, d.extra);
   d = _setTrashCan(); setProp(C, 'set-corridor-trash', 'Trash can', 9.6, 0, -2.6, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
-  d = _setChair(); setProp(L, 'set-locker-chair-l', 'Folding chair', -4.6, 0, 0.6, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
-  d = _setChair(); setProp(L, 'set-locker-chair-r', 'Folding chair', 4.6, 0, 0.6, -0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+  d = _setChair(); setProp(L, 'set-locker-chair-l', 'Folding chair', -4.6, 0, 0.6, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8, d.extra);
+  d = _setChair(); setProp(L, 'set-locker-chair-r', 'Folding chair', 4.6, 0, 0.6, -0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8, d.extra);
   d = _setCups(); setProp(L, 'set-locker-cups', 'Cup pyramid', 2.3, 0.94, -1.7, -0.3, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cups', 0xffffff);
   d = _setPlant(); setProp(L, 'set-locker-plant', 'Potted plant', -7.9, 0, -2.7, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-ceramic', 0x6b4a2f);
   d = _setLamp(); setProp(L, 'set-locker-lamp', 'Floor lamp', 7.9, 0, 0.9, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0xffe9b8, d.extra);
@@ -10967,10 +11376,10 @@ function buildHub() {
   d = _setCups(); setProp(K, 'hub-kitchen-cups', 'Cup pyramid', 0, 1.57, 0, -0.3, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cups', 0xffffff);
   d = _setPlant(); setProp(K, 'hub-kitchen-plant', 'Potted plant', -6.7, 0, 4.4, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-ceramic', 0x6b4a2f);
   d = _setBoxes(2, 1.3); setProp(K, 'hub-kitchen-boxes', 'Cardboard boxes', 6.5, 0, 4.6, 0.3, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cardboard', 0xc9a06a);
-  d = _setChair(); setProp(K, 'hub-kitchen-chair', 'Folding chair', 5.9, 0, -4.5, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+  d = _setChair(); setProp(K, 'hub-kitchen-chair', 'Folding chair', 5.9, 0, -4.5, 0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8, d.extra);
   d = _setPlant(); setProp(G, 'hub-garden-plant', 'Potted plant', -6.7, 0, 4.5, 0, d.g, d.pieces, d.bodyH, d.bodyY, 'break-ceramic', 0x6b4a2f);
   d = _setCrate(1.5); setProp(G, 'hub-garden-crate', 'Wooden crate', 6.6, 0, -5.0, -0.15, d.g, d.pieces, d.bodyH, d.bodyY, 'break-wood', 0xa9803e);
-  d = _setChair(); setProp(G, 'hub-garden-chair', 'Folding chair', 6.3, 0, 1.8, -0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8);
+  d = _setChair(); setProp(G, 'hub-garden-chair', 'Folding chair', 6.3, 0, 1.8, -0.4, d.g, d.pieces, d.bodyH, d.bodyY, 'break-metal', 0x9aa0a8, d.extra);
   d = _setCone(); setProp(G, 'hub-garden-cone', 'Traffic cone', -3.5, 0, 3.4, 0.7, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cups', 0xe8641b);
 }
 buildHub();
@@ -11775,6 +12184,10 @@ window.__fwfArena = {
     setSignFlipChance: (v) => { cutoutCrowd.signFlipChance = v; return v; },
     forceSignChecks: () => { for (const rp of cutoutCrowd.realPeople) rp.nextSignCheckAt = cutoutCrowd.clock || 0.001; return true; },
     react: (kind, dur) => { crowdReact(kind, dur || 3); return true; },
+    get wobble() { return cutoutCrowd.realPeople.map((rp) => ({ slug: rp.slug,
+      amp: Math.round((rp.wobble ? rp.wobble.uAmp.value : 0) * 1000) / 1000,
+      sway: Math.round(Math.hypot(rp.swayX || 0, rp.swayZ || 0) * 1000) / 1000,
+      yaw: Math.round((rp.yawCur || 0) * 1000) / 1000, sign: rp.holdingSign })); },
     signIndices: [] },
   scale: { RING_MAT_M, CAT_RING_SCALE, RING, MAT_TOP, ROPE_Y, POST_TOP, BARRICADE_DIST, CAM_HOME: CAM_HOME.toArray(), MOVE_SPEED },
   physics: { world, cats, Match, CAT_H, RAG },
@@ -11859,7 +12272,13 @@ window.__fwfArena = {
       x: Math.round(rp.slot.x * 10) / 10, z: Math.round(rp.slot.z * 10) / 10, row: rp.slot.row,
       baseY: rp.slot.baseY, envScale: rp.slot.envScale || 1,
       meshScale: Math.round(rp.mesh.scale.x * 1000) / 1000 })),
-    destructibles: () => DESTRUCTIBLES.map((p) => ({ id: p.id, broken: p.broken, pieces: PROP_PIECES.filter((pc) => pc.prop === p).length, pos: [Math.round(p.pos.x * 100) / 100, Math.round(p.pos.z * 100) / 100] })),
+    destructibles: () => DESTRUCTIBLES.map((p) => ({ id: p.id, broken: p.broken, flat: !!p.flat, fallen: !!p.fallen, backstage: p.backstage || null, visible: p.group.visible, pieces: PROP_PIECES.filter((pc) => pc.prop === p).length, pos: [Math.round(p.pos.x * 100) / 100, Math.round(p.pos.z * 100) / 100] })),
+    flattenProp: (id) => { const p = DESTRUCTIBLES.find((pp) => pp.id === id); return p ? flattenProp(p) : false; },
+    tipProp: (id) => { const p = DESTRUCTIBLES.find((pp) => pp.id === id); return p ? tipProp(p, new CANNON.Vec3(1, 0, 0)) : false; },
+    ropeState: () => ({ ropes: ropes.length, segs: ROPE_SEGS, maxDisp: Math.round(ropeMaxDisp * 1000) / 1000,
+      turnbuckles: postsGroup.children.filter((o) => o.name === 'turnbuckle').length,
+      pads: CORNER_PADS.length }),
+    wobbleRope: (x, z, y, k) => { wobbleRopesNear(x, z, y, k || 1); return true; },
     propPieces: () => PROP_PIECES.length,
     flingCatAt: (catName, propId) => {
       const cat = findCat(catName); const prop = DESTRUCTIBLES.find((p) => p.id === propId);

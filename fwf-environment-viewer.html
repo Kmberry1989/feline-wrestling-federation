@@ -221,11 +221,38 @@ function propTrophy(g, x, z, rotY) {
   return p;
 }
 function propChair(g, x, z, rotY) {
+  // Tubular folding chair matching the game (flattenable there).
   const p = new THREE.Group(); p.position.set(x, 0, z); p.rotation.y = rotY; g.add(p);
-  box(p, 0.85, 0.07, 0.85, 0, 0.48, 0, chairTexM);
-  box(p, 0.85, 0.95, 0.07, 0, 1.05, -0.42, chairTexM);
-  for (const [lx, lz] of [[-0.38, 0.38], [0.38, 0.38], [-0.38, -0.38], [0.38, -0.38]])
-    box(p, 0.06, 0.5, 0.06, lx, 0.24, lz, darkMetal);
+  const tube = (x0,y0,z0,x1,y1,z1,r=0.035) => {
+    const a=new THREE.Vector3(x0,y0,z0), b=new THREE.Vector3(x1,y1,z1);
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,a.distanceTo(b),10), darkMetal);
+    m.position.addVectors(a,b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), b.sub(a).normalize());
+    m.castShadow=true; p.add(m);
+  };
+  box(p, 0.85, 0.07, 0.78, 0, 0.48, 0, chairTexM);
+  const back = box(p, 0.8, 0.5, 0.06, 0, 0.82, -0.4, chairTexM); back.rotation.x = -0.1;
+  tube(-0.38,0.48,-0.4,-0.38,1.02,-0.45); tube(0.38,0.48,-0.4,0.38,1.02,-0.45);
+  tube(-0.38,1.02,-0.45,0.38,1.02,-0.45);
+  tube(-0.37,0.48,0.36,-0.4,0,0.46); tube(0.37,0.48,0.36,0.4,0,0.46);
+  tube(-0.37,0.48,-0.36,-0.4,0,-0.47); tube(0.37,0.48,-0.36,0.4,0,-0.47);
+  tube(-0.39,0.16,0.44,0.39,0.16,0.44,0.028); tube(-0.39,0.16,-0.45,0.39,0.16,-0.45,0.028);
+  return p;
+}
+function propLadder(g, x, z, rotY) {
+  const p = new THREE.Group(); p.position.set(x, 0, z); p.rotation.y = rotY; g.add(p);
+  const H = 2.7, W = 1.05, lean = 0.21;
+  const front = new THREE.Group(); front.rotation.x = -lean; front.position.z = 0.42;
+  for (const sx of [-1,1]) box(front, 0.09, H, 0.05, sx*W/2, H/2, 0, darkMetal);
+  for (let i=0;i<6;i++){ const y=0.42+i*0.4;
+    const rung=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,W,10), chairTexM);
+    rung.rotation.z=Math.PI/2; rung.position.set(0,y,0.02); rung.castShadow=true; front.add(rung);
+    box(front, W*0.92, 0.035, 0.16, 0, y+0.03, 0.05, chairTexM); }
+  const back = new THREE.Group(); back.rotation.x = lean*1.25; back.position.z = -0.5;
+  for (const sx of [-1,1]) box(back, 0.08, H*0.96, 0.05, sx*W/2, H*0.48, 0, darkMetal);
+  box(p, W+0.16, 0.07, 0.62, 0, H*Math.cos(lean)+0.02, -0.04, chairTexM);
+  box(p, W+0.2, 0.09, 0.14, 0, H*Math.cos(lean)+0.1, -0.3, std({color:0xc22a2a, roughness:0.6}));
+  p.add(front, back);
   return p;
 }
 function propCups(g, x, y, z, rotY) {
@@ -468,14 +495,14 @@ function buildArena() {
     tier.position.y = y; g.add(tier);
   }
 
-  // Arena destructibles at game positions.
-  propBoxes(g, -7.5, 5.5, 0.3);          label('arena', 'Cardboard boxes', -7.5, 3.6, 5.5);
-  propCrate(g, 7.5, -5.5, -0.2, 1.8);   label('arena', 'Wooden crate', 7.5, 2.6, -5.5);
-  propTable(g, 0, 8.4, 0);              label('arena', 'Ringside table', 0, 2.0, 8.4);
-  propPlant(g, -8.5, -4.2, 1.15);       label('arena', 'Potted plant', -8.5, 2.9, -4.2);
-  propTrophy(g, 8.5, 2.5, Math.PI / 2); label('arena', 'Trophy case', 8.5, 3.6, 2.5);
-  propChair(g, -2.5, -8.6, Math.PI);    label('arena', 'Folding chair', -2.5, 2.2, -8.6);
-  propCups(g, 4.5, 0, 7.6, -0.4);       label('arena', 'Cup pyramid', 4.5, 1.9, 7.6);
+  // Ringside at game positions (Kyle, Dec 24): announcer table + a few
+  // folding chairs + ladder stay; boxes/crate/plant/trophy/cups moved
+  // to backstage areas, empty space around the ring stays empty.
+  propTable(g, 6.2, 8.4, 0);            label('arena', 'Ringside table', 6.2, 2.0, 8.4);
+  propChair(g, -6.2, -8.6, Math.PI);    label('arena', 'Folding chair', -6.2, 2.2, -8.6);
+  propChair(g, -3.8, 8.8, 0.35);        label('arena', 'Folding chair', -3.8, 2.2, 8.8);
+  propChair(g, -8.8, -3.6, Math.PI / 2 + 0.3); label('arena', 'Folding chair', -8.8, 2.2, -3.6);
+  propLadder(g, 8.7, 3.6, -Math.PI / 2); label('arena', 'Ladder', 8.7, 3.6, 3.6);
 
   buildCrowd(g);
   return g;
@@ -493,6 +520,25 @@ const PEOPLE_SCALE = { kyle:[0.998,[1.136,1.009]], jonah:[1.024,[1.241,1.033]], 
   elaine:[0.998,[0.996,1.152]], shelly:[1.002,[1.161,1.068]],
   grandma:[0.998,[0.998,1.101]], tessa:[0.989,[1.106,1.026]], marla:[0.996,[1.106,1.042]] };
 let crowdPeopleLoaded = 0;
+const crowdWobbleTime = { value: 0 };
+const crowdWobblers = [];
+function addPaperWobble(mat, phase, amp) {
+  const uniforms = { uTime: crowdWobbleTime, uPhase: { value: phase }, uAmp: { value: amp } };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = 'uniform float uTime; uniform float uPhase; uniform float uAmp;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float hf = clamp(position.y / 4.4, 0.0, 1.0);
+        float bend = hf * hf;
+        float swayT = uTime * 1.35 + uPhase;
+        transformed.x += sin(swayT) * uAmp * bend;
+        transformed.z += (sin(swayT * 0.83 + hf * 2.6) * uAmp * 1.15
+          + position.x * sin(swayT * 0.61 + 1.3) * uAmp * 0.55) * bend;
+        transformed.y += sin(swayT * 1.7 + hf * 3.1) * uAmp * 0.22 * bend;`);
+  };
+  mat.customProgramCacheKey = () => 'fwf-paper-wobble';
+  return uniforms;
+}
 // Kitchen/garden crowd seats — identical to layoutEnvCrowd in fwf-arena.html
 // (Kyle, Dec 14 crowd fix: clear counter runs only at 0.66 scale in the
 // kitchen; 0.8 scale behind the fence, gate gap clear, in the garden).
@@ -569,9 +615,12 @@ function buildCrowd(g, envSeats) {
           const corr = holding ? (sc[1][signPoses.indexOf(pose)] || sc[0]) : sc[0];
           tex.offset.set(pose.cell[0] / man.cols, 1 - (pose.cell[1] + 1) / man.rows);
           const w = 3.3, h = 4.4;
-          const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0),
-            new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35,
-              side: THREE.DoubleSide, toneMapped: false }));
+          const phase = (i * 2.399) % (Math.PI * 2);
+          const crowdMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35,
+              side: THREE.DoubleSide, toneMapped: false });
+          addPaperWobble(crowdMat, phase, holding ? 0.085 : 0.05);
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 8, 12).translate(0, h / 2, 0), crowdMat);
+          crowdWobblers.push({ mesh: m, slot, phase, baseYaw: null });
           m.scale.setScalar(corr * (slot.envScale || 1));
           m.position.set(slot.x, slot.baseY, slot.z);
           if (slot.ry != null) m.rotation.y = slot.ry; else m.lookAt(0, slot.baseY, 0);
@@ -641,6 +690,7 @@ function buildInterview() {
     soft.rotation.y = sx < 0 ? 0.5 : -0.5; soft.castShadow = false;
   }
   propTrophy(g, -3.9, -1.1, 0.25); label('interview', 'Trophy case', -3.9, 3.6, -1.1);
+  propTrophy(g, 6.4, -1.6, 0.25);  label('interview', 'Trophy case', 6.4, 3.6, -1.6);
   propPlant(g, 3.9, -1.1, 1.15);   label('interview', 'Potted plant', 3.9, 2.9, -1.1);
   propLamp(g, -5.6, 0.9);          label('interview', 'Floor lamp', -5.6, 3.6, 0.9);
   return g;
@@ -685,6 +735,7 @@ function buildCorridor() {
     shade.position.set(lx, 5.05, 0); g.add(shade);
   }
   propBoxes(g, 4.5, -2.5, -0.2, 0.85); label('corridor', 'Cardboard boxes', 4.5, 3.1, -2.5);
+  propBoxes(g, 7.5, 2.7, 0.3, 0.9);    label('corridor', 'Cardboard boxes', 7.5, 3.2, 2.7);
   propBoxes(g, -5.5, -2.6, 0.15, 0.6); label('corridor', 'Cardboard box', -5.5, 2.3, -2.6);
   propChair(g, -8.6, -2.9, 0.5);       label('corridor', 'Folding chair', -8.6, 2.2, -2.9);
   propTrashCan(g, 9.6, -2.6);          label('corridor', 'Trash can', 9.6, 1.9, -2.6);
@@ -752,6 +803,7 @@ function buildLocker() {
   propChair(g, 4.6, 0.6, -0.4);   label('locker', 'Folding chair', 4.6, 2.2, 0.6);
   propCups(g, 2.3, 0.94, -1.7, -0.3); label('locker', 'Cup pyramid', 2.3, 2.8, -1.7);
   propPlant(g, -7.9, -2.7, 1.15); label('locker', 'Potted plant', -7.9, 2.9, -2.7);
+  propPlant(g, 8.4, -1.5, 1.15);  label('locker', 'Potted plant', 8.4, 2.9, -1.5);
   propLamp(g, 7.9, 0.9);          label('locker', 'Floor lamp', 7.9, 3.6, 0.9);
   return g;
 }
@@ -793,6 +845,8 @@ function buildParking() {
     box(g, 0.09, 2.4, 0.09, -14 + i * 2, 1.2, -7.7, segMat(0x6a7078, { metalness: 0.6 }));
   box(g, 29, 0.09, 0.09, 0, 2.35, -7.7, segMat(0x6a7078, { metalness: 0.6 }));
   propCrate(g, 8.6, -2.4, -0.15, 1.5);  label('parking', 'Wooden crate', 8.6, 2.3, -2.4);
+  propCrate(g, -10.5, -3.8, -0.2, 1.2); label('parking', 'Wooden crate', -10.5, 2.0, -3.8);
+  propCups(g, 0.5, 0, 2.6, -0.4);       label('parking', 'Cup pyramid', 0.5, 1.9, 2.6);
   propBoxes(g, -5.4, -2.6, 0.4, 0.9);   label('parking', 'Cardboard boxes', -5.4, 3.2, -2.6);
   for (const [cx, cz] of [[-1.5, 2.5], [1.5, 3.2], [6.5, 1.8]]) {
     propCone(g, cx, cz); label('parking', 'Traffic cone', cx, 1.8, cz);
@@ -1047,6 +1101,26 @@ addEventListener('resize', () => {
 showEnv('arena');
 renderer.setAnimationLoop(() => {
   controls.update();
+  const now = performance.now() / 1000;
+  crowdWobbleTime.value = now;
+  for (const cw of crowdWobblers) {
+    if (!cw.mesh.parent || !cw.mesh.visible) continue;
+    if (cw.baseYaw == null) cw.baseYaw = cw.mesh.rotation.y;
+    const sway = Math.sin(now * 0.85 + cw.phase) * 0.065;
+    const depth = Math.sin(now * 0.62 + cw.phase * 1.7) * 0.055;
+    const a = cw.slot.a || 0;
+    cw.mesh.position.set(cw.slot.x - Math.sin(a) * sway + Math.cos(a) * depth,
+      cw.slot.baseY + Math.abs(Math.sin(now * 0.95 + cw.phase)) * 0.045,
+      cw.slot.z + Math.cos(a) * sway + Math.sin(a) * depth);
+    // Facing maintenance: ease partway toward the camera, clamped.
+    const wp = new THREE.Vector3();
+    cw.mesh.getWorldPosition(wp);
+    let err = Math.atan2(camera.position.x - wp.x, camera.position.z - wp.z) - cw.baseYaw;
+    while (err > Math.PI) err -= Math.PI * 2;
+    while (err < -Math.PI) err += Math.PI * 2;
+    cw.mesh.rotation.y += ((cw.baseYaw + Math.max(-0.38, Math.min(0.38, err))) - cw.mesh.rotation.y) * 0.045;
+    cw.mesh.rotation.z = Math.sin(now * 0.6 + cw.phase) * 0.03;
+  }
   renderer.render(scene, camera);
 });
 
