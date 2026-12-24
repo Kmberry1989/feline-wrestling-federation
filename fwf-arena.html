@@ -582,7 +582,7 @@
     <div class="wiz-step-label">Step 3 of 3 — Pick your cat</div>
     <div id="catList"></div>
     <p class="note" id="wizOpponentNote">Your opponent is chosen automatically.</p>
-    <p class="howto"><b>How to play</b> — drag to move · tap a cat to pounce · hold to charge a throw · stand still to block · WASD G T Space Shift on desktop</p>
+    <p class="howto"><b>How to play</b> — drag to walk/run that way · tap a cat to pounce · hold still to charge a throw · stand still to block · WASD G T Space Shift on desktop</p>
     <p class="err" id="setupError"></p>
     <div class="wiz-nav"><button id="wizBack3">Back</button></div>
   </div>
@@ -4357,8 +4357,9 @@ const FACE_ACCEL = 26;            // rad/s^2 max change in applied yaw rate
 // throw, or any cat is moving, facing follows the aim/move direction —
 // never the opponent bearing. Aim turns are quicker than engagement turns
 // but stay under the anti-spin cap, so following the point never spins.
-const FACE_AIM_SLEW = 8.0;        // rad/s the desired yaw may swing while aiming
-const FACE_AIM_RATE = 6.5;        // rad/s of yaw correction per radian while aiming
+const FACE_AIM_SLEW = 16.0;        // rad/s the desired yaw may swing while aiming
+const FACE_AIM_RATE = 11.0;
+const FACE_AIM_MAX = 9.0;         // rad/s direct aim-turn cap (proportional braking, no overshoot)        // rad/s of yaw correction per radian while aiming
 
 function wrapAngle(a) {
   while (a > Math.PI) a -= 2 * Math.PI;
@@ -4507,14 +4508,18 @@ function updateFacing(cat, dt = 1 / 60) {
     // torso itself toward the aim/move direction, capped at the anti-spin
     // rate so following the point is smooth and can never spin. Limbs
     // follow through their joints.
-    const maxRot = FACE_BOOST_RATE * dt;
-    const rot = Math.max(-maxRot, Math.min(maxRot, err));
+    // Tight rotation (Kyle, Dec 24): snap to the aim/move direction with
+    // minimal lag, but brake proportionally as error closes so the turn
+    // settles on the point — never overshoots into a spin.
+    const maxRot = FACE_AIM_MAX * dt;
+    const rot = Math.max(-maxRot, Math.min(maxRot, err * Math.min(1, dt * 22)));
     if (Math.abs(rot) > 1e-5) {
       const dq = new CANNON.Quaternion();
       dq.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), rot);
       dq.mult(b.quaternion, b.quaternion);
       b.quaternion.normalize();
       err -= rot;
+      b.angularVelocity.y *= 0.5; // direct turn owns yaw; kill residual spin
     }
   }
   if (Math.abs(err) < FACE_DEADZONE) {
@@ -4529,7 +4534,7 @@ function updateFacing(cat, dt = 1 / 60) {
   const kMax = FACE_MAX_RATE + closeK * 0.6;
   // Aim lock may use the full anti-spin cap so the cat keeps up with the
   // point; it never exceeds it, so following the aim cannot spin.
-  const maxRate = (aimLock || now < (cat._faceBoostUntil || 0)) ? FACE_BOOST_RATE : kMax;
+  const maxRate = aimLock ? FACE_AIM_MAX : (now < (cat._faceBoostUntil || 0) ? FACE_BOOST_RATE : kMax);
   // PD turn with stronger damping, then acceleration-limit the applied
   // rate so spin can never jump or reverse in one frame.
   let rate = Math.max(-maxRate, Math.min(maxRate, err * kRate - b.angularVelocity.y * FACE_DAMPING));
@@ -4538,7 +4543,7 @@ function updateFacing(cat, dt = 1 / 60) {
   rate = prev + Math.max(-maxDelta, Math.min(maxDelta, rate - prev));
   cat._faceRate = rate;
   b.wakeUp();
-  b.angularVelocity.y = Math.max(-FACE_BOOST_RATE, Math.min(FACE_BOOST_RATE, rate));
+  b.angularVelocity.y = Math.max(-maxRate, Math.min(maxRate, rate));
 }
 
 function findCat(name) { return cats.find((c) => c.name === name) || null; }
@@ -4651,16 +4656,18 @@ function catMove(cat, dirX, dirZ, speedMul = 1) {
   // Nimble drive: ease velocity toward the target instead of snapping it,
   // and carry every ragdoll part at the same horizontal velocity so the
   // legs/head don't drag behind and pitch the torso into a fall.
-  const tx = dirX * sp, tz = dirZ * sp, A = 0.45;
+  const tx = dirX * sp, tz = dirZ * sp, A = 0.22; // steady drive, no elastic snap
   for (const part of Object.values(cat.bodies)) {
     part.velocity.x += (tx - part.velocity.x) * A;
     part.velocity.z += (tz - part.velocity.z) * A;
   }
 }
 function catStop(cat) {
-  const b = cat.bodies.torso;
-  b.velocity.x *= 0.6;
-  b.velocity.z *= 0.6;
+  // Release = stop: every part brakes together, no snapback/slingshot.
+  for (const part of Object.values(cat.bodies)) {
+    part.velocity.x *= 0.55;
+    part.velocity.z *= 0.55;
+  }
 }
 
 function tryGrab(cat) {
@@ -4705,7 +4712,8 @@ function releaseGrab(cat, audible = false) {
   if (audible) playMove('release'); // explicit let-go only, not throw/toss internals
 }
 
-function doThrow(cat, dirOverride = null, powerMul = 1) {
+function doThrow(cat, dirOverride = null, powerMul = 1, pitch = 1) {
+  lastAttackPitch = pitch;
   if (!cat || !cat.grabbing) return false;
   breakGuard(cat); // attacking drops the guard
   const target = cat.grabbing;
@@ -4730,8 +4738,8 @@ function doThrow(cat, dirOverride = null, powerMul = 1) {
   target.lastHitBy = cat;
   target.thrownAt = performance.now() / 1000;
   playCatClip(cat, 'attack forward leap', false);
-  playMove('throw');
-  playBank('yowl', target); // the thrown cat yowls
+  playMove('throw', 1, pitch);
+  playBank('yowl', target, pitch); // the thrown cat yowls
   faceBoost(cat);
   if (cat.isPlayer) trainingTick('throw');
   if (scale >= 0.9) crowdReact('shock', 1.4); // big throw — crowd gasps
@@ -4739,7 +4747,8 @@ function doThrow(cat, dirOverride = null, powerMul = 1) {
   return true;
 }
 
-function doPounce(cat, target = null, dirOverride = null, speedMul = 1, sfxName = 'pounce') {
+function doPounce(cat, target = null, dirOverride = null, speedMul = 1, sfxName = 'pounce', pitch = 1) {
+  lastAttackPitch = pitch;
   if (!cat || cat.state !== 'in') return false;
   const now = performance.now() / 1000;
   if (now < cat.pounceCooldownUntil || cat.grabbedBy) return false;
@@ -4791,8 +4800,8 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1, sfxName 
   faceBoost(cat);
   cat._faceYawOverride = Math.atan2(dirX, dirZ);
   cat._faceYawOverrideUntil = now + FACE_LAUNCH_WINDOW;
-  playMove(sfxName);
-  playBank('meow', cat); // pounce launch: soft whoosh + a meow
+  playMove(sfxName, 1, pitch);
+  playBank('meow', cat, pitch); // pounce launch: soft whoosh + a meow
   if (cat.isPlayer) trainingTick('pounce');
   dynCamTrigger('pounce', cat, aim, 1.1);
   return true;
@@ -6499,16 +6508,9 @@ function mpSendGuestInput(dt) {
   let aim = null;
   if (Touch.mode === 'charge') { fx = 0; fz = 0; aim = { x: +Touch.aimX.toFixed(3), z: +Touch.aimZ.toFixed(3) }; }
   else if (Math.hypot(fx, fz) > 0.01) { const l = Math.hypot(fx, fz); fx /= l; fz /= l; mag = isBlocking(player) ? 0.35 : 1; }
-  else if (Touch.mode === 'move' && Touch.moveMag > 0.05) {
-    if (Touch.wantX !== undefined) { // heading turn cap, mirror updatePlayer
-      const cur = Math.atan2(Touch.moveX, Touch.moveZ);
-      let diff = Math.atan2(Touch.wantX, Touch.wantZ) - cur;
-      while (diff > Math.PI) diff -= 2 * Math.PI;
-      while (diff < -Math.PI) diff += 2 * Math.PI;
-      const na = cur + Math.max(-9 * dt, Math.min(9 * dt, diff));
-      Touch.moveX = Math.sin(na); Touch.moveZ = Math.cos(na);
-    }
-    fx = Touch.moveX; fz = Touch.moveZ; mag = Touch.moveMag * (isBlocking(player) ? 0.35 : 1);
+  else if (Touch.mode === 'move' && Touch.moveMag > 0.02) {
+    fx = Touch.moveX; fz = Touch.moveZ;
+    mag = (0.18 + 0.82 * Math.pow(Touch.moveMag, 1.3)) * (isBlocking(player) ? 0.35 : 1);
   }
   // Hold-to-grab retry while G is held (mirror of updatePlayer).
   const now = performance.now() / 1000;
@@ -7939,10 +7941,15 @@ function slStopSession(s, fade = 0.12) {
   const srcs = Array.from(s.sources);
   setTimeout(() => { srcs.forEach(src => { try { src.stop(); } catch (e) {} }); try { s.gain.disconnect(); } catch (e) {} }, fade * 1000 + 40);
 }
-function slPlay(fn, vol = 1, lifeMs = 4500) {
+let _sfxPitch = 1; // attack-timing pitch for the recipe being built (Kyle, Dec 24)
+let lastAttackPitch = 1;
+function slPlay(fn, vol = 1, lifeMs = 4500, pitch = 1) {
   const ctx = ensureAudio(); if (!ctx) return false;
   const s = slSession(vol);
-  try { fn(s); } catch (e) { return false; }
+  s.pitch = pitch || 1;
+  const prevPitch = _sfxPitch; _sfxPitch = s.pitch;
+  try { fn(s); } catch (e) { _sfxPitch = prevPitch; return false; }
+  _sfxPitch = prevPitch;
   s.timers.push(setTimeout(() => { try { s.gain.disconnect(); } catch (e) {} }, lifeMs));
   return true;
 }
@@ -7958,15 +7965,25 @@ function playNote(midi, time, dur, type, gain) {
 }
 function track(s, src){ s.sources.add(src); src.onended = function(){ s.sources.delete(src); }; return src; }
 function mkOsc(s, type, freq, t, end){
-  var o = audioCtx.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
+  var o = audioCtx.createOscillator(); o.type = type;
+  const pitch = (s && s.pitch) || 1;
+  o.frequency.setValueAtTime(freq * pitch, t);
+  if (pitch !== 1) { // scale later ramps too, so the whole recipe shifts
+    const fp = o.frequency;
+    const sv = fp.setValueAtTime.bind(fp), lr = fp.linearRampToValueAtTime.bind(fp),
+          er = fp.exponentialRampToValueAtTime.bind(fp);
+    fp.setValueAtTime = (v, tt) => sv(v * pitch, tt);
+    fp.linearRampToValueAtTime = (v, tt) => lr(v * pitch, tt);
+    fp.exponentialRampToValueAtTime = (v, tt) => er(Math.max(1, v * pitch), tt);
+  }
   o.start(t); o.stop(end + 0.08); return track(s, o);
 }
 function mkNoise(s, t, end, rate){
   var n = audioCtx.createBufferSource(); n.buffer = slNoiseBuf; n.loop = true;
-  n.playbackRate.value = rate || 1;
+  n.playbackRate.value = (rate || 1) * ((s && s.pitch) || 1);
   n.start(t, (t * 0.371) % 1.6); n.stop(end + 0.08); return track(s, n);
 }
-function flt(type, freq, q){ var f = audioCtx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q == null ? 0.7 : q; return f; }
+function flt(type, freq, q){ var f = audioCtx.createBiquadFilter(); f.type = type; f.frequency.value = freq * _sfxPitch; f.Q.value = q == null ? 0.7 : q; return f; }
 function chain(nodes){ for(var i=0;i<nodes.length-1;i++) nodes[i].connect(nodes[i+1]); return nodes[nodes.length-1]; }
 function envG(t, peak, a, dur){ /* percussive decay */
   var g = audioCtx.createGain(); a = Math.min(a, dur * 0.9);
@@ -8490,8 +8507,8 @@ function labBell(single) {
     else bells(s, 1714, 0.7, 1.15, 1.0, 0.27);
   });
 }
-function labVocal(kind) {
-  const k = detune();
+function labVocal(kind, pitch = 1) {
+  const k = detune() * (pitch || 1);
   // Softened Dec 14 (Kyle: "yowl meow hiss are a bit much") — lower gain,
   // gentler pitch sweep, shorter, less breath/spit. Character kept.
   if (kind === 'meow') return slPlay(s => vocal(s, { dur:0.38, v:0.34, a:0.05, vib:[9,22], breath:0.008,
@@ -8579,12 +8596,12 @@ const MOVE_RECIPES = {
         noiseHit(s,{t:t+0.03,dur:0.14,v:0.1,a:0.015,f:750,q:0.7}); },
 };
 const _moveLast = {};
-function playMove(name, vol = 1) {
+function playMove(name, vol = 1, pitch = 1) {
   const recipe = MOVE_RECIPES[name]; if (!recipe) return false;
   const t = performance.now() / 1000;
   if (_moveLast[name] && t - _moveLast[name] < 0.15) return false;
   _moveLast[name] = t;
-  return slPlay(s => recipe(s), vol, 1600);
+  return slPlay(s => recipe(s), vol, 1600, pitch);
 }
 
 // --- Kyle's Sound Lab Round 2 picks (exact recipes from
@@ -8679,13 +8696,13 @@ const LAB2_THROTTLE = { 'rope-twang':0.9, scratch:0.35, dodge:0.5,
   'apron-rumble':0.9, 'soft-landing':0.4, 'ui-tap':0.06, 'sweet-spot':0.3,
   challenger:1.5, 'mp-disconnect':2.0, bite:0.8, purr:3.0 };
 const _lab2Last = {};
-function playLab2(name, vol = 1) {
+function playLab2(name, vol = 1, pitch = 1) {
   const recipe = LAB2_RECIPES[name]; if (!recipe) return false;
   const t = performance.now() / 1000, gap = LAB2_THROTTLE[name] || 0;
   if (gap && _lab2Last[name] && t - _lab2Last[name] < gap) return false;
   _lab2Last[name] = t;
   const life = Math.max(2500, ((picksDur(name) || 1) + 1) * 1000);
-  return slPlay(s => recipe(s), vol, life);
+  return slPlay(s => recipe(s), vol, life, pitch);
 }
 function picksDur(name) { return LAB2_DUR[name] || 1; }
 const LAB2_DUR = { 'pyro':2.0, 'fanfare':2.6, 'break-metal':1.6, 'scratch':0.5, 'dodge':0.5, 'kick-out':1.0, 'rope-twang':1.0, 'apron-rumble':1.8, 'soft-landing':0.7, 'throw-charge':1.8, 'sweet-spot':1.0, 'perfect':1.0, 'fumble':1.0, 'ui-tap':1.0, 'ui-confirm':0.8, 'ui-back':0.5, 'belt-unlock':1.8, 'training-complete':1.2, 'mp-join':1.0, 'mp-disconnect':1.1, 'ko-sting':1.4, 'purr':2.2, 'bite':0.7, 'challenger':1.8 };
@@ -9131,7 +9148,7 @@ const bankCache = {};   // file path -> AudioBuffer
 const bankLastIdx = {}; // bank -> last file index (never the same twice in a row)
 const VOCAL_COOLDOWN = 1.8; // seconds per cat — cat sounds never spam (raised Dec 14, Kyle)
 let lastVocalAt = 0; // global gap so cats never chorus over each other
-async function playBank(bank, cat = null) {
+async function playBank(bank, cat = null, pitch = 1) {
   // Single Sound Lab pick per category (Meow B / Hiss C / Yowl A /
   // Growl A) with subtle detune; per-cat cooldown keeps vocals sparse.
   if (bank !== 'bell') {
@@ -9142,7 +9159,7 @@ async function playBank(bank, cat = null) {
     if (cat) cat._vocalAt = now;
   }
   if (bank === 'bell') return labBell(true);
-  return labVocal(bank);
+  return labVocal(bank, pitch);
 }
 // Ring bell: 'start' = one ring, 'end' = three rings, 'tick' = soft pin-count tap.
 function playBell(kind = 'start') {
@@ -9472,9 +9489,9 @@ const playerCat = () => cats.find((c) => c.isPlayer) || null;
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON')) return;
   keys[e.code] = true;
-  if (e.code === 'Space') { e.preventDefault(); const p = playerCat(); if (p && !mpAct('pounce', p)) doPounce(p); }
+  if (e.code === 'Space') { e.preventDefault(); const p = playerCat(); if (p && !mpAct('pounce', p)) doPounce(p, null, null, 1, 'pounce', beatPitch()); }
   if (e.code === 'KeyG') { const p = playerCat(); if (p && !mpAct('grab', p)) tryGrab(p); }
-  if (e.code === 'KeyT') { const p = playerCat(); if (p && !mpAct('throw', p)) doThrow(p); }
+  if (e.code === 'KeyT') { const p = playerCat(); if (p && !mpAct('throw', p)) doThrow(p, null, 1, beatPitch()); }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { AutoBlock.manual = true; refreshPlayerBlock(); }
 });
 window.addEventListener('keyup', (e) => {
@@ -9589,20 +9606,13 @@ function updatePlayer(dt) {
   } else if (len > 0.01) {
     catMove(player, fx / len, fz / len, isBlocking(player) ? 0.35 : 1);
     player.lastMoveDir.set(fx / len, 0, fz / len);
-  } else if (Touch.mode === 'move' && Touch.moveMag > 0.05) {
-    // Touch joystick: drag direction, speed by drag distance. Heading is
-    // turn-capped per frame (not just on pointermove, so a held reversal
-    // still completes) — instant snaps fed the spin (Kyle, Dec 15).
-    if (Touch.wantX !== undefined) {
-      const cur = Math.atan2(Touch.moveX, Touch.moveZ);
-      let diff = Math.atan2(Touch.wantX, Touch.wantZ) - cur;
-      while (diff > Math.PI) diff -= 2 * Math.PI;
-      while (diff < -Math.PI) diff += 2 * Math.PI;
-      const maxTurn = 9 * dt;
-      const na = cur + Math.max(-maxTurn, Math.min(maxTurn, diff));
-      Touch.moveX = Math.sin(na); Touch.moveZ = Math.cos(na);
-    }
-    catMove(player, Touch.moveX, Touch.moveZ, Touch.moveMag * (isBlocking(player) ? 0.35 : 1));
+  } else if (Touch.mode === 'move' && Touch.moveMag > 0.02) {
+    // Screen-direction walk/run (Kyle, Dec 24): the drag vector on screen
+    // IS the heading — no pulling on the cat, no elastic lag. Direction
+    // applies instantly; facing turns tight to it (updateFacing aim lock).
+    // Magnitude = speed: gentle drag walks, full drag runs.
+    const speedMul = (0.18 + 0.82 * Math.pow(Touch.moveMag, 1.3)) * (isBlocking(player) ? 0.35 : 1);
+    catMove(player, Touch.moveX, Touch.moveZ, speedMul);
     player.lastMoveDir.set(Touch.moveX, 0, Touch.moveZ);
   } else {
     catStop(player);
@@ -9637,11 +9647,13 @@ const Touch = {
   chargeStart: 0, power: 0,
   aimX: 1, aimZ: 0,
   moveX: 0, moveZ: 0, moveMag: 0,
+  baseX: 0, baseY: 0,
 };
-const CHARGE_MS = 250;          // hold still this long to start charging
+const CHARGE_MS = 450;          // stationary hold only — a drag never becomes a charge          // hold still this long to start charging
 const CHARGE_FULL_MS = 1200;    // power reaches 1.0
 const SWEET_LO = 0.65, SWEET_HI = 0.90;
-const TAP_MS = 250, TAP_PX = 12, JOY_PX = 14;
+const TAP_MS = 250, TAP_PX = 12, JOY_PX = 8;
+const JOY_RADIUS = 64, JOY_DEAD = 6; // floating stick: base slides with finger past radius
 const BEAT_WINDOW_S = 0.12;     // ± window around the beat that counts
 
 // Beat clock: player's theme tempo; 100 BPM metronome fallback.
@@ -9660,6 +9672,21 @@ function beatOnTime() {
   const iv = beatInterval();
   const ph = beatPhase() * iv;
   return ph < BEAT_WINDOW_S || ph > iv - BEAT_WINDOW_S;
+}
+// Attack pitch by timing success (Kyle, Dec 24): on the beat = brighter/
+// higher, off the beat = lower. Subtle musical range, about ±3 semitones.
+function beatPitch() {
+  const iv = beatInterval();
+  const ph = beatPhase() * iv;
+  const off = Math.min(ph, iv - ph); // seconds from the beat
+  const q = Math.max(0, 1 - off / (iv / 2)); // 1 on beat, 0 halfway off
+  return 0.92 + 0.22 * q; // 0.92 .. 1.14
+}
+function chargePitch(power, onBeat) {
+  if (power > SWEET_HI) return 0.82;                    // fumble: low
+  if (power >= SWEET_LO && onBeat) return 1.19;         // perfect: +3 semitones
+  if (power >= SWEET_LO) return 1.10;                   // sweet spot
+  return 0.90 + 0.10 * (power / SWEET_LO);              // early: 0.90..1.00
 }
 
 // Beat ring: a pulsing ring under the player, green in the beat window.
@@ -9788,6 +9815,7 @@ function beginCharge() {
   // Aim starts where the cat already faces, so cat + arrow agree before
   // the first drag; dragging then swings both together (Kyle, Dec 24).
   { const yaw = torsoForwardYaw(p); Touch.aimX = Math.sin(yaw); Touch.aimZ = Math.cos(yaw); }
+  Touch.baseX = Touch.lastX; Touch.baseY = Touch.lastY;
   Touch.chargeStart = performance.now();
   Touch.power = 0;
   Touch._sweetCued = false;
@@ -9809,8 +9837,9 @@ function endCharge(cancelled) {
   const onBeat = beatOnTime();
   if (power > SWEET_HI) {
     // Over-held past the band: fumble — weak throw + brief stagger.
-    if (p.grabbing) { if (!mpAct('throw', p, Touch.aimX, Touch.aimZ, 0.25)) doThrow(p, { x: Touch.aimX, z: Touch.aimZ }, 0.25); }
-    else if (!mpAct('pounce', p, Touch.aimX, Touch.aimZ, 0.25)) doPounce(p, null, { x: Touch.aimX, z: Touch.aimZ }, 0.25);
+    const fp = chargePitch(power, onBeat);
+    if (p.grabbing) { if (!mpAct('throw', p, Touch.aimX, Touch.aimZ, 0.25)) doThrow(p, { x: Touch.aimX, z: Touch.aimZ }, 0.25, fp); }
+    else if (!mpAct('pounce', p, Touch.aimX, Touch.aimZ, 0.25)) doPounce(p, null, { x: Touch.aimX, z: Touch.aimZ }, 0.25, 'pounce', fp);
     p.staggerUntil = performance.now() / 1000 + 0.8;
     playLab2('fumble'); // Round 2 Fumble C
     Match.message = `${p.name} fumbled it!`;
@@ -9818,8 +9847,9 @@ function endCharge(cancelled) {
   }
   let mul = power < SWEET_LO ? 0.3 + 0.7 * (power / SWEET_LO) : 1.0;
   if (onBeat) { mul *= 1.5; flashPerfect(); }
-  if (p.grabbing) { if (!mpAct('throw', p, Touch.aimX, Touch.aimZ, mul)) doThrow(p, { x: Touch.aimX, z: Touch.aimZ }, mul); }
-  else if (!mpAct('pounce', p, Touch.aimX, Touch.aimZ, mul)) doPounce(p, null, { x: Touch.aimX, z: Touch.aimZ }, mul);
+  const pitch = chargePitch(power, onBeat);
+  if (p.grabbing) { if (!mpAct('throw', p, Touch.aimX, Touch.aimZ, mul)) doThrow(p, { x: Touch.aimX, z: Touch.aimZ }, mul, pitch); }
+  else if (!mpAct('pounce', p, Touch.aimX, Touch.aimZ, mul)) doPounce(p, null, { x: Touch.aimX, z: Touch.aimZ }, mul, 'pounce', pitch);
 }
 function showJoystick(x, y) {
   const b = document.getElementById('joyBase');
@@ -9829,13 +9859,27 @@ function showJoystick(x, y) {
   n.style.left = `${x}px`; n.style.top = `${y}px`;
 }
 function moveJoystick(x, y) {
+  // Floating base: past JOY_RADIUS the base slides after the finger, so
+  // the stick vector is always the current screen drag direction — the
+  // cat walks that way steadily, never pulled/slingshot (Kyle, Dec 24).
+  let dx = x - Touch.baseX, dy = y - Touch.baseY;
+  let len = Math.hypot(dx, dy);
+  if (len > JOY_RADIUS) {
+    Touch.baseX = x - dx / len * JOY_RADIUS;
+    Touch.baseY = y - dy / len * JOY_RADIUS;
+    dx = x - Touch.baseX; dy = y - Touch.baseY; len = JOY_RADIUS;
+  }
+  const b = document.getElementById('joyBase');
   const n = document.getElementById('joyNub');
-  const dx = x - Touch.startX, dy = y - Touch.startY;
-  const len = Math.hypot(dx, dy);
-  const cl = Math.min(len, 55);
-  const k = len > 0 ? cl / len : 0;
-  n.style.left = `${Touch.startX + dx * k}px`;
-  n.style.top = `${Touch.startY + dy * k}px`;
+  b.style.left = `${Touch.baseX}px`; b.style.top = `${Touch.baseY}px`;
+  n.style.left = `${x}px`; n.style.top = `${y}px`;
+  if (len > JOY_DEAD) {
+    const w = screenToWorldDir(dx, dy);
+    Touch.moveX = w.x; Touch.moveZ = w.z;
+    Touch.moveMag = Math.min(1, (len - JOY_DEAD) / (JOY_RADIUS - JOY_DEAD));
+  } else {
+    Touch.moveMag = 0;
+  }
 }
 function hideJoystick() {
   document.getElementById('joyBase').style.display = 'none';
@@ -9850,6 +9894,7 @@ function onCanvasPointerDown(e) {
   Touch.lastX = e.clientX; Touch.lastY = e.clientY;
   Touch.startT = performance.now();
   Touch.moveX = 0; Touch.moveZ = 0; Touch.moveMag = 0;
+  Touch.baseX = e.clientX; Touch.baseY = e.clientY;
 }
 function onCanvasPointerMove(e) {
   if (e.pointerId !== Touch.pointerId) return;
@@ -9867,18 +9912,12 @@ function onCanvasPointerMove(e) {
     }
   }
   if (Touch.mode === 'move') {
-    moveJoystick(e.clientX, e.clientY);
-    const w = screenToWorldDir(dx, dy);
-    // Deadzone + direction smoothing (Kyle, Dec 15): near the stick centre
-    // the raw direction is jitter, and instant direction snaps fed the
-    // spin. Magnitude starts past 20 px; heading turns at a capped rate.
-    Touch.wantX = w.x; Touch.wantZ = w.z; // smoothed per-frame in updatePlayer
-    if (!Touch.moveMag) { Touch.moveX = w.x; Touch.moveZ = w.z; }
-    Touch.moveMag = Math.max(0, Math.min(1, (dist - 20) / 70));
+    moveJoystick(e.clientX, e.clientY); // sets direction + magnitude
   } else if (Touch.mode === 'charge') {
     // Drag to aim: the drag direction is the throw direction.
-    if (dist > 8) {
-      const w = screenToWorldDir(dx, dy);
+    const adx = e.clientX - Touch.baseX, ady = e.clientY - Touch.baseY;
+    if (Math.hypot(adx, ady) > 8) {
+      const w = screenToWorldDir(adx, ady);
       Touch.aimX = w.x; Touch.aimZ = w.z;
     }
   }
@@ -9901,7 +9940,7 @@ function onCanvasPointerUp(e) {
   if (held < TAP_MS && dist < TAP_PX) {
     const p = playerCat();
     const target = p && catAtScreen(e.clientX, e.clientY);
-    if (p && target && target !== p && !mpAct('pounce', p)) doPounce(p, target);
+    if (p && target && target !== p && !mpAct('pounce', p)) doPounce(p, target, null, 1, 'pounce', beatPitch());
   }
   Touch.mode = 'none';
   hideJoystick();
@@ -10424,7 +10463,7 @@ function updateCatClips() {
             cat._attackSide = cat._attackSide ? 0 : 1;
             faceBoost(cat);
             playCatClip(cat, cat._attackSide ? 'right paw attack' : 'left paw attack', false);
-            playLab2('scratch', 0.8); // Round 2 Scratch B — paw attack
+            playLab2('scratch', 0.8, cat.isPlayer ? beatPitch() : 1); // pitch by timing (Kyle, Dec 24)
             if (cat.isPlayer) trainingTick('scratch');
             continue;
           }
@@ -12569,7 +12608,12 @@ window.__fwfArena = {
     release: (name) => releaseGrab(findCat(name)),
     throw: (name) => doThrow(findCat(name)),
     pounce: (name) => doPounce(findCat(name)),
-    touchState: () => ({ mode: Touch.mode, power: Math.round(Touch.power * 100) / 100, aim: [Touch.aimX, Touch.aimZ] }),
+    touchState: () => ({ mode: Touch.mode, power: Math.round(Touch.power * 100) / 100, aim: [Touch.aimX, Touch.aimZ],
+      move: [Touch.moveX, Touch.moveZ], moveMag: Math.round(Touch.moveMag * 100) / 100,
+      base: [Touch.baseX, Touch.baseY], lastAttackPitch,
+      beatPitch: Math.round(beatPitch() * 1000) / 1000,
+      chargePitch: { perfect: chargePitch(0.75, true), sweet: chargePitch(0.75, false),
+        early: chargePitch(0.3, false), fumble: chargePitch(0.95, false) } }),
     // Simplified-controls probe (Kyle, Dec 15): auto-block state + checklist.
     controls: () => { const p = playerCat(); const now = performance.now() / 1000; return {
       autoBlock: { on: AutoBlock.on, manual: AutoBlock.manual, threat: AutoBlock.threat,
