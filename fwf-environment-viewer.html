@@ -558,7 +558,8 @@ function buildCrowd(g, envSeats) {
             tex.needsUpdate = true;
           };
           signImg.src = 'assets/textures/signs/sign-' + CROWD_SIGNS[i % CROWD_SIGNS.length] + '.jpg';
-          // Half the crowd holds signs, half shows expressions (staggered).
+          // Half hold signs, half show expressions; static in the viewer
+          // (game: sign state only flips off screen, very rarely).
           const signPoses = person.poses.filter(p => p.cat === 'sign');
           const cheerPoses = person.poses.filter(p => p.cat === 'cheer');
           const holding = i % 2 === 0 && signPoses.length;

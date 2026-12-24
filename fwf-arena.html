@@ -1540,7 +1540,13 @@ const CROWD_SIGNS = [
 ];
 const cutoutCrowd = { people: [], signs: [], photos: [], mesh: null, signMesh: null,
   realPeople: [], peopleLoaded: 0, mood: { kind: 'cheer', until: 0 } };
-const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expressions)
+// Crowd stability (Kyle, Dec 24): people mostly stay as they are.
+// Sign holding only changes while that person is off screen, and only
+// rarely: each person is considered every 2-6 minutes, with a 1-in-4
+// chance to flip, so a typical sign state lasts ~15 minutes. Idle
+// expression category likewise only changes off screen; match reactions
+// may change expressions on screen but never sign holding.
+const SIGN_CHECK_MIN = 120, SIGN_CHECK_SPAN = 240, SIGN_FLIP_CHANCE = 0.25;
 {
   // Seeded RNG so the crowd layout is stable between loads.
   let seed = 20261212;
@@ -1665,12 +1671,12 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
             slug: person.slug, name: person.name, mesh: m, tex, slot, byCat,
             cols: man.cols, rows: man.rows, expr: 'cheer', frame: i % 3,
             phase: rnd() * Math.PI * 2, index: i,
-            // Stagger phase offsets evenly across the 40 s cycle so half
-            // the crowd holds signs while the other half shows expressions,
-            // and nobody switches in unison.
-            phaseOffset: i * (PEOPLE_PHASE_DUR * 2) / n, phaseKind: 'expr',
+            // Half start holding signs (matches the env viewer), and
+            // that assignment mostly sticks for the whole match.
+            holdingSign: i % 2 === 0, phaseKind: i % 2 === 0 ? 'sign' : 'expr',
+            nextSignCheckAt: 0, signSwitches: 0,
             corr: scaleInfo.corr, signCorr: scaleInfo.signCorr, curScale: scaleInfo.corr,
-            idleExpr: 'cheer', nextExprAt: 0,
+            idleExpr: ['cheer','cheer','cheer','boo','shock','sad'][i % 6], nextExprAt: 0,
           });
           cutoutCrowd.peopleLoaded++;
         };
@@ -1682,53 +1688,82 @@ const PEOPLE_PHASE_DUR = 20; // seconds per crowd-people phase (sign, then expre
 const _cutoutDummy = new THREE.Object3D();
 _cutoutDummy.rotation.order = 'YZX';
 let _cutoutFrameAt = 0;
+const _crowdFrustum = new THREE.Frustum();
+const _crowdProjView = new THREE.Matrix4();
+const _crowdSphere = new THREE.Sphere();
+// True if any part of the person's plane could be visible. Conservative
+// (bounding sphere vs frustum) so a sign flip never pops in at an edge.
+function crowdPersonOnScreen(rp) {
+  const p = rp.slot;
+  const sc = rp.curScale * (p.envScale || 1);
+  const pos = rp.segPos || p;
+  _crowdSphere.center.set(pos.x, (pos.y != null ? pos.y : p.baseY) + 2.2 * sc, pos.z);
+  _crowdSphere.radius = 2.9 * sc;
+  return _crowdFrustum.intersectsSphere(_crowdSphere);
+}
 function updateCutoutCrowd(now, cheering) {
-  // Slowed again (Kyle, Dec 13): pose flip 0.8 s idle / 0.45 s excited,
-  // bob/tilt/wave eased proportionally. Phase/expression timers unchanged.
   const bobAmp = cheering ? 0.20 : 0.045;
   const bobSpeed = cheering ? 2.8 : 0.95;
   const bobOf = (p) => {
-    const wave = Math.max(0, Math.sin(now * (cheering ? 2.8 : 0.9) + p.a * 3)); // joins the bowl wave
+    const wave = Math.max(0, Math.sin(now * (cheering ? 2.8 : 0.9) + p.a * 3));
     return Math.abs(Math.sin(now * bobSpeed + p.phase)) * bobAmp * (0.55 + wave * (cheering ? 0.9 : 0.45));
   };
   const mood = cutoutCrowd.mood;
   const moodActive = now < mood.until;
-  // Phase clock advances in real time, scaled only by the probe test hook.
-  if (cutoutCrowd._phaseLast == null) cutoutCrowd._phaseLast = now;
-  const phaseDt = Math.min(Math.max(now - cutoutCrowd._phaseLast, 0), 1);
-  cutoutCrowd._phaseLast = now;
-  cutoutCrowd.phaseClock = (cutoutCrowd.phaseClock || 0) +
-    phaseDt * (cutoutCrowd.phaseTimeScale || 1);
+  // Virtual crowd clock (probe time-scale hook accelerates sign checks).
+  if (cutoutCrowd._clockLast == null) cutoutCrowd._clockLast = now;
+  const dt = Math.min(Math.max(now - cutoutCrowd._clockLast, 0), 1);
+  cutoutCrowd._clockLast = now;
+  cutoutCrowd.clock = (cutoutCrowd.clock || 0) + dt * (cutoutCrowd.phaseTimeScale || 1);
+  const clock = cutoutCrowd.clock;
+  camera.updateMatrixWorld();
+  _crowdProjView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  _crowdFrustum.setFromProjectionMatrix(_crowdProjView);
   for (const rp of cutoutCrowd.realPeople) {
-    const cycle = ((cutoutCrowd.phaseClock + rp.phaseOffset) % 40 + 40) % 40;
-    const signPhase = cycle < PEOPLE_PHASE_DUR;
+    if (!rp.nextSignCheckAt) rp.nextSignCheckAt = clock + SIGN_CHECK_MIN + Math.random() * SIGN_CHECK_SPAN;
+    const onScreen = crowdPersonOnScreen(rp);
+    rp.onScreen = onScreen;
+    // Rare sign flip, off screen only, never as a segment official.
+    if (!rp.segPos && clock >= rp.nextSignCheckAt) {
+      rp.nextSignCheckAt = clock + SIGN_CHECK_MIN + Math.random() * SIGN_CHECK_SPAN;
+      const chance = cutoutCrowd.signFlipChance != null ? cutoutCrowd.signFlipChance : SIGN_FLIP_CHANCE;
+      if (!onScreen && Math.random() < chance) {
+        rp.holdingSign = !rp.holdingSign;
+        rp.signSwitches++;
+        (cutoutCrowd.signSwitchLog = cutoutCrowd.signSwitchLog || []).push(
+          { slug: rp.slug, at: Math.round(clock), onScreen, holdingSign: rp.holdingSign });
+        if (cutoutCrowd.signSwitchLog.length > 200) cutoutCrowd.signSwitchLog.shift();
+      }
+    }
+    const signPhase = rp.holdingSign && !rp.segPos;
     rp.phaseKind = signPhase ? 'sign' : 'expr';
-    // Idle rotation (Kyle, Dec 13: use all expressions): in expressions
-    // phase, cycle cheer/boo/shock/sad on independent timers, mostly
-    // cheer, so the crowd always shows variety. Reactions override below.
-    if (!signPhase && now > rp.nextExprAt) {
-      const r = Math.random();
-      rp.idleExpr = r < 0.55 ? 'cheer' : r < 0.70 ? 'boo' : r < 0.85 ? 'shock' : 'sad';
-      rp.nextExprAt = now + 2.5 + Math.random() * 2.5;
+    // Idle expression category changes off screen only (reactions below
+    // may still change expressions on screen, never sign holding).
+    if (!signPhase && clock > rp.nextExprAt) {
+      if (!onScreen) {
+        const r = Math.random();
+        rp.idleExpr = r < 0.55 ? 'cheer' : r < 0.70 ? 'boo' : r < 0.85 ? 'shock' : 'sad';
+      }
+      rp.nextExprAt = clock + 20 + Math.random() * 40;
     }
     let expr = signPhase ? 'sign' : rp.idleExpr;
     if (!signPhase && moodActive && mood.kind === 'shock') expr = 'shock';
     else if (!signPhase && moodActive && mood.kind === 'fall') expr = ['boo', 'sad', 'cheer'][rp.index % 3];
     if (expr !== rp.expr) { rp.expr = expr; rp.frame = 0; rp.poseAt = 0; }
-    if (!rp.poseAt || now - rp.poseAt > (cheering ? 0.45 : 0.8)) {
+    // Sign pose stays fixed while holding (bob only) so the board does
+    // not jump between poses; expression poses keep cycling.
+    const poseDue = !rp.poseAt || (rp.expr !== 'sign' && now - rp.poseAt > (cheering ? 0.45 : 0.8));
+    if (poseDue) {
       rp.poseAt = now;
-      rp.frame++;
+      if (rp.expr !== 'sign') rp.frame++;
       const cells = rp.byCat[rp.expr] || rp.byCat.cheer;
       const pose = cells[rp.frame % cells.length];
       rp.tex.offset.set(pose.cell[0] / rp.cols, 1 - (pose.cell[1] + 1) / rp.rows);
-      // Body-height normalization: sign poses scale the whole plane up so
-      // the body (board excluded) matches everyone else; feet stay planted
-      // because the plane pivot is at the base.
       rp.curScale = rp.expr === 'sign' ? (rp.signCorr[pose.idx] || 1) : rp.corr;
     }
     const p = rp.slot;
-    const excited = cheering || moodActive || rp.expr === 'cheer'; // sign phase bobs faster while the crowd is excited
-    if (rp.segPos) { // backstage segment official: posed by the segment director
+    const excited = cheering || moodActive || rp.expr === 'cheer';
+    if (rp.segPos) {
       rp.mesh.position.set(rp.segPos.x, rp.segPos.y + Math.abs(Math.sin(now * 7 + rp.phase)) * 0.12, rp.segPos.z);
       rp.mesh.rotation.order = 'YZX';
       rp.mesh.rotation.set(0, rp.segPos.ry, 0);
@@ -1738,14 +1773,14 @@ function updateCutoutCrowd(now, cheering) {
     rp.mesh.position.set(p.x, p.baseY + bobOf(p) * (excited ? 1 : 0.3), p.z);
     rp.mesh.rotation.order = 'YZX';
     rp.mesh.rotation.set(0, -p.a - Math.PI / 2, Math.sin(now * (excited ? 1.4 : 0.6) + rp.phase) * (excited ? 0.07 : 0.02));
-    rp.mesh.scale.setScalar(rp.curScale * (p.envScale || 1)); // per-env crowd scale (kitchen/garden rooms are smaller than the arena bowl)
+    rp.mesh.scale.setScalar(rp.curScale * (p.envScale || 1));
   }
 }
 
 // Match reactions for the real crowd people: 'shock' (near-fall, big
 // throw), 'fall' (KO/pin — split boo/sad/cheer), 'cheer' (win). The mood
-// holds for `dur` seconds, then everyone drifts back to their phase
-// rotation (sign phase keeps signs up through reactions).
+// holds for `dur` seconds, then everyone drifts back to their idle
+// expression (sign holders keep signs up through reactions).
 function crowdReact(kind, dur = 3) {
   cutoutCrowd.mood = { kind, until: performance.now() / 1000 + dur };
 }
@@ -11732,8 +11767,13 @@ window.__fwfArena = {
     get peopleLoaded() { return cutoutCrowd.peopleLoaded; },
     get expressions() { return Object.fromEntries(cutoutCrowd.realPeople.map((rp) => [rp.slug, rp.expr])); },
     get phases() { return Object.fromEntries(cutoutCrowd.realPeople.map((rp) => [rp.slug, rp.phaseKind])); },
-    phaseDur: 20,
+    get signHolders() { return cutoutCrowd.realPeople.filter((rp) => rp.holdingSign).map((rp) => rp.slug); },
+    get signSwitches() { return cutoutCrowd.realPeople.reduce((a, rp) => a + rp.signSwitches, 0); },
+    get signSwitchLog() { return (cutoutCrowd.signSwitchLog || []).slice(); },
+    get onScreen() { return Object.fromEntries(cutoutCrowd.realPeople.map((rp) => [rp.slug, !!rp.onScreen])); },
     setPhaseTimeScale: (v) => { cutoutCrowd.phaseTimeScale = v; return v; },
+    setSignFlipChance: (v) => { cutoutCrowd.signFlipChance = v; return v; },
+    forceSignChecks: () => { for (const rp of cutoutCrowd.realPeople) rp.nextSignCheckAt = cutoutCrowd.clock || 0.001; return true; },
     react: (kind, dur) => { crowdReact(kind, dur || 3); return true; },
     signIndices: [] },
   scale: { RING_MAT_M, CAT_RING_SCALE, RING, MAT_TOP, ROPE_Y, POST_TOP, BARRICADE_DIST, CAM_HOME: CAM_HOME.toArray(), MOVE_SPEED },
