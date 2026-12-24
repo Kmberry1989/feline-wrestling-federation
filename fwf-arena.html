@@ -4352,6 +4352,13 @@ const FACE_DAMPING = 0.9;         // derivative damping: brake spin as error clo
 const FACE_DEADZONE = 0.07;       // rad — inside this, decay spin instead of steering
 const FACE_DESIRED_SLEW = 4.6;    // rad/s max speed the desired yaw itself may swing
 const FACE_ACCEL = 26;            // rad/s^2 max change in applied yaw rate
+// Aim lock (Kyle, Dec 24: "cats should always face the direction we are
+// aiming them — follow the point"): while the player is charging/aiming a
+// throw, or any cat is moving, facing follows the aim/move direction —
+// never the opponent bearing. Aim turns are quicker than engagement turns
+// but stay under the anti-spin cap, so following the point never spins.
+const FACE_AIM_SLEW = 8.0;        // rad/s the desired yaw may swing while aiming
+const FACE_AIM_RATE = 6.5;        // rad/s of yaw correction per radian while aiming
 
 function wrapAngle(a) {
   while (a > Math.PI) a -= 2 * Math.PI;
@@ -4416,27 +4423,53 @@ function updateFacing(cat, dt = 1 / 60) {
       Math.abs(b.angularVelocity.y) > FACE_BOOST_RATE) {
     b.angularVelocity.y = Math.sign(b.angularVelocity.y) * FACE_BOOST_RATE;
   }
-  if (!faceSteerable(cat)) { cat._faceRate = 0; cat._faceDesired = undefined; return; }
-  const p = b.position;
   const now = performance.now() / 1000;
+  // Charging/aiming is planted-feet by design: the aim lock steers even
+  // if the grab constraint has tipped/lifted the torso past the usual
+  // faceSteerable gates (that torque is exactly what threw facing off
+  // the aim point). Still never steer a grabbed/pinned/downed cat.
+  const aimSteer = cat.state === 'in' && Match.state === 'fighting' &&
+    !cat.entering && !cat.waitingEntrance && !cat.taunting && !cat.grabbedBy &&
+    Match.pin.target !== cat && !isDown(cat) &&
+    ((cat.isPlayer && typeof Touch !== 'undefined' && Touch.mode === 'charge') ||
+     (cat._aimAt !== undefined && now - cat._aimAt < 0.35));
+  if (!faceSteerable(cat) && !aimSteer) { cat._faceRate = 0; cat._faceDesired = undefined; return; }
+  const p = b.position;
   let desired;
   let d = Infinity; // engagement distance — drives the close-range turn ramp
+  let aimLock = false; // facing follows the aim/move point, not the opponent
   const moving = now - (cat.lastMoveAt || 0) < 0.2 &&
     Math.hypot(cat.lastMoveX || 0, cat.lastMoveZ || 0) > 0.1;
+  // The aim point: the local player's charge-drag direction, or a remote
+  // guest's aim riding its input packets (host sim). Fresh aim wins over
+  // everything except a launch already in flight.
+  const localAim = cat.isPlayer && typeof Touch !== 'undefined' && Touch.mode === 'charge';
+  const remoteAim = !localAim && cat._aimAt !== undefined && now - cat._aimAt < 0.35 &&
+    Math.hypot(cat._aimX || 0, cat._aimZ || 0) > 0.1;
   if (cat._faceYawOverride !== undefined && now < (cat._faceYawOverrideUntil || 0)) {
     // Launching: face along the flight path, not at the nearest opponent.
     desired = cat._faceYawOverride;
+    aimLock = true;
+  } else if (localAim || remoteAim) {
+    // Charging/aiming a throw: face the aim point (Kyle, Dec 24). The
+    // opponent bearing — including the cat being held — never overrides
+    // the aim, so the cat, the aim arrow and the throw all agree.
+    desired = localAim ? Math.atan2(Touch.aimX, Touch.aimZ)
+                       : Math.atan2(cat._aimX, cat._aimZ);
+    aimLock = true;
   } else if (typeof Hub !== 'undefined' && Hub.active) {
     // Hub: face the movement direction while walking.
     if (!moving) return;
     desired = Math.atan2(cat.lastMoveX || 0, cat.lastMoveZ || 0);
-  } else if (cat.isPlayer && moving && !cat.grabbing) {
-    // Player: face where you are headed while moving (Kyle, Dec 15).
-    // Chasing the opponent bearing while strafing/circling is what read
-    // as spinning; standing still still squares up to the opponent.
+    aimLock = true;
+  } else if (moving) {
+    // Any cat on the move faces where it is headed (Kyle, Dec 15 player,
+    // Dec 24 all cats): player strafing/carrying a grabbed foe, AI
+    // retreating or carrying to the edge, remote guest. Chasing the
+    // opponent bearing while moving is what read as spinning; standing
+    // still (auto-block included) still squares up to the opponent.
     desired = Math.atan2(cat.lastMoveX || 0, cat.lastMoveZ || 0);
-    const target = nearestOpponent(cat);
-    if (target) { const tp = target.bodies.torso.position; d = Math.hypot(tp.x - p.x, tp.z - p.z); }
+    aimLock = true;
   } else {
     // Engagement target: the cat being held, else the nearest opponent.
     const target = cat.grabbing || nearestOpponent(cat);
@@ -4449,18 +4482,40 @@ function updateFacing(cat, dt = 1 / 60) {
     if (d < 0.45 && cat._faceDesired !== undefined) desired = cat._faceDesired;
     else desired = Math.atan2(tp.x - p.x, tp.z - p.z);
   }
+  if (aimLock) {
+    // Bleed pitch/roll spin while following the point, like the running
+    // anti-tumble, so aim turns stay flat and readable.
+    b.angularVelocity.x *= 0.85; b.angularVelocity.z *= 0.85;
+  }
   // Slew-limit the desired yaw: a bearing flip (crossing the opponent, a
   // joystick reversal) becomes a deliberate turn, not an instant demand
   // for full spin the other way.
   if (cat._faceDesired === undefined) cat._faceDesired = torsoForwardYaw(cat);
   const slew = wrapAngle(desired - cat._faceDesired);
-  const maxSlew = FACE_DESIRED_SLEW * dt;
+  const maxSlew = (aimLock ? FACE_AIM_SLEW : FACE_DESIRED_SLEW) * dt;
   cat._faceDesired = wrapAngle(cat._faceDesired + Math.max(-maxSlew, Math.min(maxSlew, slew)));
   let err = wrapAngle(cat._faceDesired - torsoForwardYaw(cat));
   // Near-behind is direction-ambiguous; keep turning the way we already
   // are instead of flip-flopping sign on jitter.
   if (Math.abs(err) > 2.8 && cat._faceTurnSign && Math.sign(err) !== cat._faceTurnSign) {
     err = err > 0 ? err - 2 * Math.PI : err + 2 * Math.PI;
+  }
+  if (aimLock) {
+    // Direct yaw assist (Kyle, Dec 24): velocity steering alone loses to
+    // grab-constraint and collision torque — the cat ended up facing away
+    // from the aim point while charging with a foe in its paws. Rotate the
+    // torso itself toward the aim/move direction, capped at the anti-spin
+    // rate so following the point is smooth and can never spin. Limbs
+    // follow through their joints.
+    const maxRot = FACE_BOOST_RATE * dt;
+    const rot = Math.max(-maxRot, Math.min(maxRot, err));
+    if (Math.abs(rot) > 1e-5) {
+      const dq = new CANNON.Quaternion();
+      dq.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), rot);
+      dq.mult(b.quaternion, b.quaternion);
+      b.quaternion.normalize();
+      err -= rot;
+    }
   }
   if (Math.abs(err) < FACE_DEADZONE) {
     // Settle: actively decay any residual spin rather than leaving it.
@@ -4470,9 +4525,11 @@ function updateFacing(cat, dt = 1 / 60) {
   }
   cat._faceTurnSign = Math.sign(err);
   const closeK = d < 0.8 * S ? 1 : d > 2.0 * S ? 0 : 1 - (d - 0.8 * S) / (1.2 * S);
-  const kRate = FACE_TURN_RATE + closeK * 1.0;
+  const kRate = aimLock ? FACE_AIM_RATE : FACE_TURN_RATE + closeK * 1.0;
   const kMax = FACE_MAX_RATE + closeK * 0.6;
-  const maxRate = now < (cat._faceBoostUntil || 0) ? FACE_BOOST_RATE : kMax;
+  // Aim lock may use the full anti-spin cap so the cat keeps up with the
+  // point; it never exceeds it, so following the aim cannot spin.
+  const maxRate = (aimLock || now < (cat._faceBoostUntil || 0)) ? FACE_BOOST_RATE : kMax;
   // PD turn with stronger damping, then acceleration-limit the applied
   // rate so spin can never jump or reverse in one frame.
   let rate = Math.max(-maxRate, Math.min(maxRate, err * kRate - b.angularVelocity.y * FACE_DAMPING));
@@ -4619,9 +4676,14 @@ function tryGrab(cat) {
   }
   if (!best) return false;
   breakGuard(cat); // attacking drops the guard
+  // Hold the foe out front (Kyle, Dec 24): anchors at the holder's chest
+  // (+Z is model forward) and the foe's rear keep the foe ~1 m ahead in
+  // the holder's facing direction. Centre-to-centre anchors pulled the
+  // foe through the holder and flipped both cats, throwing facing off
+  // the aim point while charging/carrying.
   const c = new CANNON.PointToPointConstraint(
-    cat.bodies.torso, new CANNON.Vec3(0, 0.05, 0),
-    best.bodies.torso, new CANNON.Vec3(0, 0, 0), 1e6);
+    cat.bodies.torso, new CANNON.Vec3(0, 0.05, 0.55),
+    best.bodies.torso, new CANNON.Vec3(0, 0, -0.45), 1e6);
   world.addConstraint(c);
   cat.grabConstraint = c;
   cat.grabbing = best;
@@ -4656,6 +4718,10 @@ function doThrow(cat, dirOverride = null, powerMul = 1) {
   else dir.set(p.x, 0, p.z);
   if (dir.lengthSquared() < 0.01) dir.set(1, 0, 0);
   dir.normalize();
+  // Face the throw direction through the release (Kyle, Dec 24) — the
+  // cat, the aim arrow and the thrown foe all point the same way.
+  cat._faceYawOverride = Math.atan2(dir.x, dir.z);
+  cat._faceYawOverrideUntil = performance.now() / 1000 + FACE_LAUNCH_WINDOW;
   const scale = (isBlocking(target) ? 0.5 : 1) * powerMul;
   const b = target.bodies.torso;
   b.wakeUp();
@@ -6085,7 +6151,7 @@ function mpHandleMessage(msg) {
   if (msg.type === 'input') {
     if (!Net.isHost) return;
     if (msg.act) mpApplyAct(msg.act);
-    Net.guestInput = { move: msg.move || { x: 0, z: 0, mag: 0 }, block: !!msg.block, at: performance.now() / 1000, seq: msg.seq };
+    Net.guestInput = { move: msg.move || { x: 0, z: 0, mag: 0 }, block: !!msg.block, aim: msg.aim || null, at: performance.now() / 1000, seq: msg.seq };
     if (typeof msg.seq === 'number') Net.lastInputSeq = msg.seq;
     return;
   }
@@ -6240,6 +6306,12 @@ function mpApplyRemoteInput() {
   const inp = Net.guestInput;
   if (!inp || now - inp.at > 0.25) { catStop(remote); return; }
   if (!!inp.block !== !!remote._mpBlock) { setBlock(remote, !!inp.block); remote._mpBlock = !!inp.block; }
+  // Guest charge aim rides the input packets: host turns the remote cat
+  // to face its aim point while charging (Kyle, Dec 24).
+  if (inp.aim && (inp.aim.x || inp.aim.z)) {
+    remote._aimX = inp.aim.x; remote._aimZ = inp.aim.z;
+    remote._aimAt = performance.now() / 1000;
+  }
   const m = inp.move;
   if (m && m.mag > 0.05 && (m.x || m.z)) catMove(remote, m.x, m.z, m.mag);
   else catStop(remote);
@@ -6424,7 +6496,8 @@ function mpSendGuestInput(dt) {
   if (keys['KeyD']) { fx += right.x; fz += right.z; }
   if (keys['KeyA']) { fx -= right.x; fz -= right.z; }
   let mag = 0;
-  if (Touch.mode === 'charge') { fx = 0; fz = 0; }
+  let aim = null;
+  if (Touch.mode === 'charge') { fx = 0; fz = 0; aim = { x: +Touch.aimX.toFixed(3), z: +Touch.aimZ.toFixed(3) }; }
   else if (Math.hypot(fx, fz) > 0.01) { const l = Math.hypot(fx, fz); fx /= l; fz /= l; mag = isBlocking(player) ? 0.35 : 1; }
   else if (Touch.mode === 'move' && Touch.moveMag > 0.05) {
     if (Touch.wantX !== undefined) { // heading turn cap, mirror updatePlayer
@@ -6441,7 +6514,7 @@ function mpSendGuestInput(dt) {
   const now = performance.now() / 1000;
   if (keys['KeyG'] && !player.grabbing && now - player.lastGrabAttempt > 0.3) { player.lastGrabAttempt = now; mpAct('grab', player); }
   Net.lastMove = { x: +fx.toFixed(3), z: +fz.toFixed(3), mag: +mag.toFixed(3) };
-  mpSend({ type: 'input', seq: ++Net.seq, move: Net.lastMove, block: !!Net.guestBlock, act: null });
+  mpSend({ type: 'input', seq: ++Net.seq, move: Net.lastMove, block: !!Net.guestBlock, aim, act: null });
 }
 document.getElementById('mpCreateBtn').addEventListener('click', () => mpCreateRoom());
 document.getElementById('mpJoinBtn').addEventListener('click', () => mpJoinRoom());
@@ -9712,6 +9785,9 @@ function beginCharge() {
   const p = playerCat();
   if (!p) return;
   Touch.mode = 'charge';
+  // Aim starts where the cat already faces, so cat + arrow agree before
+  // the first drag; dragging then swings both together (Kyle, Dec 24).
+  { const yaw = torsoForwardYaw(p); Touch.aimX = Math.sin(yaw); Touch.aimZ = Math.cos(yaw); }
   Touch.chargeStart = performance.now();
   Touch.power = 0;
   Touch._sweetCued = false;
@@ -12449,6 +12525,11 @@ window.__fwfArena = {
       yaw: Math.round(torsoForwardYaw(c) * 1000) / 1000,
       angVelY: Math.round(c.bodies.torso.angularVelocity.y * 1000) / 1000,
       faceRate: Math.round((c._faceRate || 0) * 1000) / 1000,
+      aim: (c.isPlayer && typeof Touch !== 'undefined' && Touch.mode === 'charge')
+        ? [Math.round(Touch.aimX * 1000) / 1000, Math.round(Touch.aimZ * 1000) / 1000] : null,
+      lastMove: [Math.round((c.lastMoveX || 0) * 1000) / 1000, Math.round((c.lastMoveZ || 0) * 1000) / 1000],
+      upY: Math.round(torsoUp(c).y * 100) / 100, steerable: faceSteerable(c),
+      grabbing: c.grabbing ? c.grabbing.name : null,
       pos: c.bodies.torso.position.toArray().map((v) => Math.round(v * 100) / 100),
       vel: c.bodies.torso.velocity.toArray().map((v) => Math.round(v * 100) / 100),
     })),
