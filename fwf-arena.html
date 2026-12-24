@@ -1312,18 +1312,18 @@ function makeBarricade(length) {
   const t = 0.06 * S; // rail thickness
   const lenZ = D * 2;          // +Z / -Z sides (run along X)
   const lenX = D * 2 - t;      // +X / -X sides (run along Z)
-  const gapHalf = 1.5 * S; // ramp gap on the -X side
+  const gapHalf = 0.75 * S; // open gate at the centre of EVERY side (Kyle, Dec 24: arena walled off)
   const place = (g, x, z, rotY) => { g.position.set(x, 0, z); g.rotation.y = rotY; barricadesGroup.add(g); };
-  place(makeBarricade(lenX),  D, 0, Math.PI / 2);            // +X
-  place(makeBarricade(lenZ), 0,  D, 0);                       // +Z
-  place(makeBarricade(lenZ), 0, -D, 0);                       // -Z
-  // -X side, split in two around the ramp gap.
-  const segLen = (lenX - gapHalf * 2) / 2;
-  place(makeBarricade(segLen), -D,  (gapHalf + segLen / 2), Math.PI / 2);
-  place(makeBarricade(segLen), -D, -(gapHalf + segLen / 2), Math.PI / 2);
+  const segX = (lenX - gapHalf * 2) / 2, segZ = (lenZ - gapHalf * 2) / 2;
+  for (const sgn of [1, -1]) {
+    place(makeBarricade(segX),  D, sgn * (gapHalf + segX / 2), Math.PI / 2); // +X gate
+    place(makeBarricade(segX), -D, sgn * (gapHalf + segX / 2), Math.PI / 2); // -X ramp gate
+    place(makeBarricade(segZ), sgn * (gapHalf + segZ / 2),  D, 0);           // +Z gate
+    place(makeBarricade(segZ), sgn * (gapHalf + segZ / 2), -D, 0);           // -Z gate
+  }
   // Crowd banner on the front (+Z) barricade, facing the home camera.
   const crowdBannerMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.67 * S, 0.56 * S), M.crowdBanner);
-  crowdBannerMesh.position.set(0, 0.36 * S, D + 0.06 * S);
+  crowdBannerMesh.position.set(0.75 * S + (D * 2 - 1.5 * S) / 4, 0.36 * S, D + 0.06 * S); // on a rail segment, clear of the +Z gate
   crowdBannerMesh.name = 'crowdBanner';
   barricadesGroup.add(crowdBannerMesh);
 }
@@ -1357,12 +1357,14 @@ scene.add(ledGroup);
     ledGroup.add(face);
   };
   const lenZ = BARRICADE_DIST * 2, lenX = BARRICADE_DIST * 2 - 0.06 * S;
-  panel(lenZ, 0, D, 0);                    // +Z (camera side)
-  panel(lenZ, 0, -D, Math.PI);             // -Z
-  panel(lenX, D, 0, Math.PI / 2);          // +X (camera side)
-  const gapHalf = 1.5 * S, segLen = (lenX - gapHalf * 2) / 2;
-  panel(segLen, -D, gapHalf + segLen / 2, -Math.PI / 2);   // -X split, ramp gap clear
-  panel(segLen, -D, -(gapHalf + segLen / 2), -Math.PI / 2);
+  const gapHalf = 0.75 * S; // LED splits around every barricade gate
+  const segZ = (lenZ - gapHalf * 2) / 2, segX = (lenX - gapHalf * 2) / 2;
+  for (const sgn of [1, -1]) {
+    panel(segZ, sgn * (gapHalf + segZ / 2), D, 0);
+    panel(segZ, sgn * (gapHalf + segZ / 2), -D, Math.PI);
+    panel(segX, D, sgn * (gapHalf + segX / 2), Math.PI / 2);
+    panel(segX, -D, sgn * (gapHalf + segX / 2), -Math.PI / 2);
+  }
   drawLedRibbon();
 }
 
@@ -1913,21 +1915,27 @@ for (const c of cornerSigns) {                                        // posts
   world.addBody(b);
   ARENA_BODIES.push(b);
 }
-{ // barricades: one box per side (-X side split around the ramp gap).
-  // Lengths match the visual rails: full span on +Z/-Z, one rail-thickness
-  // short on +X/-X, so the corner boxes abut instead of overlapping.
-  const BAR_H = 0.68 * S; // visual rail height (the mesh stays low)
-  const WALL_H = 8 * S; // physics wall height (12 m): launched cats arc
-  // over a 1.4 m rail, so the solid wall runs tall and only the visual
-  // stays a guardrail. The -X ramp gap below is still the only way out.
+{ // Barricades (Kyle, Dec 24 — arena felt walled off): physics now matches
+  // the VISUAL rail height (was a 12 m invisible wall) and every side has a
+  // centre gate, so cats run in/out anywhere; a pounce arcs over the rail.
+  // Containment is only at the outer bounds, behind the crowd seats.
+  const BAR_H = 0.68 * S; // 2.04 m visual rail height
   const D = BARRICADE_DIST, t = 0.06 * S;
   const lenZ = D * 2, lenX = D * 2 - t;
-  arenaStatic(0.05 * S, WALL_H / 2, lenX / 2,  D, WALL_H / 2, 0);
-  arenaStatic(lenZ / 2, WALL_H / 2, 0.05 * S, 0, WALL_H / 2,  D);
-  arenaStatic(lenZ / 2, WALL_H / 2, 0.05 * S, 0, WALL_H / 2, -D);
-  const gapHalf = 1.5 * S, segLen = (lenX - gapHalf * 2) / 2;
-  arenaStatic(0.05 * S, WALL_H / 2, segLen / 2, -D, WALL_H / 2,  (gapHalf + segLen / 2));
-  arenaStatic(0.05 * S, WALL_H / 2, segLen / 2, -D, WALL_H / 2, -(gapHalf + segLen / 2));
+  const gapHalf = 0.75 * S;
+  const segX = (lenX - gapHalf * 2) / 2, segZ = (lenZ - gapHalf * 2) / 2;
+  for (const sgn of [1, -1]) {
+    arenaStatic(0.05 * S, BAR_H / 2, segX / 2,  D, BAR_H / 2, sgn * (gapHalf + segX / 2));
+    arenaStatic(0.05 * S, BAR_H / 2, segX / 2, -D, BAR_H / 2, sgn * (gapHalf + segX / 2));
+    arenaStatic(segZ / 2, BAR_H / 2, 0.05 * S, sgn * (gapHalf + segZ / 2), BAR_H / 2,  D);
+    arenaStatic(segZ / 2, BAR_H / 2, 0.05 * S, sgn * (gapHalf + segZ / 2), BAR_H / 2, -D);
+  }
+  // Outer containment behind the crowd (east/north/south). West stays open
+  // to the stage/ramp/hub corridor.
+  const OUT = 19.5, WALL_H = 8 * S;
+  arenaStatic(0.15, WALL_H / 2, OUT, OUT, WALL_H / 2, 0);
+  arenaStatic(OUT, WALL_H / 2, 0.15, 0, WALL_H / 2, OUT);
+  arenaStatic(OUT, WALL_H / 2, 0.15, 0, WALL_H / 2, -OUT);
 }
 arenaStatic(2 * S, 0.6 * S, 2.5 * S, STAGE_X, 0.6 * S, 0);             // stage platform
 { // entrance ramp: rotated box, same pose as the visual ramp
@@ -2161,7 +2169,7 @@ function buildDestructibles() {
       _cylPiece(0.09, 0.07, 0.22, PROP_MATS.cupRed, [-0.5, topY + 0.14, -0.45], 0.1),
       _cylPiece(0.09, 0.07, 0.22, PROP_MATS.paper, [1.4, topY + 0.14, -0.4], 0.1),
     ];
-    defs.push({ id: 'table', name: 'Ringside table', pos: [0, 0, 8.4], rotY: 0, group: g,
+    defs.push({ id: 'table', name: 'Ringside table', pos: [6.2, 0, 8.4], rotY: 0, group: g,
       bodyH: [W / 2, topY / 2, D / 2], bodyY: topY / 2, pieces,
       sound: 'break-wood', threshold: 6.0, hard: 10, burst: 0xd8d8d8, burstN: 24 });
   }
@@ -2226,7 +2234,7 @@ function buildDestructibles() {
       _boxPiece(w * 0.95, seatY, 0.06, PROP_MATS.steel, [0, seatY / 2, w / 2 - 0.03], 0.5),
       _boxPiece(w * 0.95, seatY, 0.06, PROP_MATS.steel, [0, seatY / 2, -(w / 2 - 0.03)], 0.5),
     ];
-    defs.push({ id: 'chair', name: 'Folding chair', pos: [-2.5, 0, -8.6], rotY: Math.PI, group: g,
+    defs.push({ id: 'chair', name: 'Folding chair', pos: [-6.2, 0, -8.6], rotY: Math.PI, group: g,
       bodyH: [w / 2, 0.5, w / 2], bodyY: 0.5, pieces,
       sound: 'break-metal', threshold: 4.5, hard: 9, burst: 0x9aa0a8, burstN: 16 });
   }
@@ -3363,16 +3371,24 @@ function buildGarden(cx, cz, gate, bodies) {
   g.add(sun, sun.target);
   // Physics: tall invisible fence walls (gate gap only), beds, tree,
   // birdbath solid.
-  _envBody(bodies, HX + 0.3, 4.5, 0.25, cx, 4.5, cz - HZ);
-  _envBody(bodies, HX + 0.3, 4.5, 0.25, cx, 4.5, cz + HZ);
+  // Fence physics = visual height (2.4 m, was 9 m invisible); containment
+  // sits 3 m beyond the fence so a pounce over it lands on the lawn skirt
+  // and can come back through the gate instead of hitting a glass wall.
+  _envBody(bodies, HX + 0.3, 1.2, 0.25, cx, 1.2, cz - HZ);
+  _envBody(bodies, HX + 0.3, 1.2, 0.25, cx, 1.2, cz + HZ);
   if (gate === 'west') {
-    _envBody(bodies, 0.25, 4.5, segD / 2, cx - HX, 4.5, cz - (1.5 + segD / 2));
-    _envBody(bodies, 0.25, 4.5, segD / 2, cx - HX, 4.5, cz + (1.5 + segD / 2));
-    _envBody(bodies, 0.25, 4.5, HZ + 0.3, cx + HX, 4.5, cz);
+    _envBody(bodies, 0.25, 1.2, segD / 2, cx - HX, 1.2, cz - (1.5 + segD / 2));
+    _envBody(bodies, 0.25, 1.2, segD / 2, cx - HX, 1.2, cz + (1.5 + segD / 2));
+    _envBody(bodies, 0.25, 1.2, HZ + 0.3, cx + HX, 1.2, cz);
   } else {
-    _envBody(bodies, 0.25, 4.5, HZ + 0.3, cx - HX, 4.5, cz);
-    _envBody(bodies, 0.25, 4.5, segD / 2, cx + HX, 4.5, cz - (1.5 + segD / 2));
-    _envBody(bodies, 0.25, 4.5, segD / 2, cx + HX, 4.5, cz + (1.5 + segD / 2));
+    _envBody(bodies, 0.25, 1.2, HZ + 0.3, cx - HX, 1.2, cz);
+    _envBody(bodies, 0.25, 1.2, segD / 2, cx + HX, 1.2, cz - (1.5 + segD / 2));
+    _envBody(bodies, 0.25, 1.2, segD / 2, cx + HX, 1.2, cz + (1.5 + segD / 2));
+  }
+  if (bodies) { // match garden only: hub garden connects to parking/corridor
+    _envBody(bodies, HX + 3.3, 4.5, 0.25, cx, 4.5, cz - HZ - 3);
+    _envBody(bodies, HX + 3.3, 4.5, 0.25, cx, 4.5, cz + HZ + 3);
+    _envBody(bodies, 0.25, 4.5, HZ + 3.3, cx + HX + 3, 4.5, cz);
   }
   _envBody(bodies, (W - 2.4) / 2, 0.3, 0.6, cx, 0.3, cz - HZ + 0.65);
   _envBody(bodies, (W - 2.4) / 2, 0.3, 0.6, cx, 0.3, cz + HZ - 0.65);
@@ -3802,6 +3818,17 @@ function parkCat(cat) {
 function torsoUp(cat) {
   return cat.bodies.torso.quaternion.vmult(new CANNON.Vec3(0, 1, 0));
 }
+// Nimble locomotion (Kyle, Dec 24): a cat with fresh move intent at speed
+// is RUNNING, not falling — balance/stand/animation treat it that way so a
+// sustained run never decays into a tumble.
+function isLocomoting(cat) {
+  if (!cat || cat.state !== 'in' || cat.grabbedBy) return false;
+  const now = performance.now() / 1000;
+  if (now - (cat.lastMoveAt || 0) > 0.35) return false;
+  if (cat.thrownAt >= 0 && now - cat.thrownAt < 0.8) return false; // just thrown: ragdoll wins
+  const v = cat.bodies.torso.velocity;
+  return Math.hypot(v.x, v.z) > 1.6;
+}
 function isDown(cat) {
   const up = torsoUp(cat);
   const b = cat.bodies.torso;
@@ -3810,6 +3837,7 @@ function isDown(cat) {
   // low on the mat, and still. A ragdoll torso rests stably on its side as
   // often as its back, so both count — same 0.25 threshold as the balance
   // cutoff, so a down cat is never also being righted.
+  if (isLocomoting(cat) && up.y > 0.05) return false; // running cats are not down
   return up.y < 0.25 && b.position.y < (currentEnv === 'arena' ? MAT_TOP : 1.6) + 0.3 * S && speed < 1.5 * S;
 }
 function isUpright(cat) { return torsoUp(cat).y > 0.4; }
@@ -4045,11 +4073,12 @@ function applyStand(cat) {
   // Stand target = surface + visual half-height (0.575*CAT_H): the model
   // spans +-0.575*CAT_H around the torso, so the old 0.51 target sank the
   // feet ~9 cm into the mat (Kyle: "cats sometimes appear in the floor").
-  if (torsoUp(cat).y < 0.35) return;
+  const running = isLocomoting(cat);
+  if (torsoUp(cat).y < (running ? 0.1 : 0.35)) return;
   const targetY = surfaceYAt(b.position.x, b.position.z) + 0.575 * CAT_H;
   const dy = targetY - b.position.y;
   if (dy <= 0.005) return;
-  const F = Math.min(dy * 260, 95) - Math.max(0, b.velocity.y) * 7;
+  const F = Math.min(dy * (running ? 460 : 260), running ? 190 : 95) - Math.max(0, b.velocity.y) * 7;
   if (F > 0) b.applyForce(new CANNON.Vec3(0, F, 0));
 }
 
@@ -4064,7 +4093,10 @@ function applyBalance(cat) {
   // Tipped past ~75° (up.y < 0.25) the cat is going down — do NOT right it.
   // Without this cutoff the torque (proportional to tilt angle, ~π when fully
   // inverted) flips a downed cat back upright, so pins and KOs never hold.
-  if (up.y < 0.25) return;
+  // A RUNNING cat is the exception: it rights itself from almost any tilt
+  // short of fully inverted, so forward runs never decay into falls.
+  const running = isLocomoting(cat);
+  if (up.y < (running ? 0.02 : 0.25)) return;
   const angle = Math.acos(Math.max(-1, Math.min(1, up.y)));
   if (angle < 0.03) return;
   // Axis that rotates `up` toward world up: up x (0,1,0) = (-up.z, 0, up.x).
@@ -4074,7 +4106,10 @@ function applyBalance(cat) {
   // K and D scale with S²: the rig's moment of inertia grows with size²,
   // so the same angular response needs torque × S² (and damping × S² to
   // keep the same damping ratio).
-  const K = 6 * S * S, D = 1.0 * S * S;
+  const K = (running ? 15 : 6) * S * S, D = (running ? 1.9 : 1.0) * S * S;
+  if (running) { // anti-tumble: bleed pitch/roll spin hard while running
+    b.angularVelocity.x *= 0.82; b.angularVelocity.z *= 0.82;
+  }
   b.applyTorque(new CANNON.Vec3(
     (ax / len) * angle * K - b.angularVelocity.x * D,
     0,
@@ -4106,8 +4141,14 @@ function catMove(cat, dirX, dirZ, speedMul = 1) {
   }
   cat.lastMoveX = dirX; cat.lastMoveZ = dirZ; cat.lastMoveAt = now;
   const sp = MOVE_SPEED * speedMul * (cat.grabbing ? 0.55 : 1) * (isDown(cat) ? 0.5 : 1);
-  b.velocity.x = dirX * sp;
-  b.velocity.z = dirZ * sp;
+  // Nimble drive: ease velocity toward the target instead of snapping it,
+  // and carry every ragdoll part at the same horizontal velocity so the
+  // legs/head don't drag behind and pitch the torso into a fall.
+  const tx = dirX * sp, tz = dirZ * sp, A = 0.45;
+  for (const part of Object.values(cat.bodies)) {
+    part.velocity.x += (tx - part.velocity.x) * A;
+    part.velocity.z += (tz - part.velocity.z) * A;
+  }
 }
 function catStop(cat) {
   const b = cat.bodies.torso;
@@ -4397,7 +4438,7 @@ function updateAI(cat, dt) {
       if (currentEnv === 'arena' && edgeDistance < RING_HALF + 1.0 && roll < 0.4) doPounce(cat, target);
       return;
     }
-    if (targetOut && d < 2.5 * S) {
+    if (targetOut) { // open arena: chase out through the gates
       cat.ai.moveDir.set(dx / d, 0, dz / d); cat.ai.moveUntil = now + 0.3;
       if (d < 0.6 * S && roll < 0.45) tryGrab(cat);
       else if (d < 1.2 * S && roll < 0.4) doPounce(cat);
@@ -4411,7 +4452,7 @@ function updateAI(cat, dt) {
   // back to the centre near the ropes.
   if (eb > 0.94) {
     const targetOut = envEdgeRatio(tp.x, tp.z) > 1.0;
-    if (targetOut && d < 1.5 * S) { cat.ai.moveDir.set(dx / d, 0, dz / d); }
+    if (targetOut) { cat.ai.moveDir.set(dx / d, 0, dz / d); }
     else { cat.ai.moveDir.set(-p.x / r, 0, -p.z / r); }
   }
   else { cat.ai.moveDir.set(dx / d, 0, dz / d); }
@@ -6150,11 +6191,11 @@ function updateReentry(cat) {
   const r = Math.hypot(p.x, p.z);
   // The mat is square; radius is used only to normalize the inward heading.
   const edgeDistance = Math.max(Math.abs(p.x), Math.abs(p.z));
-  if (edgeDistance <= RING_HALF || edgeDistance > RING_HALF + 1.2) return;
+  if (edgeDistance <= RING_HALF || edgeDistance > RING_HALF + 2.4) return; // generous apron-hop window (open arena)
   const intentFresh = (now - (cat.lastMoveAt || 0)) < 0.75;
   if (!intentFresh) return;
   const intentInward = -(p.x * cat.lastMoveX + p.z * cat.lastMoveZ) / (r || 1);
-  if (intentInward < 0.3) return;
+  if (intentInward < 0.12) return;
   const b = cat.bodies.torso;
   b.wakeUp();
   // Hop strength: must clear the 1.95 m mat from the floor — a 4.2 m/s hop
@@ -9763,7 +9804,7 @@ function updateCatClips() {
     const av = cat.bodies.torso.angularVelocity;
     const spd = Math.hypot(v.x, v.y, v.z);
     const angSpd = Math.hypot(av.x, av.y, av.z);
-    const down = torsoUp(cat).y < 0.25;
+    const down = torsoUp(cat).y < 0.25 && !isLocomoting(cat);
     const gy = groundYAt(p.x, p.z);
     const airborne = p.y > gy + 0.575 * CAT_H + 0.12;
     // 1. KO: stay down. Down-stopped: get up through
@@ -9802,7 +9843,7 @@ function updateCatClips() {
     const thrownRecently = cat.thrownAt >= 0 && now - cat.thrownAt < 2.5;
     const pouncedRecently = cat.pounceAt >= 0 && now - cat.pounceAt < 1.0;
     const inFlightRagdoll = airborne && (thrownRecently || (pouncedRecently && now - cat.pounceAt > 0.35)) && (spd > 1.5 || angSpd > 2);
-    const tumbling = down && (spd > 1.5 || angSpd > 3);
+    const tumbling = down && (spd > 1.5 || angSpd > 3) && !isLocomoting(cat);
     if (inFlightRagdoll || tumbling) { setRagdollMode(cat, true); continue; }
     // 4. Grabbed: held limp.
     if (cat.grabbedBy) { setRagdollMode(cat, true); continue; }
@@ -9814,10 +9855,15 @@ function updateCatClips() {
     if (cat.segmentClip === 'stand on hind legs' && cat.wearingBelt) {
       playCatClip(cat, 'stand on hind legs', true); continue;
     }
-    // 5. Grabbing: rear up.
-    if (cat.grabbing) { playCatClip(cat, 'stand on hind legs', true); continue; }
-    // 6. Blocking.
-    if (isBlocking(cat)) { playCatClip(cat, 'defensive scared', true); continue; }
+    const hSpeed0 = Math.hypot(v.x, v.z);
+    // 5. Grabbing: rear up — unless carrying at a run, then keep running.
+    if (cat.grabbing && hSpeed0 <= 2.2) { playCatClip(cat, 'stand on hind legs', true); continue; }
+    // 6. Blocking (never interrupts a run).
+    if (isBlocking(cat) && hSpeed0 <= 1.6) { playCatClip(cat, 'defensive scared', true); continue; }
+    // Locomotion priority (Kyle, Dec 24): at running speed the gallop/trot
+    // continues uninterrupted by fight one-shots — paw attacks, dodge and
+    // leap clips only play at fighting speed, not mid-run.
+    if (hSpeed0 > 3.0 && isLocomoting(cat)) { playCatClip(cat, catMoveClip(cat, hSpeed0), true); continue; }
     // Let a running attack/dodge one-shot finish before picking a new clip.
     if (['left paw attack', 'right paw attack', 'attack forward leap', 'dodge'].includes(cat._curAction)
       && cat._curCatClip && cat._curCatClip.isRunning()) continue;
@@ -9828,14 +9874,14 @@ function updateCatClips() {
     // 8. Entering / waiting: walk in.
     if (cat.entering || cat.waitingEntrance) { playCatClip(cat, catMoveClip(cat), true); continue; }
     // 9. Pounce missed: dodge once as the evade/recover.
-    if (cat.pounceAt >= 0 && now - cat.pounceAt > 0.9) {
+    if (cat.pounceAt >= 0 && now - cat.pounceAt > 0.9 && hSpeed0 <= 3.0) {
       cat.pounceAt = -1; // window expired with no hit (a hit sets -1 too)
       playLab2('dodge', 0.8); // Round 2 Dodge A — pounce missed
       if (cat.clips['dodge']) { playCatClip(cat, 'dodge', false); continue; }
     }
     // 10. Close encounter: alternating paw attacks on a ~0.7 s cooldown
     // while an upright opponent is within ~0.9*S and closing.
-    if (Match.state === 'fighting' && cat.state === 'in') {
+    if (Match.state === 'fighting' && cat.state === 'in' && hSpeed0 <= 2.2) {
       const opp = nearestOpponent(cat);
       if (opp) {
         const op = opp.bodies.torso.position;
@@ -12031,6 +12077,7 @@ window.__fwfArena = {
     setTorsoQuat: (name, x, y, z, w) => { const c = findCat(name); if (c) poseCat(c, c.bodies.torso.position.x, c.bodies.torso.position.y, c.bodies.torso.position.z, new CANNON.Quaternion(x, y, z, w)); },
     setTorsoVel: (name, x, y, z) => { const c = findCat(name); if (c) c.bodies.torso.velocity.set(x, y, z); },
     freezeAI: (name) => { const c = findCat(name); if (c) c.ai.nextThink = Infinity; },
+    moveCat: (name, dx, dz, mul) => { const c = findCat(name); if (c) catMove(c, dx, dz, mul || 1); return !!c; },
     unfreezeAI: (name) => { const c = findCat(name); if (c) c.ai.nextThink = 0; },
     loadGLB: (file) => loadCatGLB(file),
     loadGLBFromURL: (url, name) => loadCatGLBFromURL(url, name),
