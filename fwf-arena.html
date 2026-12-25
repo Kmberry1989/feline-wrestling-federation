@@ -609,7 +609,7 @@
     <div class="wiz-step-label">Step 3 of 3 — Pick your cat</div>
     <div id="catList"></div>
     <p class="note" id="wizOpponentNote">Your opponent is chosen automatically.</p>
-    <p class="howto"><b>How to play</b> — drag to walk/run that way · tap a cat to pounce · hold still to charge a throw · stand still to block · WASD G T Space Shift on desktop</p>
+    <p class="howto"><b>How to play</b> — drag to walk/run that way · hold a spot to walk there · tap a cat to pounce · hold near your cat to charge a throw · stand still to block · WASD G T Space Shift on desktop</p>
     <p class="err" id="setupError"></p>
     <div class="wiz-nav"><button id="wizBack3">Back</button></div>
   </div>
@@ -1150,8 +1150,10 @@ const postsGroup = new THREE.Group();
 postsGroup.name = 'ringPosts';
 ringGroup.add(postsGroup);
 const postGeo = new THREE.CylinderGeometry(POST_R, POST_R, POST_TOP, 16);
-const padGeo = new THREE.BoxGeometry(0.24 * S, 0.32 * S, 0.12 * S);
-const tbGeo = new THREE.BoxGeometry(0.07 * S, 0.07 * S, 0.2 * S);
+// Pad sized to the rope-level spacing (0.6 m): height 0.51 m leaves a
+// gap between levels instead of pads clipping through each other
+// (Kyle, Dec 25). Narrower/thinner so the assemblies clear its edges.
+const padGeo = new THREE.BoxGeometry(0.18 * S, 0.17 * S, 0.09 * S);
 // Individual turnbuckle per post per rope level (Kyle, Dec 24): pad +
 // two assemblies (one per adjoining rope) — eye ring on the post, body,
 // hook into the rope end. Pads are climbable (see updateCornerClimb).
@@ -1171,26 +1173,34 @@ for (const c of cornerSigns) {
   // Pads face the ring centre at each rope height.
   ROPE_Y.forEach((y, level) => {
     const pad = new THREE.Mesh(padGeo, M.postPad);
-    pad.position.set(c.x * 0.93, y, c.z * 0.93);
+    pad.position.set(c.x * 0.92, y, c.z * 0.92);
     pad.lookAt(0, y, 0);
     pad.castShadow = true;
     pad.name = 'turnbucklePad';
     postsGroup.add(pad);
-    CORNER_PADS.push({ x: c.x * 0.93, z: c.z * 0.93, topY: y + 0.16 * S, level });
-    // One turnbuckle assembly per adjoining rope at this level.
+    CORNER_PADS.push({ x: c.x * 0.92, z: c.z * 0.92, topY: y + 0.085 * S, level });
+    // One turnbuckle assembly per adjoining rope at this level, sized
+    // and offset so perpendicular assemblies, the pad, and the post
+    // never intersect (Kyle, Dec 25): compact body/eye/hook centred
+    // 0.48 m in from the post along its rope, eye toward the post with
+    // a short link rod to the post surface, hook meeting the rope end
+    // (ropes stop 0.70 m short of the corner). Local +Z = toward post;
+    // rotation flips with the corner sign so eye/hook never swap sides.
     for (const alongX of [true, false]) {
       const tb = new THREE.Group();
       const dirSign = alongX ? Math.sign(c.x) : Math.sign(c.z);
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.035 * S, 0.035 * S, 0.22 * S, 10), M.turnbuckle);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * S, 0.02 * S, 0.11 * S, 10), M.turnbuckle);
       body.rotation.x = Math.PI / 2;
-      const eye = new THREE.Mesh(new THREE.TorusGeometry(0.05 * S, 0.016 * S, 8, 16), M.turnbuckle);
-      eye.position.z = 0.14 * S;
-      const hook = new THREE.Mesh(new THREE.TorusGeometry(0.045 * S, 0.014 * S, 8, 16, Math.PI * 1.4), M.turnbuckle);
-      hook.position.z = -0.15 * S; hook.rotation.z = 0.6;
-      tb.add(body, eye, hook);
+      const eye = new THREE.Mesh(new THREE.TorusGeometry(0.03 * S, 0.011 * S, 8, 16), M.turnbuckle);
+      eye.position.z = 0.065 * S;
+      const hook = new THREE.Mesh(new THREE.TorusGeometry(0.027 * S, 0.01 * S, 8, 16, Math.PI * 1.4), M.turnbuckle);
+      hook.position.z = -0.065 * S; hook.rotation.z = 0.6;
+      const link = new THREE.Mesh(new THREE.CylinderGeometry(0.009 * S, 0.009 * S, 0.07 * S, 8), M.turnbuckle);
+      link.rotation.x = Math.PI / 2; link.position.z = 0.125 * S;
+      tb.add(body, eye, hook, link);
       tb.traverse((o) => { o.castShadow = true; });
-      if (alongX) { tb.position.set(c.x - dirSign * 0.16 * S, y, c.z); tb.rotation.y = Math.PI / 2; }
-      else { tb.position.set(c.x, y, c.z - dirSign * 0.16 * S); }
+      if (alongX) { tb.position.set(c.x - dirSign * 0.16 * S, y, c.z); tb.rotation.y = dirSign * Math.PI / 2; }
+      else { tb.position.set(c.x, y, c.z - dirSign * 0.16 * S); tb.rotation.y = dirSign > 0 ? 0 : Math.PI; }
       tb.name = 'turnbuckle';
       postsGroup.add(tb);
     }
@@ -1209,7 +1219,7 @@ ringGroup.add(ropesGroup);
 const ropes = []; // verlet ropes (Kyle, Dec 24): points + segment meshes
 let ropeMaxDisp = 0; // largest point displacement this frame (test API)
 const ROPE_SEGS = 16;
-const ropeLen = POST_OFFSET * 2;
+const ropeLen = (POST_OFFSET - 0.70) * 2; // rope ends meet the turnbuckle hooks, short of the corner
 const ropeSegGeo = new THREE.CylinderGeometry(0.025 * S, 0.025 * S, ropeLen / ROPE_SEGS, 8);
 for (let hi = 0; hi < ROPE_Y.length; hi++) {
   const y = ROPE_Y[hi];
@@ -1396,9 +1406,9 @@ function updateCornerClimb(dt) {
     const b = cat.bodies.torso, p = b.position;
     cat._onPadTop = false;
     for (const c of cornerSigns) {
-      const dx = c.x * 0.93 - p.x, dz = c.z * 0.93 - p.z;
+      const dx = c.x * 0.92 - p.x, dz = c.z * 0.92 - p.z;
       const d = Math.hypot(dx, dz);
-      const topPadY = ROPE_Y[2] + 0.16 * S;
+      const topPadY = ROPE_Y[2] + 0.085 * S;
       if (d < 0.75 && Math.abs(p.y - (topPadY + 0.575 * CAT_H)) < 0.45) cat._onPadTop = true;
       if (d > 1.45 || d < 0.05) continue;
       const moving = now - (cat.lastMoveAt || 0) < 0.25;
@@ -6535,7 +6545,7 @@ function mpSendGuestInput(dt) {
   let aim = null;
   if (Touch.mode === 'charge') { fx = 0; fz = 0; aim = { x: +Touch.aimX.toFixed(3), z: +Touch.aimZ.toFixed(3) }; }
   else if (Math.hypot(fx, fz) > 0.01) { const l = Math.hypot(fx, fz); fx /= l; fz /= l; mag = isBlocking(player) ? 0.35 : 1; }
-  else if (Touch.mode === 'move' && Touch.moveMag > 0.02) {
+  else if ((Touch.mode === 'move' || Touch.mode === 'holdmove') && Touch.moveMag > 0.02) {
     fx = Touch.moveX; fz = Touch.moveZ;
     mag = (0.18 + 0.82 * Math.pow(Touch.moveMag, 1.3)) * (isBlocking(player) ? 0.35 : 1);
   }
@@ -6945,7 +6955,11 @@ function dynCamTrigger(kind, cat, target, dur = 1.2, pos = null) {
   if (!DynCam.enabled || Entrance.active) return false;
   if (typeof Segment !== 'undefined' && Segment.active) return false;
   if (Match.state !== 'fighting' && kind !== 'ko') return false;
-  if (typeof Touch !== 'undefined' && Touch.mode === 'charge') return false; // never during charge/aim
+  // Never cut while the player is giving input (Kyle, Dec 25): a cut
+  // rotates the view mid-drag/hold and the screen direction the player
+  // is holding stops meaning what it meant when they pressed.
+  if (typeof Touch !== 'undefined' && Touch.pointerId !== null) return false;
+  if (typeof keys !== 'undefined' && (keys['KeyW'] || keys['KeyA'] || keys['KeyS'] || keys['KeyD'])) return false;
   const now = performance.now() / 1000;
   if (DynCam.kind && kind !== 'impact' && kind !== 'ko' && kind !== 'pin') return false;
   // Outside the ring the broadcast angle holds steady (Kyle, Dec 14):
@@ -7048,11 +7062,11 @@ function playerHeadingLead(dt) {
     const v = player.bodies.torso.velocity;
     const spd = Math.hypot(v.x, v.z);
     if (spd > 0.4) {
-      const mag = Math.min(2.3, 0.55 + spd * 0.3); // ~2.3 m look-ahead at full speed
+      const mag = Math.min(1.4, 0.35 + spd * 0.18); // gentler look-ahead (Kyle, Dec 25)
       goal.set(v.x / spd * mag, 0, v.z / spd * mag);
     }
   }
-  const k = 1 - Math.exp(-dt * 2.4);
+  const k = 1 - Math.exp(-dt * 1.6);
   CamAnchor.lead.lerp(goal, k);
   if (CamAnchor.lead.lengthSq() < 0.0004) CamAnchor.lead.set(0, 0, 0);
   return CamAnchor.lead;
@@ -7089,7 +7103,10 @@ function updateCameraFollow(dt) {
     CamAnchor.baseGoal.y,
     clampG(CamAnchor.baseGoal.z + lead.z, 6.9)
   );
-  const k = 1 - Math.exp(-dt * 1.15); // slow ease — no whipping
+  // Slower still while the player is holding input, so the frame does
+  // not slide under their finger mid-drag/hold (Kyle, Dec 25).
+  const inputHeld = typeof Touch !== 'undefined' && Touch.pointerId !== null;
+  const k = 1 - Math.exp(-dt * (inputHeld ? 0.7 : 1.15)); // slow ease — no whipping
   const prevTgt = CamAnchor.tgt.clone();
   CamAnchor.tgt.lerp(CamAnchor.goal, k);
   CamAnchor.pos.copy(CAM_HOME).add(
@@ -9537,7 +9554,7 @@ window.addEventListener('keyup', (e) => {
 // moving at reduced speed). AI cats keep their own timed block.
 function playerMoveInputActive() {
   if (keys['KeyW'] || keys['KeyA'] || keys['KeyS'] || keys['KeyD']) return true;
-  if (Touch.mode === 'move' && Touch.moveMag > 0.05) return true;
+  if ((Touch.mode === 'move' || Touch.mode === 'holdmove') && Touch.moveMag > 0.05) return true;
   if (Hub.active && Hub.moveOverride) return true;
   return false;
 }
@@ -9633,7 +9650,7 @@ function updatePlayer(dt) {
   } else if (len > 0.01) {
     catMove(player, fx / len, fz / len, isBlocking(player) ? 0.35 : 1);
     player.lastMoveDir.set(fx / len, 0, fz / len);
-  } else if (Touch.mode === 'move' && Touch.moveMag > 0.02) {
+  } else if ((Touch.mode === 'move' || Touch.mode === 'holdmove') && Touch.moveMag > 0.02) {
     // Screen-direction walk/run (Kyle, Dec 24): the drag vector on screen
     // IS the heading — no pulling on the cat, no elastic lag. Direction
     // applies instantly; facing turns tight to it (updateFacing aim lock).
@@ -9658,7 +9675,9 @@ function updatePlayer(dt) {
 //    drag distance (joystick base + nub shown while dragging). Dragging
 //    while holding a grabbed opponent just carries them.
 //  - Tap (quick, on an opponent): pounce at that cat.
-//  - Hold still > 250 ms (anywhere): charge a throw (power meter fills;
+//  - Hold a spot away from your cat: walk/run there, facing it, stop
+//    on arrival or release; moving the finger re-targets (Kyle, Dec 25).
+//  - Hold still near your cat / on a foe / while grabbing: charge a throw (power meter fills;
 //    auto-grabs a nearby opponent). Drag to aim, release to throw.
 //    Sweet-spot band 0.65–0.90 = full power; early = weak; past the band
 //    = fumble (weak throw + 0.8 s stagger). Not holding anyone = power
@@ -9668,14 +9687,19 @@ function updatePlayer(dt) {
 //    The bottom of the screen stays clean — no on-screen buttons.
 const Touch = {
   pointerId: null,
-  mode: 'none',        // 'none' | 'move' | 'charge'
+  mode: 'none',        // 'none' | 'move' | 'holdmove' | 'charge'
   startX: 0, startY: 0, startT: 0,
   lastX: 0, lastY: 0,
   chargeStart: 0, power: 0,
   aimX: 1, aimZ: 0,
   moveX: 0, moveZ: 0, moveMag: 0,
   baseX: 0, baseY: 0,
+  targetX: 0, targetZ: 0,   // hold-to-move world target (Kyle, Dec 25)
+  holdKind: null,           // decided once per press: 'holdmove' | 'charge'
+  frameFwd: null, frameRight: null, // input frame locked at press (Kyle, Dec 25)
 };
+const HOLD_MOVE_MS = 140;   // hold a spot this long to start walking there
+const HOLD_CHARGE_R = 1.6;  // hold within this of your cat (or on a foe / while grabbing) to charge instead
 const CHARGE_MS = 450;          // stationary hold only — a drag never becomes a charge          // hold still this long to start charging
 const CHARGE_FULL_MS = 1200;    // power reaches 1.0
 const SWEET_LO = 0.65, SWEET_HI = 0.90;
@@ -9777,11 +9801,19 @@ function flashPerfect() {
   perfectTimer = setTimeout(() => el.classList.remove('on'), 600);
 }
 function screenToWorldDir(dx, dy) {
-  // Screen drag -> world direction, camera-relative (like WASD).
-  const fwd = new THREE.Vector3();
-  camera.getWorldDirection(fwd);
-  fwd.y = 0; fwd.normalize();
-  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+  // Screen drag -> world direction, camera-relative (like WASD). While a
+  // press is active the frame locked at pointerdown is used, so camera
+  // pan/cuts mid-drag cannot rotate what the held direction means
+  // (Kyle, Dec 25).
+  let fwd, right;
+  if (Touch.pointerId !== null && Touch.frameFwd) {
+    fwd = Touch.frameFwd; right = Touch.frameRight;
+  } else {
+    fwd = new THREE.Vector3();
+    camera.getWorldDirection(fwd);
+    fwd.y = 0; fwd.normalize();
+    right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+  }
   const wx = right.x * dx + fwd.x * -dy;
   const wz = right.z * dx + fwd.z * -dy;
   const len = Math.hypot(wx, wz) || 1;
@@ -9912,6 +9944,75 @@ function hideJoystick() {
   document.getElementById('joyBase').style.display = 'none';
   document.getElementById('joyNub').style.display = 'none';
 }
+
+// Hold-to-move (Kyle, Dec 25): holding a spot on screen walks/runs the
+// cat to that ground point, facing it, stopping on arrival or release.
+// Reconciled with charge: holding near your own cat, on an opponent, or
+// while grabbing a foe charges a throw instead — the throw gestures
+// keep their meaning, empty ground means "go there".
+const holdMarker = new THREE.Mesh(
+  new THREE.RingGeometry(0.22 * S, 0.3 * S, 32),
+  new THREE.MeshBasicMaterial({ color: 0x51ff7a, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+);
+holdMarker.rotation.x = -Math.PI / 2;
+holdMarker.visible = false;
+scene.add(holdMarker);
+function screenToGround(x, y) {
+  const p = playerCat();
+  if (!p) return null;
+  const baseY = p.bodies.torso.position.y - 0.575 * CAT_H;
+  const ndc = new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const out = new THREE.Vector3();
+  const hit = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -baseY), out);
+  return hit ? { x: out.x, z: out.z, y: baseY } : null;
+}
+function decideHoldKind() {
+  const p = playerCat();
+  if (!p || p.grabbing) return 'charge';
+  if (catAtScreen(Touch.startX, Touch.startY)) return 'charge'; // holding a foe = charge/pounce territory
+  // Holding on/near your own cat on screen charges too — the ground ray
+  // through the cat's body lands well behind it, so screen distance is
+  // the honest "near my cat" test.
+  const pv = new THREE.Vector3(p.bodies.torso.position.x, p.bodies.torso.position.y, p.bodies.torso.position.z).project(camera);
+  const psx = (pv.x + 1) / 2 * window.innerWidth, psy = (1 - pv.y) / 2 * window.innerHeight;
+  if (Math.hypot(psx - Touch.startX, psy - Touch.startY) < 80) return 'charge';
+  const g = screenToGround(Touch.startX, Touch.startY);
+  if (!g) return 'charge';
+  const t = p.bodies.torso.position;
+  return Math.hypot(g.x - t.x, g.z - t.z) > HOLD_CHARGE_R ? 'holdmove' : 'charge';
+}
+function clampHoldTarget(g) {
+  // Horizon taps ray-cast far past the arena; keep the target inside
+  // the playable space (hub sets sprawl, so no clamp there).
+  if (Hub.active) return g;
+  const b = currentEnv === 'arena' ? { x: 10.8, z: 10.8 } : envBounds();
+  g.x = Math.max(currentEnv === 'arena' ? -13 : -b.x, Math.min(b.x, g.x));
+  g.z = Math.max(-b.z, Math.min(b.z, g.z));
+  return g;
+}
+function beginHoldMove() {
+  const g = clampHoldTarget(screenToGround(Touch.lastX, Touch.lastY) || { x: 0, z: 0, y: 0 });
+  Touch.mode = 'holdmove';
+  Touch.targetX = g.x; Touch.targetZ = g.z;
+  holdMarker.position.set(g.x, g.y + 0.04, g.z);
+  holdMarker.visible = true;
+}
+function updateHoldMove() {
+  const p = playerCat();
+  if (!p) { Touch.moveMag = 0; return; }
+  const t = p.bodies.torso.position;
+  const dx = Touch.targetX - t.x, dz = Touch.targetZ - t.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.35) { Touch.moveMag = 0; return; } // arrived — stand (auto-block can take over)
+  Touch.moveX = dx / dist; Touch.moveZ = dz / dist;
+  Touch.moveMag = Math.max(0.25, Math.min(1, (dist - 0.35) / 3)); // run far, walk the last stretch
+}
+function endHoldMove() {
+  Touch.mode = 'none'; Touch.moveMag = 0;
+  holdMarker.visible = false;
+  hideJoystick(); aimArrow.visible = false;
+}
 function onCanvasPointerDown(e) {
   if (Touch.pointerId !== null) return; // extra fingers ignored (no two-finger block)
   if (Match.state !== 'fighting' && !Hub.active) return;
@@ -9922,6 +10023,15 @@ function onCanvasPointerDown(e) {
   Touch.startT = performance.now();
   Touch.moveX = 0; Touch.moveZ = 0; Touch.moveMag = 0;
   Touch.baseX = e.clientX; Touch.baseY = e.clientY;
+  Touch.holdKind = null;
+  // Lock the screen->world input frame for this whole press, and let
+  // any dynamic cut already running blend out instead of rotating the
+  // view under the player's finger (Kyle, Dec 25).
+  const fwd = new THREE.Vector3();
+  camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+  Touch.frameFwd = fwd;
+  Touch.frameRight = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+  if (typeof DynCam !== 'undefined' && DynCam.kind) DynCam.t = Math.max(DynCam.t, DynCam.dur - 0.35);
 }
 function onCanvasPointerMove(e) {
   if (e.pointerId !== Touch.pointerId) return;
@@ -9934,12 +10044,18 @@ function onCanvasPointerMove(e) {
     if (dist > JOY_PX) {
       Touch.mode = 'move';
       showJoystick(Touch.startX, Touch.startY);
-    } else if (held > CHARGE_MS) {
-      beginCharge(); // hold still anywhere charges
+    } else if (held > HOLD_MOVE_MS) {
+      if (!Touch.holdKind) Touch.holdKind = decideHoldKind();
+      if (Touch.holdKind === 'holdmove') beginHoldMove();
+      else if (held > CHARGE_MS) beginCharge();
     }
   }
   if (Touch.mode === 'move') {
     moveJoystick(e.clientX, e.clientY); // sets direction + magnitude
+  } else if (Touch.mode === 'holdmove') {
+    const g0 = screenToGround(e.clientX, e.clientY); // finger moved: re-target the spot
+    const g = g0 && clampHoldTarget(g0);
+    if (g) { Touch.targetX = g.x; Touch.targetZ = g.z; holdMarker.position.set(g.x, g.y + 0.04, g.z); }
   } else if (Touch.mode === 'charge') {
     // Drag to aim: the drag direction is the throw direction.
     const adx = e.clientX - Touch.baseX, ady = e.clientY - Touch.baseY;
@@ -9957,6 +10073,7 @@ function onCanvasPointerUp(e) {
   Touch.pointerId = null;
   if (Match.state !== 'fighting' && !Hub.active) { Touch.mode = 'none'; Touch.moveMag = 0; hideJoystick(); return; }
   if (mode === 'charge') { endCharge(false); return; }
+  if (mode === 'holdmove') { endHoldMove(); return; }
   if (mode === 'move') {
     // Drag was just the joystick (carrying a grabbed foe included) —
     // releasing it does nothing else. No flick/toss/shove on release.
@@ -9978,6 +10095,7 @@ function onCanvasPointerCancel(e) {
   Touch.pointerId = null;
   Touch.mode = 'none';
   Touch.moveMag = 0;
+  holdMarker.visible = false;
   hideJoystick();
   if (wasCharge) { stopChargeSound(); updatePowerMeter(); aimArrow.visible = false; }
 }
@@ -9995,8 +10113,13 @@ function updateTouch(dt) {
   if (Touch.pointerId !== null && Touch.mode === 'none') {
     const held = performance.now() - Touch.startT;
     const dist = Math.hypot(Touch.lastX - Touch.startX, Touch.lastY - Touch.startY);
-    if (held > CHARGE_MS && dist <= JOY_PX) beginCharge(); // hold still anywhere
+    if (held > HOLD_MOVE_MS && dist <= JOY_PX) {
+      if (!Touch.holdKind) Touch.holdKind = decideHoldKind();
+      if (Touch.holdKind === 'holdmove') beginHoldMove();
+      else if (held > CHARGE_MS) beginCharge(); // hold near cat / on foe / grabbing
+    }
   }
+  if (Touch.mode === 'holdmove') updateHoldMove();
   if (Touch.mode === 'charge') {
     Touch.power = chargePower();
     if (!Touch._sweetCued && Touch.power >= SWEET_LO && Touch.power <= SWEET_HI) {
@@ -12637,6 +12760,8 @@ window.__fwfArena = {
     pounce: (name) => doPounce(findCat(name)),
     touchState: () => ({ mode: Touch.mode, power: Math.round(Touch.power * 100) / 100, aim: [Touch.aimX, Touch.aimZ],
       move: [Touch.moveX, Touch.moveZ], moveMag: Math.round(Touch.moveMag * 100) / 100,
+      target: [Math.round(Touch.targetX * 100) / 100, Math.round(Touch.targetZ * 100) / 100], holdKind: Touch.holdKind,
+      frameFwd: Touch.frameFwd ? [Math.round(Touch.frameFwd.x * 1000) / 1000, Math.round(Touch.frameFwd.z * 1000) / 1000] : null,
       base: [Touch.baseX, Touch.baseY], lastAttackPitch,
       beatPitch: Math.round(beatPitch() * 1000) / 1000,
       chargePitch: { perfect: chargePitch(0.75, true), sweet: chargePitch(0.75, false),

@@ -404,11 +404,31 @@ function buildArena() {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * S, 0.05 * S, POST_TOP, 16), steelM);
     post.position.set(cx, POST_TOP / 2, cz); post.castShadow = true; g.add(post);
     for (const y of ROPE_Y) {
-      const pad = box(g, 0.22 * S, 0.3 * S, 0.1 * S, cx * 0.93, y, cz * 0.93, padM);
+      // Same pad size/offset + turnbuckle assemblies as the game
+      // (Kyle, Dec 25): pads clear each other between levels,
+      // perpendicular assemblies clear each other and the pad.
+      const pad = box(g, 0.18 * S, 0.17 * S, 0.09 * S, cx * 0.92, y, cz * 0.92, padM);
       pad.lookAt(0, y, 0);
+      for (const alongX of [true, false]) {
+        const dirSign = alongX ? Math.sign(cx) : Math.sign(cz);
+        const tb = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * S, 0.02 * S, 0.11 * S, 10), steelM);
+        body.rotation.x = Math.PI / 2;
+        const eye = new THREE.Mesh(new THREE.TorusGeometry(0.03 * S, 0.011 * S, 8, 16), steelM);
+        eye.position.z = 0.065 * S;
+        const hook = new THREE.Mesh(new THREE.TorusGeometry(0.027 * S, 0.01 * S, 8, 16, Math.PI * 1.4), steelM);
+        hook.position.z = -0.065 * S; hook.rotation.z = 0.6;
+        const link = new THREE.Mesh(new THREE.CylinderGeometry(0.009 * S, 0.009 * S, 0.07 * S, 8), steelM);
+        link.rotation.x = Math.PI / 2; link.position.z = 0.125 * S;
+        tb.add(body, eye, hook, link);
+        tb.traverse(o => { o.castShadow = true; });
+        if (alongX) { tb.position.set(cx - dirSign * 0.16 * S, y, cz); tb.rotation.y = dirSign * Math.PI / 2; }
+        else { tb.position.set(cx, y, cz - dirSign * 0.16 * S); tb.rotation.y = dirSign > 0 ? 0 : Math.PI; }
+        g.add(tb);
+      }
     }
   }
-  const ropeLen = POST_OFFSET * 2;
+  const ropeLen = (POST_OFFSET - 0.70) * 2; // ends meet turnbuckle hooks, as in game
   for (const y of ROPE_Y) for (const side of [0, 1, 2, 3]) {
     const alongX = side < 2;
     const fixed = (side === 0 || side === 2) ? POST_OFFSET : -POST_OFFSET;
