@@ -298,3 +298,17 @@ either; boundary is counters/walls or fence; pin/KO rules unchanged.
 Hub: kitchen door off the backstage corridor (north, hall to the
 kitchen's SW corner), garden gate out of the parking lot (west); both
 walkable with breakable props. Environment viewer has Kitchen + Garden.
+
+Exported concept meshes (Kyle, Dec 25): `assets/meshes/mesh-<name>.glb`
+(38 objects from his concept images, decimated, 512 WebP textures, Draco)
+integrated across arena/barricade/truss/mixer, backstage (lockers, bench,
+doors, dumpster, studio lights, bins, cones, crates, chairs), kitchen
+(oven, fridge, sink, island, cabinets, kettle, mug, window, curtains,
+clock, pendants), garden (birdbath, fence, stepping stones, slat table,
+tray). Garden plants via `assets/plants/plant-{tree,rose-bush,sunflower,
+hanging-basket,flower-bed,hedge}.glb`, all enabled in manifest.json.
+Every mesh GLB has `whole` + `piece_01..N` (split chunks): destructible
+props break into their own polygon pieces on a flying-cat impact
+(thresholds by impact speed; chairs flatten first). Skipped: gibberish
+crate, black backdrop (grey curtain stays), unidentified loop, cardboard
+fragments. Procedural versions remain as load fallback.

@@ -74,6 +74,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 // FWF Environment Viewer — standalone recreation of the game environments
 // for inspection. Dimensions/materials copied from fwf-arena.html
@@ -1055,6 +1057,74 @@ for (const [id, env] of Object.entries(ENVS)) {
   groups[id].visible = false;
   scene.add(groups[id]);
 }
+
+// Exported concept meshes (Kyle, Dec 25) — same GLBs as the game, whole only
+// here (viewer has no destructibles; game breaks them into piece_* chunks).
+{
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader();
+  draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+  loader.setDRACOLoader(draco);
+  const cache = {};
+  const decor = (env, name, dims, x, y, z, ry = 0, tint) => {
+    cache[name] = cache[name] || new Promise((res) =>
+      loader.load(`assets/meshes/mesh-${name}.glb`, (g) => res(g.scene), undefined, () => res(null)));
+    cache[name].then((tpl) => {
+      if (!tpl) return;
+      const whole = tpl.getObjectByName('whole') || tpl;
+      const box = new THREE.Box3().setFromObject(whole);
+      const size = box.getSize(new THREE.Vector3());
+      const clone = whole.clone(true);
+      clone.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true;
+        o.material = o.material.clone(); o.material.side = THREE.DoubleSide;
+        if (tint) o.material.color.set(tint); } });
+      const inner = new THREE.Group(); inner.add(clone);
+      inner.scale.set(dims[0] / size.x, dims[1] / size.y, dims[2] / size.z);
+      inner.position.set(-(box.min.x + size.x / 2) * inner.scale.x,
+        -box.min.y * inner.scale.y, -(box.min.z + size.z / 2) * inner.scale.z);
+      const grp = new THREE.Group(); grp.add(inner);
+      grp.position.set(x, y, z); grp.rotation.y = ry;
+      groups[env].add(grp);
+    });
+  };
+  const D = 11.1, gapHalf = 2.25, segLen = (D * 2 - gapHalf * 2) / 2;
+  for (const sgn of [1, -1]) for (let i = 0; i < 3; i++) {
+    const along = gapHalf + segLen * (i + 0.5) / 3;
+    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], sgn * along, 0, D, 0);
+    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], sgn * along, 0, -D, Math.PI);
+    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], D, 0, sgn * along, Math.PI / 2);
+    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], -D, 0, sgn * along, -Math.PI / 2);
+  }
+  decor('arena', 'truss', [23.5, 13.5, 0.9], -40.05, 0.4, 0, Math.PI / 2);
+  decor('arena', 'mixer', [3.4, 1.2, 2.3], 0, 3.0, 16.5, Math.PI);
+  decor('interview', 'studio-light', [1.7, 3.6, 1.7], -4.6, 0, 2.2, 0.5);
+  decor('interview', 'softbox', [1.5, 3.6, 1.5], 4.6, 0, 2.2, -0.5);
+  decor('corridor', 'door', [1.7, 3.6, 0.4], -2.5, 0, -3.32, 0);
+  decor('corridor', 'door', [1.7, 3.6, 0.4], 6.5, 0, -3.32, 0);
+  decor('corridor', 'wheeled-bin', [1.15, 1.9, 1.15], 9.6, 0, -2.6, 0);
+  for (let i = 0; i < 3; i++) decor('locker', 'lockers', [4.8, 4.4, 1.15], -4.8 + i * 4.8, 0, -3.55, 0);
+  decor('locker', 'bench', [7, 1.0, 0.95], 0, 0, -1.7, 0);
+  decor('parking', 'dumpster', [4.6, 2.55, 2.6], 4.2, 0, -3.4, 0);
+  decor('parking', 'wheeled-bin', [1.15, 1.9, 1.15], 7.3, 0, -0.9, 0);
+  decor('kitchen', 'oven', [2.6, 3.35, 2.2], 4.6, 0, -4.55, 0);
+  decor('kitchen', 'fridge', [2.35, 4.7, 2.05], 7.45, 0, -5.4, 0);
+  decor('kitchen', 'sink', [2.2, 1.15, 1.85], -3.2, 1.5, -5.95, 0);
+  decor('kitchen', 'island-wood', [4.75, 1.58, 2.55], 0, 0, 0, 0);
+  decor('kitchen', 'cabinets', [7, 2.0, 0.95], 3.8, 3.9, -6.1, 0);
+  decor('kitchen', 'kettle', [0.85, 0.95, 0.85], 4.35, 3.36, -4.8, 0.4);
+  decor('kitchen', 'curtains', [5.8, 4.7, 0.55], -2.5, 2.2, -6.15, 0);
+  decor('kitchen', 'window', [2.5, 4.5, 0.35], -5.9, 2.35, -6.32, 0);
+  decor('garden', 'tree', [4.8, 7.8, 4.8], -6.8, 0, -4.4, 0);
+  decor('garden', 'birdbath', [1.95, 1.58, 1.95], 5.4, 0, -3.1, 0);
+  decor('garden', 'rose-bush', [1.4, 1.35, 1.4], 7.9, 0, -5.3, 0);
+  decor('garden', 'rose-bush', [1.4, 1.35, 1.4], -7.9, 0, 5.3, 1.3);
+  decor('garden', 'sunflower', [1.15, 2.8, 0.75], 6.9, 0, -5.2, -0.5);
+  decor('garden', 'hedge', [2.45, 1.4, 1.15], 8.15, 0, 0, Math.PI / 2, 0x7fb35a);
+  decor('garden', 'slat-table', [2.9, 1.45, 1.75], -5.6, 0, 3.1, 0.25);
+  for (const zz of [-6.42, 6.42]) for (let i = 0; i < 5; i++)
+    decor('garden', 'fence', [3.1, 2.4, 0.35], -6.2 + i * 3.1, 0, zz, zz < 0 ? 0 : Math.PI);
+}
+
 let current = 'arena';
 let bright = false, labelsOn = false;
 

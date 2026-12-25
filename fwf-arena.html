@@ -2646,16 +2646,20 @@ function _propCollide(prop) {
     // a huge hit smashes straight through, and the next hit breaks it.
     const flying0 = (cat.thrownAt >= 0 && performance.now() / 1000 - cat.thrownAt < 2) ||
       (cat.pounceAt > 0 && performance.now() / 1000 - cat.pounceAt < 0.9);
-    if (prop.flattenable && !prop.flat && impact >= 2.4 && (flying0 || impact >= 3.6) && impact < 13) {
+    // A cat flying into a prop destroys it (Kyle, Dec 25): contact-normal
+    // impact under-reads a ragdoll hit, so flying cats count their speed.
+    const catSpeed = e.body.velocity.length();
+    const impactEff = flying0 ? Math.max(impact, catSpeed * 0.55) : impact;
+    if (prop.flattenable && !prop.flat && impactEff >= 2.4 && (flying0 || impactEff >= 3.6) && impactEff < 13) {
       flattenProp(prop); return;
     }
-    if (prop.tippable && !prop.fallen && impact >= 3.0 && (flying0 || impact >= 5.0) && impact < 14) {
+    if (prop.tippable && !prop.fallen && impactEff >= 3.0 && (flying0 || impactEff >= 5.0) && impactEff < 14) {
       tipProp(prop, e.body.velocity); return;
     }
     const now = performance.now() / 1000;
     const flying = (cat.thrownAt >= 0 && now - cat.thrownAt < 2) || (cat.pounceAt > 0 && now - cat.pounceAt < 0.9);
-    if (impact < prop.threshold) return;
-    if (!flying && impact < prop.hard) return; // a walking cat just bumps it
+    if (impactEff < prop.threshold) return;
+    if (!flying && impactEff < prop.hard) return; // a walking cat just bumps it
     const v = e.body.velocity;
     const dir = new CANNON.Vec3(v.x, 0, v.z);
     if (dir.lengthSquared() < 0.01) dir.set(1, 0, 0);
@@ -2776,6 +2780,10 @@ function updateDestructibles(dt) {
       prop._anim.t += dt;
       const k = Math.min(1, prop._anim.t / prop._anim.dur);
       const ease = 1 - Math.pow(1 - k, 3);
+      if (prop._anim.kind === 'flatten') {
+        const mw = prop.group.getObjectByName('meshWhole');
+        if (mw) { mw.scale.y = 1 - 0.82 * ease; mw.rotation.x = 0.35 * ease; }
+      }
       if (prop._anim.kind === 'flatten' && prop.flatParts) {
         for (const fp of prop.flatParts) {
           fp.obj.position.set(
@@ -2869,6 +2877,8 @@ function resetDestructibles() {
       prop.flat = false; prop.fallen = false; prop._anim = null;
       prop.threshold = prop._threshold0; prop.hard = prop._hard0;
       prop.group.rotation.z = 0;
+      { const mw = prop.group.getObjectByName('meshWhole');
+        if (mw) { mw.scale.y = 1; mw.rotation.x = 0; } }
       if (prop.flatParts) for (const fp of prop.flatParts) {
         fp.obj.position.set(fp.p0[0], fp.p0[1], fp.p0[2]);
         fp.obj.rotation.set(fp.r0[0], fp.r0[1], fp.r0[2]);
@@ -3420,6 +3430,14 @@ function _stemTo(g, x0, y0, z0, x1, y1, z1, r = 0.025) {
   m.castShadow = true; g.add(m); return m;
 }
 const _plantGLTF = new GLTFLoader();
+{ const _pd = new DRACOLoader();
+  _pd.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+  _plantGLTF.setDRACOLoader(_pd); }
+const PLANT_FIT = { // dims [w,h,d] matching procedural plants; hedge tinted green (mesh reads autumn-brown)
+  'tree': { dims: [4.8, 7.8, 4.8] }, 'rose-bush': { dims: [1.4, 1.35, 1.4] },
+  'flower-bed': { dims: [2.35, 1.1, 1.3] }, 'hedge': { dims: [2.45, 1.4, 1.15], tint: 0x7fb35a },
+  'sunflower': { dims: [1.15, 2.8, 0.75] }, 'hanging-basket': { dims: [1.2, 1.75, 1.05], baseY: -0.88 },
+};
 const PLANT_SLOTS = {}; // name -> loaded whole template or null
 function plantSlot(name, group) {
   // Swap procedural children for GLB `whole` when the slot file exists.
@@ -3435,12 +3453,20 @@ function plantSlot(name, group) {
   fetch('assets/plants/manifest.json').then(r => r.ok ? r.json() : { enabled: [] })
     .then(man => { if (!(man.enabled || []).includes(name)) { PLANT_SLOTS[name] = null; return; }
   _plantGLTF.load(`assets/plants/plant-${name}.glb`, (gltf) => {
-    let whole = gltf.scene.getObjectByName('whole') || gltf.scene;
-    whole.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    PLANT_SLOTS[name] = whole;
-    document.querySelectorAll(`[data-plant-slot="${name}"]`);
+    const spec = PLANT_FIT[name] || { dims: [1.5, 1.5, 1.5] };
+    const fit = fitMeshWhole(gltf.scene, spec.dims, spec);
+    PLANT_SLOTS[name] = fit.group;
     for (const grp of (PLANT_SLOT_GROUPS[name] || [])) {
-      if (!grp.userData.glbApplied) { grp.userData.glbApplied = true; grp.clear(); grp.add(whole.clone(true)); }
+      if (!grp.userData.glbApplied) {
+        grp.userData.glbApplied = true; grp.clear(); grp.add(fit.group.clone(true));
+        // Destructible plants break into their own mesh pieces (Kyle, Dec 25).
+        const prop = DESTRUCTIBLES.find((pr) => pr.group === grp);
+        if (prop && !prop.broken) {
+          const pieces = meshPieceDefs(gltf.scene, fit, spec);
+          if (pieces.length) prop.pieces = pieces;
+          if (name === 'tree') { prop.shakeOnly = false; prop.threshold = 7; prop._threshold0 = 7; prop.hard = 11; prop._hard0 = 11; }
+        }
+      }
     }
   }, undefined, () => { PLANT_SLOTS[name] = null; }); }).catch(() => { PLANT_SLOTS[name] = null; });
   (PLANT_SLOT_GROUPS[name] = PLANT_SLOT_GROUPS[name] || []).push(group);
@@ -11317,7 +11343,7 @@ SEGMENT_SETS.parking = buildParkingSet();
 // own set; these are extra copies. Same break system (whole hides,
 // pieces launch + fade, round-2 break sounds via playSfx slots).
 function setProp(set, id, name, x, y, z, rotY, group, pieces, bodyH, bodyY, sound, burst, extra = {}) {
-  const prop = { id, name, set, broken: false, pieces, sound, burst, burstN: 18,
+  const prop = { id, name, set, broken: false, pieces, sound, burst, burstN: 18, bodyY,
     threshold: 2.5, hard: 5, rotY, group,
     pos: new THREE.Vector3(set.origin.x + x, y, set.origin.z + z), ...extra };
   prop.quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
@@ -12431,6 +12457,295 @@ window.addEventListener('resize', () => {
 });
 
 // Debug / verification handle (used by the headless probe).
+// ============================================================================
+// Exported concept meshes (Kyle, Dec 25): his concept-image objects integrated
+// across garden / ringside+backstage / kitchen. Each GLB carries `whole` +
+// piece_01..N (mesh split into chunks) so destructibility is real geometry:
+// a cat flying into a prop swaps the whole for its own polygon pieces, which
+// launch with physics (thresholds by impact speed, see _propCollide).
+// Procedural versions stay as fallback until a mesh loads (and if it fails).
+// ============================================================================
+const _meshLoader = new GLTFLoader();
+{
+  const _draco = new DRACOLoader();
+  _draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+  _meshLoader.setDRACOLoader(_draco);
+}
+const MESH_TEMPLATES = {};   // name -> Promise<scene|null>
+const MESH_LOADED = {};      // name -> true once applied somewhere
+function loadMeshTemplate(name) {
+  if (!MESH_TEMPLATES[name]) {
+    MESH_TEMPLATES[name] = new Promise((resolve) => {
+      _meshLoader.load(`assets/meshes/mesh-${name}.glb`,
+        (g) => resolve(g.scene), undefined, () => resolve(null));
+    });
+  }
+  return MESH_TEMPLATES[name];
+}
+// Fit a template's `whole` into dims [w,h,d] (non-uniform), centred on x/z,
+// base at y=0 (or baseY offset). Returns {group, scale, offset, size}.
+function fitMeshWhole(tpl, dims, opts = {}) {
+  const whole = tpl.getObjectByName('whole') || tpl;
+  const box = new THREE.Box3().setFromObject(whole);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = new THREE.Vector3(dims[0] / size.x, dims[1] / size.y, dims[2] / size.z);
+  const offset = new THREE.Vector3(
+    -(box.min.x + size.x / 2) * scale.x,
+    -box.min.y * scale.y + (opts.baseY || 0),
+    -(box.min.z + size.z / 2) * scale.z);
+  const clone = whole.clone(true);
+  clone.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true; o.receiveShadow = true;
+      o.material = o.material.clone();
+      o.material.side = THREE.DoubleSide;
+      if (opts.tint) o.material.color.set(opts.tint);
+    }
+  });
+  const inner = new THREE.Group();
+  inner.add(clone);
+  inner.scale.copy(scale);
+  inner.position.copy(offset);
+  const group = new THREE.Group();
+  group.name = 'meshWhole';
+  group.add(inner);
+  if (opts.rotY) group.rotation.y = opts.rotY;
+  return { group, scale, offset };
+}
+// Piece defs from the template's piece_* nodes, transformed like the whole.
+function meshPieceDefs(tpl, fit, opts = {}) {
+  const defs = [];
+  tpl.traverse((o) => {
+    if (!o.isMesh || !/^piece_/.test(o.name)) return;
+    const geo = o.geometry.clone();
+    const m = new THREE.Matrix4().makeScale(fit.scale.x, fit.scale.y, fit.scale.z);
+    geo.applyMatrix4(m);
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox, sz = bb.getSize(new THREE.Vector3());
+    const centre = bb.getCenter(new THREE.Vector3());
+    const off = new THREE.Vector3(
+      o.position.x * fit.scale.x + fit.offset.x,
+      o.position.y * fit.scale.y + fit.offset.y,
+      o.position.z * fit.scale.z + fit.offset.z);
+    if (opts.rotY) { // pieces spawn in prop-local space; bake the yaw in
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), opts.rotY);
+      geo.applyQuaternion(q);
+      off.applyQuaternion(q);
+      geo.computeBoundingBox();
+      const s2 = geo.boundingBox.getSize(new THREE.Vector3());
+      sz.copy(s2);
+    }
+    const mat = o.material.clone();
+    mat.side = THREE.DoubleSide;
+    if (opts.tint) mat.color.set(opts.tint);
+    const vol = Math.max(0.001, sz.x * sz.y * sz.z);
+    defs.push({ geo, mat, off: off.toArray(), shape: 'box',
+      h: [Math.max(0.03, sz.x / 2), Math.max(0.03, sz.y / 2), Math.max(0.03, sz.z / 2)],
+      mass: Math.min(1.2, 0.08 + vol * 0.55), damp: opts.damp ?? 0.12, adamp: 0.25 });
+  });
+  return defs;
+}
+// Swap an existing destructible prop's whole + pieces for the mesh version.
+// Flattenable chairs keep flatten (mesh squashes) then break into mesh pieces.
+function meshifyProp(prop, name, dims, opts = {}) {
+  if (!prop) return;
+  loadMeshTemplate(name).then((tpl) => {
+    if (!tpl || prop.broken) return;
+    const fit = fitMeshWhole(tpl, dims, opts);
+    for (const child of [...prop.group.children]) {
+      if (child.isLight) continue;
+      prop.group.remove(child);
+    }
+    prop.group.add(fit.group);
+    const pieces = meshPieceDefs(tpl, fit, opts);
+    if (pieces.length) prop.pieces = pieces;
+    if (opts.threshold) { prop.threshold = opts.threshold; prop._threshold0 = opts.threshold; }
+    if (opts.hard) { prop.hard = opts.hard; prop._hard0 = opts.hard; }
+    if (opts.sound) prop.sound = opts.sound;
+    MESH_LOADED[name] = true;
+  });
+}
+// New breakable mesh prop in a set/env group (setProp-compatible record).
+function meshProp(set, id, label, name, dims, x, y, z, rotY, opts = {}) {
+  const group = new THREE.Group();
+  const bodyH = [dims[0] / 2, dims[1] / 2, dims[2] / 2];
+  const prop = setProp(set, id, label, x, y, z, rotY, group, [], bodyH, dims[1] / 2,
+    opts.sound || 'break-wood', opts.burst ?? 0xc9a06a, opts.extra || {});
+  prop.threshold = opts.threshold ?? 4.5; prop._threshold0 = prop.threshold;
+  prop.hard = opts.hard ?? 8; prop._hard0 = prop.hard;
+  if (opts.onBreak) prop.onBreak = opts.onBreak;
+  loadMeshTemplate(name).then((tpl) => {
+    if (!tpl) { prop.group.visible = false; return; }
+    const fit = fitMeshWhole(tpl, dims, opts);
+    group.add(fit.group);
+    prop.pieces = meshPieceDefs(tpl, fit, opts);
+    MESH_LOADED[name] = true;
+  });
+  return prop;
+}
+// Static mesh decor (no body of its own; existing physics stays).
+function meshDecor(parent, name, dims, x, y, z, rotY = 0, opts = {}) {
+  loadMeshTemplate(name).then((tpl) => {
+    if (!tpl) return;
+    const fit = fitMeshWhole(tpl, dims, opts);
+    fit.group.position.set(x, y, z);
+    fit.group.rotation.y = rotY;
+    parent.add(fit.group);
+    MESH_LOADED[name] = true;
+  });
+}
+const _propById = (id) => DESTRUCTIBLES.find((p) => p.id === id);
+
+{ // ---- Ringside: barricade sections, truss, mixer, chairs, crate ----
+  // Barricade: mesh sections tile every segment (gates stay open). Each
+  // section is its own breakable prop; the old per-side bodies are replaced
+  // by per-section bodies so a smashed section is really open.
+  const D = BARRICADE_DIST, gapHalf = 0.75 * S;
+  const segLen = (D * 2 - gapHalf * 2) / 2;
+  for (const child of [...barricadesGroup.children]) {
+    if (child.name !== 'crowdBanner') barricadesGroup.remove(child);
+  }
+  for (let i = ARENA_BODIES.length - 1; i >= 0; i--) {
+    const b = ARENA_BODIES[i], p = b.position;
+    if (Math.abs(Math.abs(p.x) - D) < 0.01 || Math.abs(Math.abs(p.z) - D) < 0.01) {
+      if (Math.abs(p.y - 1.02) < 0.01) { world.removeBody(b); ARENA_BODIES.splice(i, 1); }
+    }
+  }
+  const arenaSet = { group: scene, origin: new THREE.Vector3(0, 0, 0) };
+  let barIdx = 0;
+  const barSection = (x, z, rotY) => {
+    const prop = meshProp(arenaSet, 'barricade-' + (barIdx++), 'Barricade', 'barricade',
+      [segLen / 3, 2.04, 0.85], x, 0, z, rotY,
+      { sound: 'break-metal', burst: 0x9aa0a8, threshold: 6.5, hard: 10,
+        extra: { envOnly: 'arena' } });
+    ARENA_BODIES.push(prop.body);
+  };
+  for (const sgn of [1, -1]) {
+    for (let i = 0; i < 3; i++) {
+      const along = gapHalf + segLen * (i + 0.5) / 3;
+      barSection(sgn * along, D, 0);
+      barSection(sgn * along, -D, Math.PI);
+      barSection(D, sgn * along, Math.PI / 2);
+      barSection(-D, sgn * along, -Math.PI / 2);
+    }
+  }
+  // Titantron truss frame + announcer mixer.
+  meshDecor(stageGroup, 'truss', [23.5, 13.5, 0.9], STAGE_X - 2.6 * S + 0.75, 0.4, 0, Math.PI / 2);
+  meshDecor(tableGroup, 'mixer', [3.4, 1.2, 2.3], 0, 1.0 * S, 0, Math.PI);
+  // Ringside chairs (flatten + break kept), crate.
+  meshifyProp(_propById('chair'), 'chair-black', [0.95, 1.55, 1.0]);
+  meshifyProp(_propById('chair2'), 'chair-navy', [0.95, 1.55, 1.0]);
+  meshifyProp(_propById('chair3'), 'chair-black', [0.95, 1.55, 1.0]);
+  meshifyProp(_propById('crate'), 'crate', [1.25, 0.85, 1.25], { threshold: 5, hard: 9 });
+}
+
+{ // ---- Backstage sets: lockers, bench, doors, dumpster, lights, bins ----
+  const I = SEGMENT_SETS.interview, C = SEGMENT_SETS.corridor,
+        L = SEGMENT_SETS.locker, P = SEGMENT_SETS.parking;
+  for (let i = 0; i < 3; i++)
+    meshProp(L, 'mesh-lockers-' + i, 'Lockers', 'lockers', [4.8, 4.4, 1.15],
+      -4.8 + i * 4.8, 0, -3.55, 0, { sound: 'break-metal', burst: 0x2e5f7a, threshold: 6, hard: 10 });
+  meshProp(L, 'mesh-bench', 'Bench', 'bench', [7, 1.0, 0.95], 0, 0, -1.7, 0,
+    { threshold: 4.5, hard: 8 });
+  meshifyProp(_propById('set-locker-chair-l'), 'wooden-chair', [0.95, 1.7, 1.0]);
+  meshifyProp(_propById('set-locker-chair-r'), 'wooden-chair', [0.95, 1.7, 1.0]);
+  for (const [i, dx] of [[0, -2.5], [1, 6.5]])
+    meshProp(C, 'mesh-door-' + i, 'Door', 'door', [1.7, 3.6, 0.4], dx, 0, -3.32, 0,
+      { threshold: 5, hard: 9 });
+  meshifyProp(_propById('set-corridor-chair'), 'chair-navy', [0.95, 1.55, 1.0]);
+  meshifyProp(_propById('set-corridor-trash'), 'wheeled-bin', [1.15, 1.9, 1.15],
+    { sound: 'break-metal', threshold: 4, hard: 7.5 });
+  meshDecor(C.group, 'crate', [1.8, 1.35, 1.8], 2.6, 0, -2.3, 0.1);
+  meshDecor(C.group, 'crate', [1.45, 1.1, 1.45], 2.55, 1.35, -2.35, 0.45);
+  meshProp(I, 'mesh-studio-light', 'Studio light', 'studio-light', [1.7, 3.6, 1.7],
+    -4.6, 0, 2.2, 0.5, { sound: 'break-metal', burst: 0xffe9b8, threshold: 3.5, hard: 7 });
+  meshProp(I, 'mesh-softbox', 'Softbox', 'softbox', [1.5, 3.6, 1.5],
+    4.6, 0, 2.2, -0.5, { sound: 'break-metal', burst: 0xffe9b8, threshold: 3.5, hard: 7 });
+  const dumpSign = P.group.children.find((c) => c.geometry && c.geometry.type === 'PlaneGeometry' && c.position.z > -2.3 && c.position.y < 2);
+  meshProp(P, 'mesh-dumpster', 'Dumpster', 'dumpster', [4.6, 2.55, 2.6], 4.2, 0, -3.4, 0,
+    { sound: 'break-metal', burst: 0x2e7a4a, threshold: 6.5, hard: 10.5,
+      onBreak: () => { if (dumpSign) dumpSign.visible = false; } });
+  meshifyProp(_propById('set-parking-crate'), 'crate', [1.55, 1.05, 1.55], { threshold: 5, hard: 9 });
+  meshifyProp(_propById('set-parking-trash'), 'wheeled-bin', [1.15, 1.9, 1.15],
+    { sound: 'break-metal', threshold: 4, hard: 7.5 });
+  for (let i = 1; i <= 3; i++)
+    meshifyProp(_propById('set-parking-cone-' + i), 'cone', [0.85, 1.15, 0.85],
+      { sound: 'break-cups', threshold: 2, hard: 4 });
+}
+
+{ // ---- Kitchen (match + hub): oven, fridge, sink, island, cabinets... ----
+  const hubKitchen = hubGroup.children.find((c) => Math.abs(c.position.x + 44) < 1 && Math.abs(c.position.z + 20) < 1);
+  const kitchens = [
+    { group: kitchenGroup, origin: new THREE.Vector3(0, 0, 0), tag: 'kitchen', envOnly: 'kitchen' },
+    hubKitchen && { group: hubKitchen, origin: new THREE.Vector3(-44, 0, -20), tag: 'hub-kitchen', envOnly: null },
+  ].filter(Boolean);
+  for (const K of kitchens) {
+    const extra = K.envOnly ? { envOnly: K.envOnly } : {};
+    const mp = (id, label, name, dims, x, y, z, rotY, opts = {}) =>
+      meshProp(K, K.tag + '-' + id, label, name, dims, x, y, z, rotY, { ...opts, extra });
+    mp('oven', 'Oven', 'oven', [2.6, 3.35, 2.2], 4.6, 0, -4.55, 0,
+      { sound: 'break-metal', burst: 0x9aa0a8, threshold: 5.5, hard: 9.5 });
+    mp('fridge', 'Fridge', 'fridge', [2.35, 4.7, 2.05], 7.45, 0, -5.4, 0,
+      { sound: 'break-metal', burst: 0x9aa0a8, threshold: 6, hard: 10 });
+    mp('sink', 'Sink', 'sink', [2.2, 1.15, 1.85], -3.2, 1.5, -5.95, 0,
+      { sound: 'break-ceramic', burst: 0xdfe8ee, threshold: 3.5, hard: 7 });
+    mp('island', 'Island', 'island-wood', [4.75, 1.58, 2.55], 0, 0, 0, 0,
+      { threshold: 6, hard: 10 });
+    mp('cabinets', 'Cabinets', 'cabinets', [7, 2.0, 0.95], 3.8, 3.9, -6.1, 0,
+      { threshold: 5, hard: 9 });
+    mp('kettle', 'Kettle', 'kettle', [0.85, 0.95, 0.85], 4.35, 3.36, -4.8, 0.4,
+      { sound: 'break-metal', burst: 0xcfd6dd, threshold: 2, hard: 4 });
+    mp('mug', 'Mug', 'mug', [0.42, 0.55, 0.5], 1.35, 1.58, 0.55, 0.6,
+      { sound: 'break-ceramic', burst: 0xdfe8ee, threshold: 1.2, hard: 2.5 });
+    mp('window', 'Window', 'window', [2.5, 4.5, 0.35], -5.9, 2.35, -6.32, 0,
+      { sound: 'break-glass', burst: 0xbfe8ff, threshold: 3, hard: 6.5 });
+    mp('curtains', 'Curtains', 'curtains', [5.8, 4.7, 0.55], -2.5, 2.2, -6.15, 0,
+      { sound: 'break-cups', burst: 0xcfd6dd, threshold: 2.5, hard: 5.5 });
+    mp('clock', 'Clock', 'clock', [1.7, 1.7, 0.3], -8.55, 4.4, 2.2, Math.PI / 2,
+      { sound: 'break-glass', burst: 0xd8c9a8, threshold: 2.5, hard: 5.5 });
+    for (const [i, px] of [[0, -1.6], [1, 0], [2, 1.6]])
+      mp('pendant-' + i, 'Pendant light', 'pendant', [0.8, 1.6, 0.8], px, 4.15, 0, 0,
+        { sound: 'break-glass', burst: 0xffe9b8, threshold: 2.5, hard: 5.5 });
+  }
+  meshifyProp(_propById('hub-kitchen-chair'), 'wooden-chair', [0.95, 1.7, 1.0]);
+}
+
+{ // ---- Garden (match + hub): birdbath, fence, stones, table, tray ----
+  const hubGarden = hubGroup.children.find((c) => Math.abs(c.position.x + 112) < 1 && Math.abs(c.position.z) < 1);
+  const gardens = [
+    { group: gardenGroup, origin: new THREE.Vector3(0, 0, 0), tag: 'garden', envOnly: 'garden', gate: 'west' },
+    hubGarden && { group: hubGarden, origin: new THREE.Vector3(-112, 0, 0), tag: 'hub-garden', envOnly: null, gate: 'east' },
+  ].filter(Boolean);
+  for (const G of gardens) {
+    const extra = G.envOnly ? { envOnly: G.envOnly } : {};
+    const mp = (id, label, name, dims, x, y, z, rotY, opts = {}) =>
+      meshProp(G, G.tag + '-' + id, label, name, dims, x, y, z, rotY, { ...opts, extra });
+    mp('birdbath', 'Birdbath', 'birdbath', [1.95, 1.58, 1.95], 5.4, 0, -3.1, 0,
+      { sound: 'break-ceramic', burst: 0xcfd6dd, threshold: 3.5, hard: 7 });
+    // Picket fence sections inside the procedural fence line (north/south).
+    let fi = 0;
+    for (const zz of [-6.42, 6.42]) for (let i = 0; i < 5; i++) {
+      const x = -6.2 + i * 3.1;
+      mp('fence-' + (fi++), 'Picket fence', 'fence', [3.1, 2.4, 0.35], x, 0, zz, zz < 0 ? 0 : Math.PI,
+        { threshold: 5, hard: 9 });
+    }
+    const dir = G.gate === 'west' ? 1 : -1, gx = G.gate === 'west' ? -8.8 : 8.8;
+    for (let i = 0; i < 5; i++)
+      mp('stone-' + i, 'Stepping stone', 'stepping-stone', [1.25, 0.28, 1.25],
+        gx + dir * (1.2 + i * 1.5), 0, (i % 2 ? 0.35 : -0.35), i * 0.7,
+        { sound: 'break-ceramic', burst: 0x9aa0a8, threshold: 4, hard: 8 });
+    mp('table', 'Garden table', 'slat-table', [2.9, 1.45, 1.75], -5.6, 0, 3.1, 0.25,
+      { threshold: 4.5, hard: 8.5 });
+    mp('tray', 'Planter tray', 'tray-bed', [2.3, 0.42, 1.6], 6.9, 0, 4.6, -0.2,
+      { threshold: 3, hard: 6 });
+  }
+  meshifyProp(_propById('hub-garden-chair'), 'wooden-chair', [0.95, 1.7, 1.0]);
+  meshifyProp(_propById('hub-garden-crate'), 'crate', [1.55, 1.05, 1.55], { threshold: 5, hard: 9 });
+  meshifyProp(_propById('hub-garden-cone'), 'cone', [0.85, 1.15, 0.85],
+    { sound: 'break-cups', threshold: 2, hard: 4 });
+}
+window.__meshLoaded = MESH_LOADED;
+
 window.__fwfArena = {
   ready: true,
   physicsReady: true,
