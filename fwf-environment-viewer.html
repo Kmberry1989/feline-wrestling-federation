@@ -74,6 +74,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 // FWF Environment Viewer — standalone recreation of the game environments
 // for inspection. Dimensions/materials copied from fwf-arena.html
@@ -133,7 +135,10 @@ function fitFill(ctx, text, x, y, maxW, px, weight = '900', family = 'Arial') {
   ctx.font = `${weight} ${size}px ${family}`;
   const w = ctx.measureText(text).width;
   if (w > maxW) { size = Math.max(8, Math.floor(px * maxW / w)); ctx.font = `${weight} ${size}px ${family}`; }
-  ctx.fillText(text, x, y);
+  ctx.save(); ctx.lineJoin='round'; ctx.strokeStyle='rgba(0,0,0,0.92)';
+  ctx.lineWidth=Math.max(2,size/8); ctx.shadowColor='rgba(0,0,0,0.85)';
+  ctx.shadowBlur=Math.max(3,size/7); ctx.strokeText(text,x,y);
+  ctx.shadowBlur=Math.max(4,size/5); ctx.fillText(text,x,y); ctx.restore();
   return size;
 }
 function canvasTex(w, h, draw, repeat) {
@@ -165,6 +170,138 @@ function floorPlane(parent, w, d, mat, y = 0.01) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
   m.rotation.x = -Math.PI / 2; m.position.y = y; m.receiveShadow = true;
   parent.add(m); return m;
+}
+
+function _skyDome(draw) {
+  const tex = canvasTex(2048, 1024, draw);
+  tex.wrapS = THREE.RepeatWrapping;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(190, 40, 24),
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false }));
+  m.renderOrder = -10; m.frustumCulled = false; m.visible = false;
+  scene.add(m);
+  return m;
+}
+const SKY_DOMES = {
+  garden: _skyDome((ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#2f7fd0'); g.addColorStop(0.42, '#6db7ec');
+    g.addColorStop(0.68, '#bfe6fb'); g.addColorStop(0.8, '#eaf7e2'); g.addColorStop(1, '#7fae5e');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // sun with glow (drawn twice so the wrap seam keeps a whole sun)
+    for (const sx of [w * 0.72, w * 0.72 - w]) {
+      const sg = ctx.createRadialGradient(sx, h * 0.3, 8, sx, h * 0.3, 190);
+      sg.addColorStop(0, 'rgba(255,252,220,1)'); sg.addColorStop(0.18, 'rgba(255,240,180,0.85)');
+      sg.addColorStop(1, 'rgba(255,240,180,0)');
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, h * 0.3, 190, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fffbe8'; ctx.beginPath(); ctx.arc(sx, h * 0.3, 34, 0, Math.PI * 2); ctx.fill();
+    }
+    // puffy clouds, tileable by drawing each cluster at x and x-w
+    const cloud = (cx, cy, s) => {
+      for (const ox of [0, -w, w]) {
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        for (const [dx, dy, r] of [[0, 0, 46], [-52, 10, 34], [54, 12, 36], [-24, -20, 32], [28, -18, 30], [0, 16, 40]]) {
+          ctx.beginPath(); ctx.ellipse(cx + ox + dx * s, cy + dy * s, r * s * 1.5, r * s * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(190,220,245,0.5)';
+        ctx.beginPath(); ctx.ellipse(cx + ox, cy + 26 * s, 78 * s, 16 * s, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    };
+    cloud(240, 210, 1.15); cloud(760, 150, 0.85); cloud(1180, 300, 1.3);
+    cloud(1620, 180, 0.95); cloud(1960, 330, 0.8); cloud(520, 380, 0.7); cloud(1420, 430, 0.65);
+    // distant tree line + rolling hills at the horizon
+    ctx.fillStyle = '#5d8f4c';
+    ctx.beginPath(); ctx.moveTo(0, h * 0.82);
+    for (let x = 0; x <= w; x += 32) ctx.lineTo(x, h * 0.82 - Math.abs(Math.sin(x * 0.004)) * 46 - (x % 96 === 0 ? 14 : 0));
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#47743a';
+    for (let x = 0; x < w; x += 46) {
+      const th = 52 + ((x * 13) % 40);
+      ctx.beginPath(); ctx.ellipse(x + 23, h * 0.845 - th / 3, 34, th / 1.6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(x + 19, h * 0.845 - 8, 8, 26);
+    }
+    ctx.fillStyle = '#6da356'; ctx.fillRect(0, h * 0.875, w, h * 0.125);
+  }),
+  kitchen: _skyDome((ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#f7ecd4'); g.addColorStop(0.45, '#efdcba');
+    g.addColorStop(0.75, '#e2c69c'); g.addColorStop(1, '#c8a878');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // wallpaper diamonds (period 128, tileable)
+    ctx.strokeStyle = 'rgba(176,134,80,0.30)'; ctx.lineWidth = 3;
+    for (let y = -128; y < h + 128; y += 128) for (let x = -128; x < w + 128; x += 128) {
+      ctx.beginPath(); ctx.moveTo(x + 64, y); ctx.lineTo(x + 128, y + 64);
+      ctx.lineTo(x + 64, y + 128); ctx.lineTo(x, y + 64); ctx.closePath(); ctx.stroke();
+    }
+    // tall glowing windows with frames, repeated around the room
+    for (let i = 0; i < 4; i++) {
+      const x = i * (w / 4) + 130, y = h * 0.3, ww = 250, hh = 380;
+      const wg = ctx.createLinearGradient(0, y, 0, y + hh);
+      wg.addColorStop(0, '#eaf6ff'); wg.addColorStop(0.6, '#cfe9fb'); wg.addColorStop(1, '#a9d3ef');
+      ctx.fillStyle = 'rgba(255,244,200,0.55)';
+      ctx.beginPath(); ctx.ellipse(x + ww / 2, y + hh / 2, ww * 0.95, hh * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = wg; ctx.fillRect(x, y, ww, hh);
+      // soft hills/trees outside the glass
+      ctx.fillStyle = 'rgba(120,170,110,0.65)';
+      ctx.beginPath(); ctx.ellipse(x + ww * 0.3, y + hh * 0.96, ww * 0.55, 60, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x + ww * 0.85, y + hh * 0.98, ww * 0.45, 46, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#8a6a44'; ctx.lineWidth = 14; ctx.strokeRect(x, y, ww, hh);
+      ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.moveTo(x + ww / 2, y); ctx.lineTo(x + ww / 2, y + hh);
+      ctx.moveTo(x, y + hh / 2); ctx.lineTo(x + ww, y + hh / 2); ctx.stroke();
+      // curtains
+      ctx.fillStyle = 'rgba(146,64,52,0.92)';
+      ctx.fillRect(x - 34, y - 26, 44, hh + 40); ctx.fillRect(x + ww - 10, y - 26, 44, hh + 40);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      for (let cx2 = x - 28; cx2 < x + 6; cx2 += 9) ctx.fillRect(cx2, y - 26, 3, hh + 40);
+      for (let cx2 = x + ww - 4; cx2 < x + ww + 30; cx2 += 9) ctx.fillRect(cx2, y - 26, 3, hh + 40);
+    }
+    // wainscot band + picture rail
+    ctx.fillStyle = '#9db08a'; ctx.fillRect(0, h * 0.8, w, h * 0.2);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let x = 0; x < w; x += 42) ctx.fillRect(x, h * 0.8, 4, h * 0.2);
+    ctx.fillStyle = '#fff8e8'; ctx.fillRect(0, h * 0.8 - 12, w, 12);
+    ctx.fillStyle = 'rgba(138,106,68,0.8)'; ctx.fillRect(0, h * 0.24, w, 8);
+  }),
+  arena: _skyDome((ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#04040c'); g.addColorStop(0.5, '#0d1026');
+    g.addColorStop(0.78, '#1a1430'); g.addColorStop(1, '#0a0a14');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // faint light beams from the rig
+    for (let i = 0; i < 8; i++) {
+      const x = i * (w / 8) + 60;
+      const bg = ctx.createLinearGradient(x, 0, x + 180, h * 0.8);
+      bg.addColorStop(0, i % 2 ? 'rgba(225,29,46,0.16)' : 'rgba(90,140,255,0.16)');
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 46, 0);
+      ctx.lineTo(x + 320, h * 0.82); ctx.lineTo(x - 140, h * 0.82); ctx.closePath(); ctx.fill();
+    }
+    // crowd speckle tiers with phone-light glints
+    for (let row = 0; row < 9; row++) {
+      const y = h * 0.62 + row * 34;
+      ctx.fillStyle = `rgba(${18 + row * 3},${18 + row * 2},${30 + row * 3},0.9)`;
+      ctx.fillRect(0, y, w, 32);
+      for (let i = 0; i < 260; i++) {
+        const x = (i * 89 + row * 47) % w, yy = y + 6 + ((i * 31 + row * 13) % 20);
+        ctx.fillStyle = i % 23 === 0 ? 'rgba(255,255,230,0.95)'
+          : `rgba(${140 + (i % 90)},${110 + (i % 70)},${100 + (i % 60)},0.55)`;
+        ctx.beginPath(); ctx.arc(x, yy, i % 23 === 0 ? 2.6 : 3.6, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // LED ribbon glow line above the crowd
+    const lg = ctx.createLinearGradient(0, 0, w, 0);
+    lg.addColorStop(0, '#d90429'); lg.addColorStop(0.5, '#f5b301'); lg.addColorStop(1, '#d90429');
+    ctx.fillStyle = lg; ctx.globalAlpha = 0.75; ctx.fillRect(0, h * 0.6, w, 7); ctx.globalAlpha = 1;
+  }),
+};
+
+function updateSkyDomes() {
+  const env = current === 'kitchen' ? 'kitchen' : current === 'garden' ? 'garden' : 'arena';
+  for (const [k, dome] of Object.entries(SKY_DOMES)) {
+    dome.visible = k === env;
+    if (dome.visible) dome.position.set(camera.position.x, 0, camera.position.z);
+  }
 }
 
 // --- labels (destructibles) ------------------------------------------------
@@ -907,7 +1044,24 @@ function buildKitchen() {
   const g = new THREE.Group();
   const W = 17.6, D = 13.2, HX = W / 2, HZ = D / 2;
   floorPlane(g, W, D, segTexMat('assets/textures/kitchen-floor.webp', 0xc96f4a, [4, 3]), 0.02);
-  const wallM = segMat(0xf0e6d2), wallLowM = segMat(0xe3d3b8);
+  const wallM = std({ roughness: 0.95, map: canvasTex(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#f3e7cf'; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(178,138,84,0.35)'; ctx.lineWidth = 2;
+    for (let y = -64; y < h + 64; y += 64) for (let x = -64; x < w + 64; x += 64) {
+      ctx.beginPath(); ctx.moveTo(x + 32, y); ctx.lineTo(x + 64, y + 32);
+      ctx.lineTo(x + 32, y + 64); ctx.lineTo(x, y + 32); ctx.closePath(); ctx.stroke();
+      ctx.fillStyle = 'rgba(190,120,70,0.4)';
+      ctx.beginPath(); ctx.arc(x + 32, y + 32, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }, [7, 2]) });
+  const wallLowM = std({ roughness: 0.95, map: canvasTex(512, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#9db08a'; ctx.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 32) {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(x, 0, 3, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.20)'; ctx.fillRect(x + 4, 0, 3, h);
+    }
+    ctx.fillStyle = 'rgba(255,250,235,0.9)'; ctx.fillRect(0, 0, w, 14);
+  }, [8, 1]) });
   const cabM = segTexMat('assets/textures/kitchen-cabinets.webp', 0xe8e0cc, [3, 1]);
   const butcherM = segMat(0xb98a5a);
   box(g, W, 7, 0.4, 0, 3.5, -HZ - 0.2, wallM);
@@ -1055,6 +1209,74 @@ for (const [id, env] of Object.entries(ENVS)) {
   groups[id].visible = false;
   scene.add(groups[id]);
 }
+
+// Exported concept meshes (Kyle, Dec 25) — same GLBs as the game, whole only
+// here (viewer has no destructibles; game breaks them into piece_* chunks).
+{
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader();
+  draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+  loader.setDRACOLoader(draco);
+  const cache = {};
+  const decor = (env, name, dims, x, y, z, ry = 0, tint) => {
+    cache[name] = cache[name] || new Promise((res) =>
+      loader.load(`assets/meshes/mesh-${name}.glb`, (g) => res(g.scene), undefined, () => res(null)));
+    cache[name].then((tpl) => {
+      if (!tpl) return;
+      const whole = tpl.getObjectByName('whole') || tpl;
+      const box = new THREE.Box3().setFromObject(whole);
+      const size = box.getSize(new THREE.Vector3());
+      const clone = whole.clone(true);
+      clone.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true;
+        o.material = o.material.clone(); o.material.side = THREE.DoubleSide;
+        if (tint) o.material.color.set(tint); } });
+      const inner = new THREE.Group(); inner.add(clone);
+      inner.scale.set(dims[0] / size.x, dims[1] / size.y, dims[2] / size.z);
+      inner.position.set(-(box.min.x + size.x / 2) * inner.scale.x,
+        -box.min.y * inner.scale.y, -(box.min.z + size.z / 2) * inner.scale.z);
+      const grp = new THREE.Group(); grp.add(inner);
+      grp.position.set(x, y, z); grp.rotation.y = ry;
+      groups[env].add(grp);
+    });
+  };
+  const D = 11.1, gapHalf = 2.25, segLen = (D * 2 - gapHalf * 2) / 2;
+  for (const sgn of [1, -1]) for (let i = 0; i < 3; i++) {
+    const along = gapHalf + segLen * (i + 0.5) / 3;
+    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], sgn * along, 0, D, 0);
+    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], sgn * along, 0, -D, Math.PI);
+    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], D, 0, sgn * along, Math.PI / 2);
+    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], -D, 0, sgn * along, -Math.PI / 2);
+  }
+  decor('arena', 'truss', [23.5, 13.5, 0.9], -40.05, 0.4, 0, Math.PI / 2);
+  decor('arena', 'mixer', [3.4, 1.2, 2.3], 0, 3.0, 16.5, Math.PI);
+  decor('interview', 'studio-light', [1.7, 3.6, 1.7], -4.6, 0, 2.2, 0.5);
+  decor('interview', 'softbox', [1.5, 3.6, 1.5], 4.6, 0, 2.2, -0.5);
+  decor('corridor', 'door', [1.7, 3.6, 0.4], -2.5, 0, -3.32, 0);
+  decor('corridor', 'door', [1.7, 3.6, 0.4], 6.5, 0, -3.32, 0);
+  decor('corridor', 'wheeled-bin', [1.15, 1.9, 1.15], 9.6, 0, -2.6, 0);
+  for (let i = 0; i < 3; i++) decor('locker', 'lockers', [4.8, 4.4, 1.15], -4.8 + i * 4.8, 0, -3.55, 0);
+  decor('locker', 'bench', [7, 1.0, 0.95], 0, 0, -1.7, 0);
+  decor('parking', 'dumpster', [4.6, 2.55, 2.6], 4.2, 0, -3.4, 0);
+  decor('parking', 'wheeled-bin', [1.15, 1.9, 1.15], 7.3, 0, -0.9, 0);
+  decor('kitchen', 'oven', [2.6, 3.35, 2.2], 4.6, 0, -4.55, 0);
+  decor('kitchen', 'fridge', [2.35, 4.7, 2.05], 7.45, 0, -5.4, 0);
+  decor('kitchen', 'sink', [2.2, 1.15, 1.85], -3.2, 1.5, -5.95, 0);
+  decor('kitchen', 'island-wood', [4.75, 1.58, 2.55], 0, 0, 0, 0);
+  decor('kitchen', 'cabinets', [7, 2.0, 0.95], 3.8, 3.9, -6.1, 0);
+  decor('kitchen', 'kettle', [0.85, 0.95, 0.85], 4.35, 3.36, -4.8, 0.4);
+  decor('kitchen', 'curtains', [5.8, 4.7, 0.55], -2.5, 2.2, -6.15, 0);
+  decor('kitchen', 'window', [2.5, 4.5, 0.35], -5.9, 2.35, -6.32, 0);
+  decor('garden', 'tree', [4.8, 7.8, 4.8], -6.8, 0, -4.4, 0);
+  decor('garden', 'birdbath', [1.95, 1.58, 1.95], 5.4, 0, -3.1, 0);
+  decor('garden', 'rose-bush', [1.4, 1.35, 1.4], 7.9, 0, -5.3, 0);
+  decor('garden', 'rose-bush', [1.4, 1.35, 1.4], -7.9, 0, 5.3, 1.3);
+  decor('garden', 'sunflower', [1.15, 2.8, 0.75], 6.9, 0, -5.2, -0.5);
+  decor('garden', 'hedge', [2.45, 1.4, 1.15], 8.15, 0, 0, Math.PI / 2, 0x7fb35a);
+  decor('garden', 'slat-table', [2.9, 1.45, 1.75], -5.6, 0, 3.1, 0.25);
+  for (const zz of [-6.42, 6.42]) for (let i = 0; i < 5; i++)
+    decor('garden', 'fence', [3.1, 2.4, 0.35], -6.2 + i * 3.1, 0, zz, zz < 0 ? 0 : Math.PI);
+}
+
 let current = 'arena';
 let bright = false, labelsOn = false;
 
@@ -1168,6 +1390,7 @@ renderer.setAnimationLoop(() => {
     cw.mesh.rotation.y += ((cw.baseYaw + Math.max(-0.38, Math.min(0.38, err))) - cw.mesh.rotation.y) * 0.045;
     cw.mesh.rotation.z = Math.sin(now * 0.6 + cw.phase) * 0.03;
   }
+  updateSkyDomes();
   renderer.render(scene, camera);
 });
 
