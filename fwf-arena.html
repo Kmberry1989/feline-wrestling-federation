@@ -521,6 +521,69 @@
   @media (min-width: 700px) {
     #beltPanel { padding: 22px 28px 26px; max-width: 860px; margin: 0 auto; left: 50%; transform: translateX(-50%); }
   }
+
+  /* Crisp outlined/glowing names + polished health plates (Kyle, Dec 25). */
+  #healthBars { top: 10px; gap: 10px; width: min(760px, 97vw); font-size: 13px; }
+  .hb {
+    max-width: 186px; gap: 9px; padding: 6px 15px 8px 7px;
+    background: linear-gradient(100deg, rgba(8,10,26,0.96), rgba(34,10,24,0.92) 70%, rgba(58,8,18,0.9));
+    border: 1px solid rgba(255,255,255,0.5);
+    box-shadow: inset 0 3px 0 var(--hb-color, #fff), inset 0 -1px 0 rgba(255,255,255,0.25),
+      0 6px 18px rgba(0,0,0,0.65), 0 0 14px rgba(0,0,0,0.45);
+  }
+  .hb-chip { width: 40px; height: 40px; border-width: 3px;
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.9), 0 0 12px var(--hb-color, #fff); }
+  .hb .hb-name { font-weight: 900; letter-spacing: 0.09em; align-items: baseline; }
+  .hb .hb-name span:first-child {
+    -webkit-text-stroke: 0.6px rgba(0,0,0,0.95); paint-order: stroke fill;
+    text-shadow: 0 0 2px #000, 0 0 7px var(--hb-color, #fff), 0 0 15px var(--hb-color, #fff),
+      1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000, 0 2px 3px #000;
+  }
+  .hb .hb-hp { color: #fff; font-weight: 900; font-variant-numeric: tabular-nums;
+    -webkit-text-stroke: 0.5px rgba(0,0,0,0.95);
+    text-shadow: 0 0 6px var(--hb-color, #fff), 1px 1px 0 #000, -1px 1px 0 #000, 0 2px 3px #000; }
+  .hb .hb-bar { height: 13px; margin-top: 4px; border: 1px solid rgba(255,255,255,0.65);
+    background: linear-gradient(180deg, rgba(255,255,255,0.14), rgba(0,0,0,0.75) 55%);
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.25); }
+  .hb .hb-fill {
+    background: linear-gradient(180deg, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0.18) 38%,
+      rgba(0,0,0,0) 55%, rgba(0,0,0,0.38) 100%), var(--hb-color, #fff);
+    box-shadow: 0 0 10px var(--hb-color, #fff), inset 0 0 4px rgba(255,255,255,0.55);
+  }
+  .hb .hb-ghost { background: linear-gradient(180deg, #fff6cf, rgba(255,214,90,0.9));
+    box-shadow: 0 0 8px rgba(255,214,90,0.8); }
+  .hb .hb-bar::after { background: repeating-linear-gradient(90deg, transparent 0 10px, rgba(0,0,0,0.55) 10px 12px),
+    linear-gradient(180deg, rgba(255,255,255,0.22), transparent 45%); }
+  .hb.low .hb-fill { background: linear-gradient(180deg, rgba(255,255,255,0.7), rgba(255,255,255,0.1) 40%,
+      rgba(0,0,0,0.4)), #ff3b30; box-shadow: 0 0 14px #ff3b30; }
+  .hb.low .hb-name span:first-child { text-shadow: 0 0 8px #ff3b30, 0 0 16px #ff3b30,
+      1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000; }
+  @media (max-width: 560px) {
+    #healthBars { font-size: 10.5px; gap: 4px; top: 7px; width: 98vw; }
+    .hb { gap: 5px; padding: 5px 9px 6px 4px; }
+    .hb .hb-name { letter-spacing: 0.02em; }
+    .hb-chip { width: 26px; height: 26px; border-width: 2px; }
+    .hb .hb-bar { height: 11px; }
+  }
+  /* Name typography everywhere: dark outline + soft glow. */
+  #nameCard .nc-name { -webkit-text-stroke: 2px rgba(0,0,0,0.9); paint-order: stroke fill;
+    text-shadow: 0 0 18px var(--nc-glow, #fff), 0 0 38px var(--nc-glow, #fff),
+      2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000, 0 4px 0 rgba(0,0,0,0.55); }
+  .card-name, #winnerPanel h2, #segmentTitle, #hubLabel, .mp-card-title {
+    -webkit-text-stroke: 0.7px rgba(0,0,0,0.9); paint-order: stroke fill;
+    text-shadow: 0 0 9px rgba(245,179,1,0.55), 0 0 20px rgba(225,29,46,0.4),
+      1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000, 0 3px 6px rgba(0,0,0,0.8);
+  }
+  #matchHud .hud-line, #matchHud .hud-msg, #matchBug .mb-clock, #replayBug,
+  #segmentCaption .cap-who, .menu-hero .hero-kicker {
+    text-shadow: 0 0 8px rgba(0,0,0,0.9), 0 0 14px rgba(245,179,1,0.35),
+      1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;
+  }
+  .menu-hero h1 { -webkit-text-stroke: 1.5px rgba(0,0,0,0.85); paint-order: stroke fill;
+    text-shadow: 0 0 22px rgba(255,255,255,0.35), 0 3px 0 #7a0d16, 0 6px 0 rgba(0,0,0,.55), 0 10px 28px rgba(0,0,0,.85); }
+  .menu-hero h1 .hero-red { text-shadow: 0 0 24px rgba(225,29,46,0.8), 0 3px 0 #4d060d, 0 6px 0 rgba(0,0,0,.55), 0 10px 28px rgba(0,0,0,.85); }
+  #perfectFlash { -webkit-text-stroke: 1.5px rgba(0,0,0,0.85);
+    text-shadow: 0 0 22px #51ff7a, 0 0 44px rgba(81,255,122,0.6), 2px 2px 0 #000, -2px 2px 0 #000, 0 3px 0 rgba(0,0,0,0.5); }
 </style>
 <script type="importmap">
 {
@@ -812,7 +875,16 @@ function fitFill(ctx, text, x, y, maxW, px, weight = '900', family = 'Arial') {
   ctx.font = `${weight} ${size}px ${family}`;
   const w = ctx.measureText(text).width;
   if (w > maxW) { size = Math.max(8, Math.floor(px * maxW / w)); ctx.font = `${weight} ${size}px ${family}`; }
+  // Crisp outline + glow on every canvas name/sign (Kyle, Dec 25).
+  ctx.save();
+  ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+  ctx.strokeStyle = 'rgba(0,0,0,0.92)'; ctx.lineWidth = Math.max(2, size / 8);
+  ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = Math.max(3, size / 7);
+  ctx.shadowOffsetY = Math.max(1, size / 28);
+  ctx.strokeText(text, x, y);
+  ctx.shadowBlur = Math.max(4, size / 5);
   ctx.fillText(text, x, y);
+  ctx.restore();
   return size;
 }
 function canvasTexture(w, h, draw, opts = {}) {
@@ -945,6 +1017,7 @@ function drawTitantron(now) {
   }
   ctx.restore();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 14; ctx.lineJoin = 'round';
   const pulse = 0.5 + 0.5 * Math.sin(now * 3.2);
   if (Titantron.mode === 'entrance' && Titantron.names[0]) {
     drawCatSilhouette(ctx, 250, 290, 165, cA);
@@ -2955,6 +3028,211 @@ _envTex('assets/textures/kitchen-floor.webp', ENV_MATS.kitchenFloor, 4, 3);
 _envTex('assets/textures/kitchen-cabinets.webp', ENV_MATS.cabinets, 3, 1);
 _envTex('assets/textures/garden-grass.webp', ENV_MATS.grass, 5, 4);
 _envTex('assets/textures/garden-fence.webp', ENV_MATS.fence, 6, 1);
+// Textured everything (Kyle, Dec 25): procedural seamless wall/wood/stone
+// textures replace the flat colours, and each environment gets a textured
+// sky/backdrop dome instead of a flat background colour.
+function _patternTex(w, h, draw, rx, ry) {
+  const t = canvasTexture(w, h, draw, { repeat: [rx, ry] });
+  return t;
+}
+ENV_MATS.wall.map = _patternTex(512, 512, (ctx, w, h) => {
+  ctx.fillStyle = '#f3e7cf'; ctx.fillRect(0, 0, w, h);
+  // subtle diamond wallpaper, tileable (period 64)
+  ctx.strokeStyle = 'rgba(178,138,84,0.35)'; ctx.lineWidth = 2;
+  for (let y = -64; y < h + 64; y += 64) for (let x = -64; x < w + 64; x += 64) {
+    ctx.beginPath(); ctx.moveTo(x + 32, y); ctx.lineTo(x + 64, y + 32);
+    ctx.lineTo(x + 32, y + 64); ctx.lineTo(x, y + 32); ctx.closePath(); ctx.stroke();
+    ctx.fillStyle = 'rgba(190,120,70,0.4)';
+    ctx.beginPath(); ctx.arc(x + 32, y + 32, 3.5, 0, Math.PI * 2); ctx.fill();
+  }
+  // gentle vertical shading bands so big walls are not flat
+  for (let x = 0; x < w; x += 128) {
+    const g = ctx.createLinearGradient(x, 0, x + 128, 0);
+    g.addColorStop(0, 'rgba(120,85,40,0.10)'); g.addColorStop(0.5, 'rgba(255,255,255,0.06)');
+    g.addColorStop(1, 'rgba(120,85,40,0.10)');
+    ctx.fillStyle = g; ctx.fillRect(x, 0, 128, h);
+  }
+}, 7, 2);
+ENV_MATS.wall.color.set(0xffffff);
+ENV_MATS.wallLow.map = _patternTex(512, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#9db08a'; ctx.fillRect(0, 0, w, h); // sage beadboard
+  for (let x = 0; x < w; x += 32) {
+    ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(x, 0, 3, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.20)'; ctx.fillRect(x + 4, 0, 3, h);
+    ctx.fillStyle = 'rgba(60,80,45,0.16)'; ctx.fillRect(x + 16, 0, 10, h);
+  }
+  ctx.fillStyle = 'rgba(255,250,235,0.9)'; ctx.fillRect(0, 0, w, 14); // chair rail
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, 14, w, 4);
+}, 8, 1);
+ENV_MATS.wallLow.color.set(0xffffff);
+ENV_MATS.butcher.map = _patternTex(512, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#c49a68'; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 90; i++) { // wood grain, wraps horizontally
+    const y = (i * 37) % h, amp = 2 + (i % 5);
+    ctx.strokeStyle = `rgba(${110 + (i % 40)},${72 + (i % 26)},34,${0.16 + (i % 4) * 0.05})`;
+    ctx.lineWidth = 1 + (i % 3);
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 16) ctx.lineTo(x, y + Math.sin((x / w) * Math.PI * 2 + i) * amp);
+    ctx.stroke();
+  }
+  for (let x = 0; x < w; x += 128) { ctx.fillStyle = 'rgba(80,50,20,0.35)'; ctx.fillRect(x, 0, 2, h); }
+}, 3, 1);
+ENV_MATS.butcher.color.set(0xffffff);
+ENV_MATS.stone.map = _patternTex(256, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#a49d92'; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) {
+    const x = (i * 73) % w, y = (i * 149) % h;
+    ctx.fillStyle = i % 3 ? 'rgba(70,64,56,0.25)' : 'rgba(255,252,244,0.28)';
+    ctx.fillRect(x, y, 2.5, 2.5);
+  }
+}, 2, 2);
+ENV_MATS.stone.color.set(0xffffff);
+ENV_MATS.trunk.map = _patternTex(256, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#6b4f36'; ctx.fillRect(0, 0, w, h);
+  for (let x = 0; x < w; x += 14) {
+    ctx.fillStyle = 'rgba(40,26,14,0.5)'; ctx.fillRect(x + ((x * 7) % 5), 0, 4, h);
+    ctx.fillStyle = 'rgba(190,150,105,0.28)'; ctx.fillRect(x + 7, 0, 3, h);
+  }
+}, 2, 2);
+ENV_MATS.trunk.color.set(0xffffff);
+
+// Sky/backdrop domes: one per environment, follows the camera so the hub
+// copies (far west) get the same sky as the match environments.
+function _skyDome(draw) {
+  const tex = canvasTexture(2048, 1024, draw);
+  tex.wrapS = THREE.RepeatWrapping;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(190, 40, 24),
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false }));
+  m.renderOrder = -10; m.frustumCulled = false; m.visible = false;
+  scene.add(m);
+  return m;
+}
+const SKY_DOMES = {
+  garden: _skyDome((ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#2f7fd0'); g.addColorStop(0.42, '#6db7ec');
+    g.addColorStop(0.68, '#bfe6fb'); g.addColorStop(0.8, '#eaf7e2'); g.addColorStop(1, '#7fae5e');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // sun with glow (drawn twice so the wrap seam keeps a whole sun)
+    for (const sx of [w * 0.72, w * 0.72 - w]) {
+      const sg = ctx.createRadialGradient(sx, h * 0.3, 8, sx, h * 0.3, 190);
+      sg.addColorStop(0, 'rgba(255,252,220,1)'); sg.addColorStop(0.18, 'rgba(255,240,180,0.85)');
+      sg.addColorStop(1, 'rgba(255,240,180,0)');
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, h * 0.3, 190, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fffbe8'; ctx.beginPath(); ctx.arc(sx, h * 0.3, 34, 0, Math.PI * 2); ctx.fill();
+    }
+    // puffy clouds, tileable by drawing each cluster at x and x-w
+    const cloud = (cx, cy, s) => {
+      for (const ox of [0, -w, w]) {
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        for (const [dx, dy, r] of [[0, 0, 46], [-52, 10, 34], [54, 12, 36], [-24, -20, 32], [28, -18, 30], [0, 16, 40]]) {
+          ctx.beginPath(); ctx.ellipse(cx + ox + dx * s, cy + dy * s, r * s * 1.5, r * s * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(190,220,245,0.5)';
+        ctx.beginPath(); ctx.ellipse(cx + ox, cy + 26 * s, 78 * s, 16 * s, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    };
+    cloud(240, 210, 1.15); cloud(760, 150, 0.85); cloud(1180, 300, 1.3);
+    cloud(1620, 180, 0.95); cloud(1960, 330, 0.8); cloud(520, 380, 0.7); cloud(1420, 430, 0.65);
+    // distant tree line + rolling hills at the horizon
+    ctx.fillStyle = '#5d8f4c';
+    ctx.beginPath(); ctx.moveTo(0, h * 0.82);
+    for (let x = 0; x <= w; x += 32) ctx.lineTo(x, h * 0.82 - Math.abs(Math.sin(x * 0.004)) * 46 - (x % 96 === 0 ? 14 : 0));
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#47743a';
+    for (let x = 0; x < w; x += 46) {
+      const th = 52 + ((x * 13) % 40);
+      ctx.beginPath(); ctx.ellipse(x + 23, h * 0.845 - th / 3, 34, th / 1.6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(x + 19, h * 0.845 - 8, 8, 26);
+    }
+    ctx.fillStyle = '#6da356'; ctx.fillRect(0, h * 0.875, w, h * 0.125);
+  }),
+  kitchen: _skyDome((ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#f7ecd4'); g.addColorStop(0.45, '#efdcba');
+    g.addColorStop(0.75, '#e2c69c'); g.addColorStop(1, '#c8a878');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // wallpaper diamonds (period 128, tileable)
+    ctx.strokeStyle = 'rgba(176,134,80,0.30)'; ctx.lineWidth = 3;
+    for (let y = -128; y < h + 128; y += 128) for (let x = -128; x < w + 128; x += 128) {
+      ctx.beginPath(); ctx.moveTo(x + 64, y); ctx.lineTo(x + 128, y + 64);
+      ctx.lineTo(x + 64, y + 128); ctx.lineTo(x, y + 64); ctx.closePath(); ctx.stroke();
+    }
+    // tall glowing windows with frames, repeated around the room
+    for (let i = 0; i < 4; i++) {
+      const x = i * (w / 4) + 130, y = h * 0.3, ww = 250, hh = 380;
+      const wg = ctx.createLinearGradient(0, y, 0, y + hh);
+      wg.addColorStop(0, '#eaf6ff'); wg.addColorStop(0.6, '#cfe9fb'); wg.addColorStop(1, '#a9d3ef');
+      ctx.fillStyle = 'rgba(255,244,200,0.55)';
+      ctx.beginPath(); ctx.ellipse(x + ww / 2, y + hh / 2, ww * 0.95, hh * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = wg; ctx.fillRect(x, y, ww, hh);
+      // soft hills/trees outside the glass
+      ctx.fillStyle = 'rgba(120,170,110,0.65)';
+      ctx.beginPath(); ctx.ellipse(x + ww * 0.3, y + hh * 0.96, ww * 0.55, 60, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x + ww * 0.85, y + hh * 0.98, ww * 0.45, 46, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#8a6a44'; ctx.lineWidth = 14; ctx.strokeRect(x, y, ww, hh);
+      ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.moveTo(x + ww / 2, y); ctx.lineTo(x + ww / 2, y + hh);
+      ctx.moveTo(x, y + hh / 2); ctx.lineTo(x + ww, y + hh / 2); ctx.stroke();
+      // curtains
+      ctx.fillStyle = 'rgba(146,64,52,0.92)';
+      ctx.fillRect(x - 34, y - 26, 44, hh + 40); ctx.fillRect(x + ww - 10, y - 26, 44, hh + 40);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      for (let cx2 = x - 28; cx2 < x + 6; cx2 += 9) ctx.fillRect(cx2, y - 26, 3, hh + 40);
+      for (let cx2 = x + ww - 4; cx2 < x + ww + 30; cx2 += 9) ctx.fillRect(cx2, y - 26, 3, hh + 40);
+    }
+    // wainscot band + picture rail
+    ctx.fillStyle = '#9db08a'; ctx.fillRect(0, h * 0.8, w, h * 0.2);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let x = 0; x < w; x += 42) ctx.fillRect(x, h * 0.8, 4, h * 0.2);
+    ctx.fillStyle = '#fff8e8'; ctx.fillRect(0, h * 0.8 - 12, w, 12);
+    ctx.fillStyle = 'rgba(138,106,68,0.8)'; ctx.fillRect(0, h * 0.24, w, 8);
+  }),
+  arena: _skyDome((ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#04040c'); g.addColorStop(0.5, '#0d1026');
+    g.addColorStop(0.78, '#1a1430'); g.addColorStop(1, '#0a0a14');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // faint light beams from the rig
+    for (let i = 0; i < 8; i++) {
+      const x = i * (w / 8) + 60;
+      const bg = ctx.createLinearGradient(x, 0, x + 180, h * 0.8);
+      bg.addColorStop(0, i % 2 ? 'rgba(225,29,46,0.16)' : 'rgba(90,140,255,0.16)');
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 46, 0);
+      ctx.lineTo(x + 320, h * 0.82); ctx.lineTo(x - 140, h * 0.82); ctx.closePath(); ctx.fill();
+    }
+    // crowd speckle tiers with phone-light glints
+    for (let row = 0; row < 9; row++) {
+      const y = h * 0.62 + row * 34;
+      ctx.fillStyle = `rgba(${18 + row * 3},${18 + row * 2},${30 + row * 3},0.9)`;
+      ctx.fillRect(0, y, w, 32);
+      for (let i = 0; i < 260; i++) {
+        const x = (i * 89 + row * 47) % w, yy = y + 6 + ((i * 31 + row * 13) % 20);
+        ctx.fillStyle = i % 23 === 0 ? 'rgba(255,255,230,0.95)'
+          : `rgba(${140 + (i % 90)},${110 + (i % 70)},${100 + (i % 60)},0.55)`;
+        ctx.beginPath(); ctx.arc(x, yy, i % 23 === 0 ? 2.6 : 3.6, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // LED ribbon glow line above the crowd
+    const lg = ctx.createLinearGradient(0, 0, w, 0);
+    lg.addColorStop(0, '#d90429'); lg.addColorStop(0.5, '#f5b301'); lg.addColorStop(1, '#d90429');
+    ctx.fillStyle = lg; ctx.globalAlpha = 0.75; ctx.fillRect(0, h * 0.6, w, 7); ctx.globalAlpha = 1;
+  }),
+};
+function updateSkyDomes() {
+  let env = currentEnv;
+  if (typeof Hub !== 'undefined' && Hub.active) {
+    env = Hub.zone === 'Kitchen' || Hub.zone === 'Kitchen Hall' ? 'kitchen'
+      : Hub.zone === 'Garden' || Hub.zone === 'Garden Gate' ? 'garden' : 'arena';
+  }
+  for (const [k, dome] of Object.entries(SKY_DOMES)) {
+    dome.visible = k === env;
+    if (dome.visible) dome.position.set(camera.position.x, 0, camera.position.z);
+  }
+}
+
 
 function _envBox(g, w, h, d, x, y, z, mat, ry = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -3746,6 +4024,10 @@ function buildKitchen(cx, cz, door, bodies) {
   } else {
     _envBody(bodies, 0.3, 4.5, HZ + 0.4, cx - HX - 0.2, 4.5, cz);
   }
+  // Ceiling beams + crown trim (Kyle, Dec 25): no plain void over the walls.
+  // Crown trim only — full beams/ceiling occluded the broadcast camera.
+  _envBox(g, W + 0.4, 0.3, 0.5, 0, 6.85, -HZ - 0.15, ENV_MATS.butcher);
+  _envBox(g, 0.5, 0.3, D + 0.4, -HX - 0.15, 6.85, 0, ENV_MATS.butcher);
   addKitchenAtmosphere(g, HX, HZ);
   return g;
 }
@@ -12445,6 +12727,7 @@ function animate() {
     shakeOffset = new THREE.Vector3((Math.random() - 0.5) * sa, (Math.random() - 0.5) * sa, (Math.random() - 0.5) * sa);
     camera.position.add(shakeOffset);
   }
+  updateSkyDomes();
   renderer.render(scene, camera);
   if (shakeOffset) camera.position.sub(shakeOffset);
 }

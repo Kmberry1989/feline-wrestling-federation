@@ -135,7 +135,10 @@ function fitFill(ctx, text, x, y, maxW, px, weight = '900', family = 'Arial') {
   ctx.font = `${weight} ${size}px ${family}`;
   const w = ctx.measureText(text).width;
   if (w > maxW) { size = Math.max(8, Math.floor(px * maxW / w)); ctx.font = `${weight} ${size}px ${family}`; }
-  ctx.fillText(text, x, y);
+  ctx.save(); ctx.lineJoin='round'; ctx.strokeStyle='rgba(0,0,0,0.92)';
+  ctx.lineWidth=Math.max(2,size/8); ctx.shadowColor='rgba(0,0,0,0.85)';
+  ctx.shadowBlur=Math.max(3,size/7); ctx.strokeText(text,x,y);
+  ctx.shadowBlur=Math.max(4,size/5); ctx.fillText(text,x,y); ctx.restore();
   return size;
 }
 function canvasTex(w, h, draw, repeat) {
@@ -167,6 +170,138 @@ function floorPlane(parent, w, d, mat, y = 0.01) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
   m.rotation.x = -Math.PI / 2; m.position.y = y; m.receiveShadow = true;
   parent.add(m); return m;
+}
+
+function _skyDome(draw) {
+  const tex = canvasTex(2048, 1024, draw);
+  tex.wrapS = THREE.RepeatWrapping;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(190, 40, 24),
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false }));
+  m.renderOrder = -10; m.frustumCulled = false; m.visible = false;
+  scene.add(m);
+  return m;
+}
+const SKY_DOMES = {
+  garden: _skyDome((ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#2f7fd0'); g.addColorStop(0.42, '#6db7ec');
+    g.addColorStop(0.68, '#bfe6fb'); g.addColorStop(0.8, '#eaf7e2'); g.addColorStop(1, '#7fae5e');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // sun with glow (drawn twice so the wrap seam keeps a whole sun)
+    for (const sx of [w * 0.72, w * 0.72 - w]) {
+      const sg = ctx.createRadialGradient(sx, h * 0.3, 8, sx, h * 0.3, 190);
+      sg.addColorStop(0, 'rgba(255,252,220,1)'); sg.addColorStop(0.18, 'rgba(255,240,180,0.85)');
+      sg.addColorStop(1, 'rgba(255,240,180,0)');
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, h * 0.3, 190, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fffbe8'; ctx.beginPath(); ctx.arc(sx, h * 0.3, 34, 0, Math.PI * 2); ctx.fill();
+    }
+    // puffy clouds, tileable by drawing each cluster at x and x-w
+    const cloud = (cx, cy, s) => {
+      for (const ox of [0, -w, w]) {
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        for (const [dx, dy, r] of [[0, 0, 46], [-52, 10, 34], [54, 12, 36], [-24, -20, 32], [28, -18, 30], [0, 16, 40]]) {
+          ctx.beginPath(); ctx.ellipse(cx + ox + dx * s, cy + dy * s, r * s * 1.5, r * s * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(190,220,245,0.5)';
+        ctx.beginPath(); ctx.ellipse(cx + ox, cy + 26 * s, 78 * s, 16 * s, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    };
+    cloud(240, 210, 1.15); cloud(760, 150, 0.85); cloud(1180, 300, 1.3);
+    cloud(1620, 180, 0.95); cloud(1960, 330, 0.8); cloud(520, 380, 0.7); cloud(1420, 430, 0.65);
+    // distant tree line + rolling hills at the horizon
+    ctx.fillStyle = '#5d8f4c';
+    ctx.beginPath(); ctx.moveTo(0, h * 0.82);
+    for (let x = 0; x <= w; x += 32) ctx.lineTo(x, h * 0.82 - Math.abs(Math.sin(x * 0.004)) * 46 - (x % 96 === 0 ? 14 : 0));
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#47743a';
+    for (let x = 0; x < w; x += 46) {
+      const th = 52 + ((x * 13) % 40);
+      ctx.beginPath(); ctx.ellipse(x + 23, h * 0.845 - th / 3, 34, th / 1.6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(x + 19, h * 0.845 - 8, 8, 26);
+    }
+    ctx.fillStyle = '#6da356'; ctx.fillRect(0, h * 0.875, w, h * 0.125);
+  }),
+  kitchen: _skyDome((ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#f7ecd4'); g.addColorStop(0.45, '#efdcba');
+    g.addColorStop(0.75, '#e2c69c'); g.addColorStop(1, '#c8a878');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // wallpaper diamonds (period 128, tileable)
+    ctx.strokeStyle = 'rgba(176,134,80,0.30)'; ctx.lineWidth = 3;
+    for (let y = -128; y < h + 128; y += 128) for (let x = -128; x < w + 128; x += 128) {
+      ctx.beginPath(); ctx.moveTo(x + 64, y); ctx.lineTo(x + 128, y + 64);
+      ctx.lineTo(x + 64, y + 128); ctx.lineTo(x, y + 64); ctx.closePath(); ctx.stroke();
+    }
+    // tall glowing windows with frames, repeated around the room
+    for (let i = 0; i < 4; i++) {
+      const x = i * (w / 4) + 130, y = h * 0.3, ww = 250, hh = 380;
+      const wg = ctx.createLinearGradient(0, y, 0, y + hh);
+      wg.addColorStop(0, '#eaf6ff'); wg.addColorStop(0.6, '#cfe9fb'); wg.addColorStop(1, '#a9d3ef');
+      ctx.fillStyle = 'rgba(255,244,200,0.55)';
+      ctx.beginPath(); ctx.ellipse(x + ww / 2, y + hh / 2, ww * 0.95, hh * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = wg; ctx.fillRect(x, y, ww, hh);
+      // soft hills/trees outside the glass
+      ctx.fillStyle = 'rgba(120,170,110,0.65)';
+      ctx.beginPath(); ctx.ellipse(x + ww * 0.3, y + hh * 0.96, ww * 0.55, 60, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x + ww * 0.85, y + hh * 0.98, ww * 0.45, 46, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#8a6a44'; ctx.lineWidth = 14; ctx.strokeRect(x, y, ww, hh);
+      ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.moveTo(x + ww / 2, y); ctx.lineTo(x + ww / 2, y + hh);
+      ctx.moveTo(x, y + hh / 2); ctx.lineTo(x + ww, y + hh / 2); ctx.stroke();
+      // curtains
+      ctx.fillStyle = 'rgba(146,64,52,0.92)';
+      ctx.fillRect(x - 34, y - 26, 44, hh + 40); ctx.fillRect(x + ww - 10, y - 26, 44, hh + 40);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      for (let cx2 = x - 28; cx2 < x + 6; cx2 += 9) ctx.fillRect(cx2, y - 26, 3, hh + 40);
+      for (let cx2 = x + ww - 4; cx2 < x + ww + 30; cx2 += 9) ctx.fillRect(cx2, y - 26, 3, hh + 40);
+    }
+    // wainscot band + picture rail
+    ctx.fillStyle = '#9db08a'; ctx.fillRect(0, h * 0.8, w, h * 0.2);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let x = 0; x < w; x += 42) ctx.fillRect(x, h * 0.8, 4, h * 0.2);
+    ctx.fillStyle = '#fff8e8'; ctx.fillRect(0, h * 0.8 - 12, w, 12);
+    ctx.fillStyle = 'rgba(138,106,68,0.8)'; ctx.fillRect(0, h * 0.24, w, 8);
+  }),
+  arena: _skyDome((ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#04040c'); g.addColorStop(0.5, '#0d1026');
+    g.addColorStop(0.78, '#1a1430'); g.addColorStop(1, '#0a0a14');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // faint light beams from the rig
+    for (let i = 0; i < 8; i++) {
+      const x = i * (w / 8) + 60;
+      const bg = ctx.createLinearGradient(x, 0, x + 180, h * 0.8);
+      bg.addColorStop(0, i % 2 ? 'rgba(225,29,46,0.16)' : 'rgba(90,140,255,0.16)');
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 46, 0);
+      ctx.lineTo(x + 320, h * 0.82); ctx.lineTo(x - 140, h * 0.82); ctx.closePath(); ctx.fill();
+    }
+    // crowd speckle tiers with phone-light glints
+    for (let row = 0; row < 9; row++) {
+      const y = h * 0.62 + row * 34;
+      ctx.fillStyle = `rgba(${18 + row * 3},${18 + row * 2},${30 + row * 3},0.9)`;
+      ctx.fillRect(0, y, w, 32);
+      for (let i = 0; i < 260; i++) {
+        const x = (i * 89 + row * 47) % w, yy = y + 6 + ((i * 31 + row * 13) % 20);
+        ctx.fillStyle = i % 23 === 0 ? 'rgba(255,255,230,0.95)'
+          : `rgba(${140 + (i % 90)},${110 + (i % 70)},${100 + (i % 60)},0.55)`;
+        ctx.beginPath(); ctx.arc(x, yy, i % 23 === 0 ? 2.6 : 3.6, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // LED ribbon glow line above the crowd
+    const lg = ctx.createLinearGradient(0, 0, w, 0);
+    lg.addColorStop(0, '#d90429'); lg.addColorStop(0.5, '#f5b301'); lg.addColorStop(1, '#d90429');
+    ctx.fillStyle = lg; ctx.globalAlpha = 0.75; ctx.fillRect(0, h * 0.6, w, 7); ctx.globalAlpha = 1;
+  }),
+};
+
+function updateSkyDomes() {
+  const env = current === 'kitchen' ? 'kitchen' : current === 'garden' ? 'garden' : 'arena';
+  for (const [k, dome] of Object.entries(SKY_DOMES)) {
+    dome.visible = k === env;
+    if (dome.visible) dome.position.set(camera.position.x, 0, camera.position.z);
+  }
 }
 
 // --- labels (destructibles) ------------------------------------------------
@@ -909,7 +1044,24 @@ function buildKitchen() {
   const g = new THREE.Group();
   const W = 17.6, D = 13.2, HX = W / 2, HZ = D / 2;
   floorPlane(g, W, D, segTexMat('assets/textures/kitchen-floor.webp', 0xc96f4a, [4, 3]), 0.02);
-  const wallM = segMat(0xf0e6d2), wallLowM = segMat(0xe3d3b8);
+  const wallM = std({ roughness: 0.95, map: canvasTex(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#f3e7cf'; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(178,138,84,0.35)'; ctx.lineWidth = 2;
+    for (let y = -64; y < h + 64; y += 64) for (let x = -64; x < w + 64; x += 64) {
+      ctx.beginPath(); ctx.moveTo(x + 32, y); ctx.lineTo(x + 64, y + 32);
+      ctx.lineTo(x + 32, y + 64); ctx.lineTo(x, y + 32); ctx.closePath(); ctx.stroke();
+      ctx.fillStyle = 'rgba(190,120,70,0.4)';
+      ctx.beginPath(); ctx.arc(x + 32, y + 32, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }, [7, 2]) });
+  const wallLowM = std({ roughness: 0.95, map: canvasTex(512, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#9db08a'; ctx.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 32) {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(x, 0, 3, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.20)'; ctx.fillRect(x + 4, 0, 3, h);
+    }
+    ctx.fillStyle = 'rgba(255,250,235,0.9)'; ctx.fillRect(0, 0, w, 14);
+  }, [8, 1]) });
   const cabM = segTexMat('assets/textures/kitchen-cabinets.webp', 0xe8e0cc, [3, 1]);
   const butcherM = segMat(0xb98a5a);
   box(g, W, 7, 0.4, 0, 3.5, -HZ - 0.2, wallM);
@@ -1238,6 +1390,7 @@ renderer.setAnimationLoop(() => {
     cw.mesh.rotation.y += ((cw.baseYaw + Math.max(-0.38, Math.min(0.38, err))) - cw.mesh.rotation.y) * 0.045;
     cw.mesh.rotation.z = Math.sin(now * 0.6 + cw.phase) * 0.03;
   }
+  updateSkyDomes();
   renderer.render(scene, camera);
 });
 
