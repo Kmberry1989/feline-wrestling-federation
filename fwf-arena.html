@@ -4387,16 +4387,16 @@ const FACE_BOOST_WINDOW = 0.6;    // s of boosted turn after a move
 const FACE_LAUNCH_WINDOW = 0.4;   // s the launch-direction override holds
 const FACE_DAMPING = 0.9;         // derivative damping: brake spin as error closes
 const FACE_DEADZONE = 0.07;       // rad — inside this, decay spin instead of steering
-const FACE_DESIRED_SLEW = 4.6;    // rad/s max speed the desired yaw itself may swing
+const FACE_DESIRED_SLEW = 4.6;    // rad/s max speed for AI engagement-facing
 const FACE_ACCEL = 26;            // rad/s^2 max change in applied yaw rate
 // Aim lock (Kyle, Dec 24: "cats should always face the direction we are
 // aiming them — follow the point"): while the player is charging/aiming a
 // throw, or any cat is moving, facing follows the aim/move direction —
 // never the opponent bearing. Aim turns are quicker than engagement turns
 // but stay under the anti-spin cap, so following the point never spins.
-const FACE_AIM_SLEW = 16.0;        // rad/s the desired yaw may swing while aiming
+const FACE_AIM_SLEW = 24.0;        // rad/s the desired yaw may swing while aiming or moving
 const FACE_AIM_RATE = 11.0;
-const FACE_AIM_MAX = 9.0;         // rad/s direct aim-turn cap (proportional braking, no overshoot)        // rad/s of yaw correction per radian while aiming
+const FACE_AIM_MAX = 14.0;        // rad/s direct aim-turn cap (proportional braking, no overshoot)
 
 function wrapAngle(a) {
   while (a > Math.PI) a -= 2 * Math.PI;
@@ -4494,6 +4494,13 @@ function updateFacing(cat, dt = 1 / 60) {
     // the aim, so the cat, the aim arrow and the throw all agree.
     desired = localAim ? Math.atan2(Touch.aimX, Touch.aimZ)
                        : Math.atan2(cat._aimX, cat._aimZ);
+    aimLock = true;
+  } else if ((cat.isPlayer || cat.remote) &&
+             Math.hypot(cat.lastMoveX || 0, cat.lastMoveZ || 0) > 0.1) {
+    // Human control keeps ownership of facing after release as well as
+    // during movement. Returning to the nearest opponent on release made
+    // free roaming feel as though the cat was changing its mind.
+    desired = Math.atan2(cat.lastMoveX, cat.lastMoveZ);
     aimLock = true;
   } else if (typeof Hub !== 'undefined' && Hub.active) {
     // Hub: face the movement direction while walking.
@@ -4668,6 +4675,21 @@ function applyBalance(cat) {
 
 // --- Moves: grab / throw / pounce / block ---
 const MOVE_SPEED = 2.0 * S; // m/s across the mat — scales with the ring (playtest 3: slowed ~15% so the action reads)
+const AUTO_STEP_MAX_RISE = 0.55 * CAT_H;
+const AUTO_STEP_HOP_SPEED = 4.4; // m/s — enough to clear a low ledge with a short hop
+function stepSurfaceAhead(x, z, baseY) {
+  let topY = surfaceYAt(x, z);
+  // Also sample static collider tops so low tables, platforms, and other
+  // authored props can be climbed even when they aren't in the floor map.
+  const from = new CANNON.Vec3(x, baseY + AUTO_STEP_MAX_RISE + 0.08, z);
+  const to = new CANNON.Vec3(x, baseY + 0.04, z);
+  world.raycastAll(from, to, { skipBackfaces: true }, (hit) => {
+    if (hit.body && hit.body.mass === 0 && hit.hitPointWorld.y > topY) {
+      topY = hit.hitPointWorld.y;
+    }
+  });
+  return topY;
+}
 function catMove(cat, dirX, dirZ, speedMul = 1) {
   if (cat.grabbedBy || cat.state !== 'in') return;
   const now = performance.now() / 1000;
@@ -4690,20 +4712,48 @@ function catMove(cat, dirX, dirZ, speedMul = 1) {
   }
   cat.lastMoveX = dirX; cat.lastMoveZ = dirZ; cat.lastMoveAt = now;
   const sp = MOVE_SPEED * speedMul * (cat.grabbing ? 0.55 : 1) * (isDown(cat) ? 0.5 : 1);
-  // Nimble drive: ease velocity toward the target instead of snapping it,
-  // and carry every ragdoll part at the same horizontal velocity so the
-  // legs/head don't drag behind and pitch the torso into a fall.
-  const tx = dirX * sp, tz = dirZ * sp, A = 0.22; // steady drive, no elastic snap
+  const humanControlled = cat.isPlayer || cat.remote;
+  if (humanControlled && !cat.grabbing && !isDown(cat) &&
+      now >= (cat.autoStepCooldownUntil || 0) &&
+      now >= (cat.autoStepProbeAt || 0) &&
+      torsoUp(cat).y > 0.55 && b.velocity.y < 1.2) {
+    // When the next short stretch of ground is a modest step up, hop once
+    // on the player's movement intent. Surface sampling shares the arena's
+    // existing floor/counter/flower-bed/ramp height map; tall walls and
+    // ring aprons remain too high to auto-climb.
+    const hereY = surfaceYAt(b.position.x, b.position.z);
+    cat.autoStepProbeAt = now + 0.08;
+    const look = CAT_H * 0.55;
+    const nextY = stepSurfaceAhead(b.position.x + dirX * look, b.position.z + dirZ * look, hereY);
+    const rise = nextY - hereY;
+    const grounded = b.position.y <= hereY + 0.575 * CAT_H + 0.28;
+    if (grounded && rise > 0.08 && rise <= AUTO_STEP_MAX_RISE) {
+      b.velocity.y = Math.max(b.velocity.y, AUTO_STEP_HOP_SPEED);
+      cat.autoStepCooldownUntil = now + 0.55;
+    }
+  }
+  // Human input directly owns horizontal travel. This makes a reversal
+  // happen on the next physics step rather than carrying the old heading
+  // through several frames. Keep the gentler drive for AI cats.
+  const tx = dirX * sp, tz = dirZ * sp;
   for (const part of Object.values(cat.bodies)) {
-    part.velocity.x += (tx - part.velocity.x) * A;
-    part.velocity.z += (tz - part.velocity.z) * A;
+    if (humanControlled) {
+      part.velocity.x = tx;
+      part.velocity.z = tz;
+    } else {
+      part.velocity.x += (tx - part.velocity.x) * 0.22;
+      part.velocity.z += (tz - part.velocity.z) * 0.22;
+    }
   }
 }
 function catStop(cat) {
-  // Release = stop: every part brakes together, no snapback/slingshot.
+  const humanControlled = cat.isPlayer || cat.remote;
+  // Release is a clean stop for player-controlled cats; AI keeps its
+  // existing coast. All ragdoll parts brake together to avoid whiplash.
+  const keep = humanControlled ? 0 : 0.55;
   for (const part of Object.values(cat.bodies)) {
-    part.velocity.x *= 0.55;
-    part.velocity.z *= 0.55;
+    part.velocity.x *= keep;
+    part.velocity.z *= keep;
   }
 }
 
