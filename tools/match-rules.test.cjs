@@ -47,3 +47,29 @@ test('human reversal and braking preserve vertical reactions, AI still coasts',(
     assert.equal(v.y,-3);
   }
 });
+
+test('lobby only shows a loading label when an opponent is present',()=>{
+  const elements={};
+  const Net={slot:null,players:[],ready:false};
+  const ctx={
+    Net,WebSocket:{OPEN:1},BELT_DEFAULT:{},
+    document:{getElementById:id=>elements[id]??={}},
+    playerCat:()=>null,mpLobbyStatus:()=>{},mpBeltConfigFromJSON:()=>null,drawBeltToCanvas:()=>{},
+  };
+  vm.runInNewContext(fn('mpRenderLobby'),ctx);
+  function check(label,disabled){
+    ctx.mpRenderLobby();
+    assert.equal(elements.mpReadyBtn.textContent,label);
+    assert.equal(elements.mpReadyBtn.disabled,disabled);
+  }
+  check('Ready',true);
+  Object.assign(Net,{code:'ABCDEF',slot:0,ws:{readyState:1}});
+  check('Ready',true);
+  Net.players[1]={name:'Guest',cat:'Mabel'};
+  check("Loading opponent's cat…",true);
+  Net.remoteCat={};
+  Net.remoteLoaded=true;
+  check('Ready',false);
+  Net.ready=true;
+  check('Ready ✓ — waiting for opponent…',true);
+});

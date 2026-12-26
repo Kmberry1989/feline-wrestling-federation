@@ -14,3 +14,9 @@ Served the repository root on loopback and followed the index redirect to fwf-ar
 In `workers/fwf-multiplayer`, `npm test` passed 33 tests. Running `node test/smoke-local.mjs` against `wrangler dev --local --ip 127.0.0.1 --port 8787` passed 22 checks, including a paused match after guest disconnect and host victory after the 30-second deadline. No live opponents or production relay. Successful reconnection was not exercised.
 
 After the desktop win, Back to setup returned to Step 1. Selected Multiplayer 1v1 → Arena → Moxie and intercepted Create room locally to simulate an [unreachable relay](offline.jpg). The error appeared and Back to setup returned to cat selection. The disabled Ready control still read “Loading opponent’s cat…” even without a room.
+
+## Second pass
+
+The [same offline failure](fixed.jpg) now leaves the disabled button labeled Ready. Only the label condition changed. The eleventh VM test covers the idle lobby, an empty room, model loading with a guest present, enabled Ready, and waiting after readying.
+
+The expanded local smoke suite passed 26 checks. After disconnection, the guest reused the original token to restore slot 1. The host saw the pause clear and received fresh guest input. A second disconnect paused play again and triggered the expected forfeit. This exercises relay recovery through disposable WebSockets. The browser's automatic retry timer was not tested. All 33 worker unit tests passed again.

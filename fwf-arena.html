@@ -6399,7 +6399,7 @@ function mpRenderLobby() {
   const canReady = !!opp && !!Net.remoteCat && Net.remoteLoaded && Net.ws && Net.ws.readyState === WebSocket.OPEN;
   readyBtn.disabled = !canReady || Net.ready;
   readyBtn.textContent = Net.ready ? 'Ready ✓ — waiting for opponent…'
-    : (!Net.remoteCat || !Net.remoteLoaded ? 'Loading opponent\'s cat…' : 'Ready');
+    : (opp && (!Net.remoteCat || !Net.remoteLoaded) ? 'Loading opponent\'s cat…' : 'Ready');
   if (!Net.code) mpLobbyStatus('Create a room or join one with a code.');
   else if (!opp) mpLobbyStatus(`Room ${Net.code} — waiting for an opponent…`);
   else if (!Net.remoteLoaded) mpLobbyStatus(`Loading ${opp.cat}…`);
