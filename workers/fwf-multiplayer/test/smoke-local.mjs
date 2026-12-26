@@ -85,7 +85,7 @@ check('host end reaches guest', !!endMsg);
 const endState = await waitFor(host.seen, (m) => m.type === 'state' && m.finished === true && m.winner === 0);
 check('state finished, winner 0', !!endState);
 
-// Second room: disconnect mid-match -> paused -> forfeit after ~30 s.
+// Second room: disconnect mid-match -> resume -> disconnect again -> forfeit after ~30 s.
 r = await post('/api/rooms/create', { name: 'Host2', cat: 'Margo', belt: belt('Margo') });
 const c2 = r.body.code, hostToken2 = r.body.token;
 r = await post('/api/rooms/join', { code: c2, name: 'Guest2', cat: 'Moxie', belt: belt('Moxie') });
@@ -98,6 +98,19 @@ check('room2 started', !!(await waitFor(h2.seen, (m) => m.type === 'start')));
 g2.ws.close();
 const paused = await waitFor(h2.seen, (m) => m.type === 'state' && m.paused === true && m.players[1]?.connected === false, 5000);
 check('host sees guest disconnected + paused', !!paused, JSON.stringify(paused));
+// Reuse the guest token during the grace period. Only inspect new host events.
+const resumeOffset = h2.seen.length;
+const resumed = await connect(c2, guestToken2);
+check('reconnect restores guest slot', !!await waitFor(resumed.seen, m => m.type === 'welcome' && m.slot === 1));
+const active = await waitFor(h2.seen, (m, i) => i >= resumeOffset && m.type === 'state' &&
+  m.players[1]?.connected && !m.paused && !m.finished);
+check('host sees match resume', !!active);
+resumed.ws.send(JSON.stringify({ type: 'input', seq: 2, move: { x: 1, z: 0, mag: 1 }, block: false, act: null }));
+check('input flows after reconnect', !!await waitFor(h2.seen, m => m.type === 'input' && m.seq === 2));
+const closeOffset = h2.seen.length;
+resumed.ws.close();
+check('second disconnect pauses again', !!await waitFor(h2.seen, (m, i) =>
+  i >= closeOffset && m.type === 'state' && m.paused && !m.players[1]?.connected));
 console.log('  waiting ~33 s for the forfeit alarm...');
 const forfeit = await waitFor(h2.seen, (m) => m.type === 'end' && m.how === 'forfeit' && m.winner === 0, 40000);
 check('forfeit end after 30 s, winner = host', !!forfeit, JSON.stringify(forfeit));
