@@ -1,7 +1,23 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const vm=require('node:vm');const fs=require('node:fs');
 const source=fs.readFileSync('fwf-arena.html','utf8');
 function fn(name){const start=source.indexOf(`function ${name}(`);assert.ok(start>=0);let i=source.indexOf('{',start),depth=1;for(let j=i+1;j<source.length;j++){if(source[j]==='{')depth++;if(source[j]==='}'&&!--depth)return source.slice(start,j+1);}}
-function fixture(){const ctx={Math,performance:{now:()=>10000},S:1.5,RING_HALF:4.5,MAT_TOP:1.95,Match:{type:'ffa',state:'fighting',fighters:[],pin:{target:null,by:null,t:0}},events:[]};for(const n of ['playBank','playBell','crowdReact','flashHealthBar','triggerRumble','updateHUD','brushRopes'])ctx[n]=()=>{};ctx.torsoUp=()=>({y:1});ctx.isDown=c=>!!c.down;ctx.isUpright=c=>!c.down;ctx.kickOut=()=>ctx.events.push('kick');ctx.onFall=()=>ctx.events.push('fall');ctx.updateTraining=()=>ctx.events.push('training');vm.createContext(ctx);vm.runInContext(['inRing','isOutsideRing','updatePin','damageCat','updateReentry','updateMatch'].map(fn).join('\n'),ctx);return ctx;}
+function fixture(){
+  const ctx={
+    Math,currentEnv:'arena',
+    envBounds:()=>({x:ctx.RING_HALF,z:ctx.RING_HALF}),
+    performance:{now:()=>10000},S:1.5,RING_HALF:4.5,MAT_TOP:1.95,Match:{type:'ffa',state:'fighting',fighters:[],pin:{target:null,by:null,t:0}},events:[]
+  };
+  for(const n of ['dynCamTrigger','playLab2','playBank','playBell','crowdReact','flashHealthBar','triggerRumble','updateHUD','brushRopes'])ctx[n]=()=>{};
+  ctx.torsoUp=()=>({y:1});
+  ctx.isDown=c=>!!c.down;
+  ctx.isUpright=c=>!c.down;
+  ctx.kickOut=()=>ctx.events.push('kick');
+  ctx.onFall=()=>ctx.events.push('fall');
+  ctx.updateTraining=()=>ctx.events.push('training');
+  vm.createContext(ctx);
+  vm.runInContext(['envEdgeRatio','inRing','isOutsideRing','updatePin','damageCat','updateReentry','updateMatch'].map(fn).join('\n'),ctx);
+  return ctx;
+}
 function cat(x=0,z=0,y=1.95){return{state:'in',name:'QA',hp:250,maxHp:250,downTimer:0,outTimer:0,lastMoveAt:10,lastMoveX:-1,lastMoveZ:0,reentryCooldownUntil:0,bodies:{torso:{position:{x,y,z},velocity:{x:0,y:0,z:0},wakeUp(){}}}};}
 test('all four mat corners count as inside, side exterior does not',()=>{const c=fixture();for(const x of [-4,4])for(const z of [-4,4])assert.equal(c.inRing(cat(x,z)),true);assert.equal(c.inRing(cat(4.6,0)),false);});
 test('corners do not accumulate outside time',()=>{const c=fixture();assert.equal(c.isOutsideRing(cat(4,4)),false);assert.equal(c.isOutsideRing(cat(5,0,0)),true);});
@@ -12,3 +28,22 @@ test('damage clamps HP and defers KO to match update',()=>{const c=fixture(),a=c
 test('reentry ignores mat corners but hops outside corner with fresh intent',()=>{const c=fixture(),a=cat(4,4,0);c.updateReentry(a);assert.equal(a.bodies.torso.velocity.y,0);const b=cat(4.8,4.8,0);b.lastMoveZ=-1;c.updateReentry(b);assert.equal(b.bodies.torso.velocity.y,7.5);});
 test('stale movement never triggers a reentry hop',()=>{const c=fixture(),a=cat(4.8,0,0);a.lastMoveAt=0;c.updateReentry(a);assert.equal(a.bodies.torso.velocity.y,0);});
 test('AI approaches opponents at mat corners rather than retreating as outside',()=>{const c=fixture(),a=cat(4,4),b=cat(2,4);a.ai={nextThink:0,moveDir:{set(x,y,z){this.x=x;this.z=z;}}};a.staggerUntil=0;c.nearestOpponent=()=>b;c.catMove=()=>{};c.catStop=()=>{};c.Math=Object.create(Math);c.Math.random=()=>.7;vm.runInContext(fn('updateAI'),c);c.updateAI(a,.1);assert.equal(a.ai.moveDir.x,-1);assert.equal(a.ai.moveDir.z,0);});
+
+test('human reversal and braking preserve vertical reactions, AI still coasts',()=>{
+  const c=fixture();
+  c.MOVE_SPEED=4;
+  vm.runInContext(['catMove','catStop'].map(fn).join('\n'),c);
+  for(const flags of [{isPlayer:true},{remote:true},{}]){
+    const a=Object.assign(cat(),flags,{autoStepCooldownUntil:11});
+    a.bodies.head={velocity:{x:2,y:-3,z:2}};
+    const v=a.bodies.head.velocity;
+    const human=a.isPlayer||a.remote;
+    c.catMove(a,-1,0);
+    assert.deepEqual(v,{x:human?-4:2-6*.22,y:-3,z:human?0:2-2*.22});
+    const {x,z}=v;
+    c.catStop(a);
+    assert.equal(Math.abs(v.x),human?0:x*.55);
+    assert.equal(v.z,human?0:z*.55);
+    assert.equal(v.y,-3);
+  }
+});
