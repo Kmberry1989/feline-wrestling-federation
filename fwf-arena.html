@@ -5464,6 +5464,7 @@ function startMatch(type, opts = {}) {
 function endMatch(winner) {
   if (Match.state === 'over') return; // already ended — never double-credit a belt win
   Match.state = 'over';
+  if (Net.active) { Net.paused = false; mpHideWait(); }
   Match.winner = winner;
   // Multiplayer: the host tells the relay (and the guest) who won — but
   // first a final snapshot, so the guest sees the KO/pin state and not
@@ -6310,8 +6311,9 @@ const Net = {
   prevSnap: null, latestSnap: null, seenEvt: new Set(),
   snapTimer: 0, inputTimer: 0, _lastHow: null,
   prevHp: {}, prevGrab: {}, prevPounceAt: {}, prevThrownAt: {}, prevState: {}, prevPin: null,
-  leftIntentionally: false, reconnecting: false, reconnectTimer: null, reconnectDeadline: 0,
+  paused: false, leftIntentionally: false, reconnecting: false, reconnectTimer: null, reconnectDeadline: 0,
 };
+function mpPaused() { return Net.active && Net.paused && Match.state === 'fighting'; }
 function mpIsGuest() { return Net.active && !Net.isHost; }
 function mpIsGuestFighting() { return mpIsGuest() && Match.state === 'fighting'; }
 function mpSlotOf(cat) {
@@ -6515,7 +6517,8 @@ function mpConnectWS() {
   ws.addEventListener('open', () => {
     Net.reconnecting = false;
     if (Net.reconnectTimer) { clearTimeout(Net.reconnectTimer); Net.reconnectTimer = null; }
-    mpHideWait();
+    // Wait for the room state before resuming a disconnected match.
+    if (!Net.active) mpHideWait();
     if (Net.ready) mpSend({ type: 'ready', ready: true }); // re-assert after a reconnect
     mpRenderLobby();
   });
@@ -6539,7 +6542,9 @@ function mpHandleMessage(msg) {
     Net._oppReadyPrev = !!(opp && opp.ready);
     Net._oppConnPrev = opp ? opp.connected !== false : undefined;
     if (Match.state === 'fighting') {
-      if (opp && opp.connected === false) mpShowWait('Opponent left — waiting 30 s…');
+      Net.paused = !msg.finished && (!!msg.paused || opp?.connected === false);
+      if (msg.finished) mpHideWait();
+      else if (opp && opp.connected === false) mpShowWait('Opponent left — waiting 30 s…');
       else if (msg.paused) mpShowWait('Paused — waiting for opponent…');
       else mpHideWait();
       if (msg.finished) {
@@ -6553,7 +6558,7 @@ function mpHandleMessage(msg) {
   }
   if (msg.type === 'start') { startMpMatch(); return; }
   if (msg.type === 'input') {
-    if (!Net.isHost) return;
+    if (!Net.isHost || mpPaused()) return;
     if (msg.act) mpApplyAct(msg.act);
     Net.guestInput = { move: msg.move || { x: 0, z: 0, mag: 0 }, block: !!msg.block, aim: msg.aim || null, at: performance.now() / 1000, seq: msg.seq };
     if (typeof msg.seq === 'number') Net.lastInputSeq = msg.seq;
@@ -6590,6 +6595,7 @@ function mpOnWsClose() {
   const inLobby = !document.getElementById('lobbyPanel').hidden;
   if (Match.state !== 'fighting' && !inLobby) return;
   Net.reconnecting = true;
+  Net.paused = Net.active;
   playLab2('mp-disconnect'); // Round 2 MP disconnect C — own socket dropped
   mpShowWait('Connection lost — reconnecting…');
   Net.reconnectDeadline = performance.now() + MP_RECONNECT_SECONDS * 1000;
@@ -6616,6 +6622,7 @@ function startMpMatch() {
   const remote = Net.remoteCat;
   if (!player || !remote || !cats.includes(remote) || Entrance.active) return false;
   Net.active = true;
+  Net.paused = false;
   Net.localCat = player;
   remote.remote = true;
   // Park every other loaded cat ringside (Training's pattern) — the 1v1
@@ -6662,6 +6669,7 @@ function mpExitToSetup() {
   if (Net.ws) { try { Net.ws.close(); } catch (e) {} Net.ws = null; }
   if (Net.reconnectTimer) { clearTimeout(Net.reconnectTimer); Net.reconnectTimer = null; }
   Net.reconnecting = false;
+  Net.paused = false;
   Net.active = false; Net.isHost = false; Net.slot = -1; Net.code = null; Net.token = null;
   Net.players = [null, null]; Net.ready = false;
   Net.localCat = null; Net.remoteCat = null; Net.remoteLoaded = false; Net.remoteBelt = null;
@@ -6862,6 +6870,7 @@ function mpPlaySnapEvents(snap) {
 // and the local call is skipped (the host owns the sim). Returns true when
 // the packet was sent, so call sites read `if (!mpAct(...)) localFn(...)`.
 function mpAct(kind, cat, dx = 0, dz = 0, power = 1) {
+  if (mpPaused()) return true; // suppress immediate keyboard and touch attacks
   if (!mpIsGuest() || !cat || Match.state !== 'fighting') return false;
   // Attacking drops the guard before the packet is built, so the host
   // never sees block + attack in the same input.
@@ -9937,6 +9946,7 @@ function autoBlockThreat(player) {
   return threat;
 }
 function refreshPlayerBlock() {
+  if (mpPaused()) return;
   const player = playerCat();
   if (!player) return;
   const now = performance.now() / 1000;
@@ -10372,6 +10382,7 @@ function endHoldMove() {
   hideJoystick(); aimArrow.visible = false;
 }
 function onCanvasPointerDown(e) {
+  if (mpPaused()) return;
   if (Touch.pointerId !== null) return; // extra fingers ignored (no two-finger block)
   if (Match.state !== 'fighting' && !Hub.active) return;
   Touch.pointerId = e.pointerId;
@@ -11287,7 +11298,7 @@ function updateMatchBug() {
   const now = performance.now() / 1000;
   const dtReal = Broadcast.lastTs ? Math.min(0.25, now - Broadcast.lastTs) : 0;
   Broadcast.lastTs = now;
-  if (Match.state === 'fighting') Broadcast.clock += dtReal;
+  if (Match.state === 'fighting' && !mpPaused()) Broadcast.clock += dtReal;
   const show = Match.type !== 'training' && !Hub.active
     && (Match.state === 'entrances' || Match.state === 'fighting' || Match.state === 'over')
     && !(typeof Segment !== 'undefined' && Segment.active);
@@ -12697,6 +12708,9 @@ function animate() {
     updateCatClips();
     for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
     updateHUD();
+  } else if (mpPaused()) {
+    // Keep rendering while the relay waits, without advancing a pin or hit.
+    updateHUD();
   } else if (mpIsGuestFighting()) {
     // Multiplayer guest: the host owns the sim — pose from the snapshot
     // stream, never step local physics or match rules.
@@ -13271,6 +13285,7 @@ window.__fwfArena = {
           updateRumble(dt); updateRopes(dt);
           continue;
         }
+        if (mpPaused()) continue;
         if (mpIsGuestFighting()) {
           mpApplySnapshots(dt);
           for (const cat of cats) syncCatVisual(cat);

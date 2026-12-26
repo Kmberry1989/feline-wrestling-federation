@@ -73,3 +73,29 @@ test('lobby only shows a loading label when an opponent is present',()=>{
   Net.ready=true;
   check('Ready ✓ — waiting for opponent…',true);
 });
+
+test('relay pause suppresses attacks until a resumed state arrives',()=>{
+  const Net={active:true,isHost:true,slot:0,players:[]};
+  const ctx={Net,Match:{state:'fighting'},performance:{now:()=>1000},events:[]};
+  for(const name of ['mpShowWait','mpHideWait','mpApplyAct','mpRenderLobby','playLab2']){
+    ctx[name]=()=>ctx.events.push(name);
+  }
+  vm.runInNewContext(['mpIsGuest','mpPaused','mpAct','mpHandleMessage'].map(fn).join('\n'),ctx);
+  const state=paused=>ctx.mpHandleMessage({type:'state',paused,players:[{}, {connected:!paused}]});
+  const input={type:'input',seq:2,act:{kind:'pounce'}};
+  state(true);
+  assert.equal(ctx.mpPaused(),true);
+  assert.equal(ctx.mpAct('pounce',{}),true); // consume the action before local fallback
+  ctx.mpHandleMessage(input);
+  assert.equal(ctx.events.includes('mpApplyAct'),false);
+  assert.ok(ctx.events.includes('mpShowWait'));
+  state(false);
+  assert.equal(ctx.mpPaused(),false);
+  assert.equal(ctx.mpAct('pounce',{}),false);
+  ctx.mpHandleMessage(input);
+  assert.ok(ctx.events.includes('mpHideWait'));
+  assert.equal(ctx.events.filter(e=>e==='mpApplyAct').length,1);
+  Net.active=false;
+  Net.paused=true;
+  assert.equal(ctx.mpPaused(),false);
+});

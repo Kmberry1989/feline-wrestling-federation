@@ -26,3 +26,14 @@ The expanded local smoke suite passed 26 checks. After disconnection, the guest 
 Entered Story Mode from the root redirect after leaving the unavailable lobby. Moxie and Margo both started at 250 HP. Used Chromium keyboard events to hold G, press T when a grab was observed, then release G. Used Space between grab attempts. The first grab set Moxie's held opponent to Margo. T cleared the hold, set Margo's throw timestamp and credited Moxie as the attacker. Margo also grabbed Moxie during the fight.
 
 With the same on-demand rendering as above, no health or match state edits, and the regular AI, [Moxie won Chapter 1 by KO](full-end.jpg) at 0:58 on the game clock, 174 HP to 0. Back to setup restored both to 250 and cleared the holds. This was one automated keyboard match. Physical controller and phone feel remain unverified.
+
+## Browser reconnect and pause
+
+Used the root redirect in desktop Chromium, Multiplayer 1v1 → Arena → Moxie → Create room → Ready, and a disposable Mabel WebSocket client on the loopback Wrangler relay. The guest was a protocol fixture. The host was the actual game UI.
+
+- Before the fix, after the opponent-left notice appeared, holding A for half a second and pressing Space moved Moxie and launched a pounce. Mabel returned to 245 HP.
+- With the fix, the same inputs during the [disconnect pause](paused.jpg) left both torso positions unchanged, no pounce started, and both cats stayed at 250 HP through the guest's return. The host resumed sending snapshots.
+- Closed the browser host socket and redirected just the first retry to an unused loopback port. The reconnect notice appeared, the next automatic retry succeeded, the notice cleared, and the guest snapshot count advanced from 13 to 20. D moved Moxie again.
+- On a second guest disconnect the local relay awarded [Moxie the win](forfeit.jpg) after 30 seconds. The notice cleared and the game clock remained at 0:13, with both cats at 250 HP. The result panel shows a winner and zero falls without naming the forfeit.
+
+All 12 VM checks and 33 worker tests passed. The relay itself is unchanged. This pass did not test mobile reconnection or real devices.
