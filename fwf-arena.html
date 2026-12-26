@@ -1540,7 +1540,7 @@ function makeBarricade(length) {
   const segX = (lenX - gapHalf * 2) / 2, segZ = (lenZ - gapHalf * 2) / 2;
   for (const sgn of [1, -1]) {
     place(makeBarricade(segX),  D, sgn * (gapHalf + segX / 2), Math.PI / 2); // +X gate
-    place(makeBarricade(segX), -D, sgn * (gapHalf + segX / 2), Math.PI / 2); // -X ramp gate
+    // West (-X) guard rails flanking the entrance ramp REMOVED (Kyle, Dec 26)
     place(makeBarricade(segZ), sgn * (gapHalf + segZ / 2),  D, 0);           // +Z gate
     place(makeBarricade(segZ), sgn * (gapHalf + segZ / 2), -D, 0);           // -Z gate
   }
@@ -1586,7 +1586,7 @@ scene.add(ledGroup);
     panel(segZ, sgn * (gapHalf + segZ / 2), D, 0);
     panel(segZ, sgn * (gapHalf + segZ / 2), -D, Math.PI);
     panel(segX, D, sgn * (gapHalf + segX / 2), Math.PI / 2);
-    panel(segX, -D, sgn * (gapHalf + segX / 2), -Math.PI / 2);
+    // no LED panel on the open ramp side (Kyle, Dec 26)
   }
   drawLedRibbon();
 }
@@ -2238,7 +2238,6 @@ for (const c of cornerSigns) {                                        // posts
   const segX = (lenX - gapHalf * 2) / 2, segZ = (lenZ - gapHalf * 2) / 2;
   for (const sgn of [1, -1]) {
     arenaStatic(0.05 * S, BAR_H / 2, segX / 2,  D, BAR_H / 2, sgn * (gapHalf + segX / 2));
-    arenaStatic(0.05 * S, BAR_H / 2, segX / 2, -D, BAR_H / 2, sgn * (gapHalf + segX / 2));
     arenaStatic(segZ / 2, BAR_H / 2, 0.05 * S, sgn * (gapHalf + segZ / 2), BAR_H / 2,  D);
     arenaStatic(segZ / 2, BAR_H / 2, 0.05 * S, sgn * (gapHalf + segZ / 2), BAR_H / 2, -D);
   }
@@ -2722,17 +2721,23 @@ function _propCollide(prop) {
     // A cat flying into a prop destroys it (Kyle, Dec 25): contact-normal
     // impact under-reads a ragdoll hit, so flying cats count their speed.
     const catSpeed = e.body.velocity.length();
-    const impactEff = flying0 ? Math.max(impact, catSpeed * 0.55) : impact;
-    if (prop.flattenable && !prop.flat && impactEff >= 2.4 && (flying0 || impactEff >= 3.6) && impactEff < 13) {
+    const impactEff = flying0 ? Math.max(impact, catSpeed * 0.45) : impact; // tougher props (Kyle, Dec 26)
+    if (prop.flattenable && !prop.flat && impactEff >= 3.4 && (flying0 || impactEff >= 5.2) && impactEff < 13) {
       flattenProp(prop); return;
     }
-    if (prop.tippable && !prop.fallen && impactEff >= 3.0 && (flying0 || impactEff >= 5.0) && impactEff < 14) {
+    if (prop.tippable && !prop.fallen && impactEff >= 4.2 && (flying0 || impactEff >= 6.8) && impactEff < 14) {
       tipProp(prop, e.body.velocity); return;
     }
     const now = performance.now() / 1000;
     const flying = (cat.thrownAt >= 0 && now - cat.thrownAt < 2) || (cat.pounceAt > 0 && now - cat.pounceAt < 0.9);
-    if (impactEff < prop.threshold) return;
-    if (!flying && impactEff < prop.hard) return; // a walking cat just bumps it
+    // Less destructible (Kyle, Dec 26): running into a prop bumps it.
+    // Only a hard flying hit (pounce/throw/slingshot) or a truly huge
+    // impact breaks it; plants are tougher too, just less so.
+    const isPlant = /plant|flower|rose|hedge|sunflower|basket|tree|grass/.test(prop.id || '');
+    const thr = prop.threshold * (isPlant ? 1.3 : 1.45);
+    const hard = prop.hard * 1.45;
+    if (impactEff < thr) return;
+    if (!flying && impactEff < hard) return; // a running cat just bumps it
     const v = e.body.velocity;
     const dir = new CANNON.Vec3(v.x, 0, v.z);
     if (dir.lengthSquared() < 0.01) dir.set(1, 0, 0);
@@ -2746,7 +2751,7 @@ function flattenProp(prop) {
   if (!prop.flattenable || prop.flat || prop.broken) return false;
   prop.flat = true;
   prop._anim = { kind: 'flatten', t: 0, dur: 0.38 };
-  prop.threshold = 2.0; prop.hard = 3.2; // next solid hit breaks the flat chair
+  prop.threshold = 3.2; prop.hard = 5.0; // next solid hit breaks the flat chair
   playSfx('break-metal');
   spawnDebrisBurst(prop.pos, prop.burst, 8);
   // Physics body becomes a low flat slab.
@@ -2765,7 +2770,7 @@ function tipProp(prop, vel) {
     .applyAxisAngle(new THREE.Vector3(0, 1, 0), -(prop.rotY || 0));
   prop._fallDir = local.x >= 0 ? -1 : 1;
   prop._anim = { kind: 'tip', t: 0, dur: 0.55 };
-  prop.threshold = 2.2; prop.hard = 3.5;
+  prop.threshold = 3.4; prop.hard = 5.4;
   playSfx('break-metal');
   spawnDebrisBurst(prop.pos, prop.burst, 10);
   const H = prop._bodyH0[1] * 2;
@@ -4526,6 +4531,16 @@ function syncCatVisual(cat) {
     const need = Math.max(0, Math.min(0.38, surf + extent - p.y));
     cat._floorLift = need > (cat._floorLift || 0) ? need : (cat._floorLift || 0) + (need - (cat._floorLift || 0)) * 0.18; // rise instantly, settle gently
     cat.visual.position.y += cat._floorLift;
+    // Slingshot charge pose (Kyle, Dec 26): head low, butt high, wiggling
+    // harder/faster as charge builds. Visual-only pitch + yaw shimmy.
+    if (cat._wiggle > 0.01) {
+      const w = Math.min(1, cat._wiggle);
+      const tNow = performance.now() / 1000;
+      const shimmy = Math.sin(tNow * (10 + 26 * w)) * 0.16 * w;
+      const qW = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.85 * w, shimmy, Math.sin(tNow * (13 + 30 * w)) * 0.07 * w));
+      cat.visual.quaternion.multiply(qW);
+      cat.visual.position.y -= 0.18 * w;
+    }
   } else if (cat.visualMode === 'dummy') {
     for (const [part, mesh] of Object.entries(cat.visualParts)) {
       const b = cat.bodies[part];
@@ -4705,6 +4720,23 @@ const FACE_ACCEL = 26;            // rad/s^2 max change in applied yaw rate
 const FACE_AIM_SLEW = 24.0;        // rad/s the desired yaw may swing while aiming or moving
 const FACE_AIM_RATE = 11.0;
 const FACE_AIM_MAX = 14.0;        // rad/s direct aim-turn cap (proportional braking, no overshoot)
+// Cursor/touch point (Kyle, Dec 26): cats ran backwards because facing
+// only followed fresh move input for 0.2 s, then the opponent bearing
+// took over while momentum carried the cat the other way — and the
+// gallop clip plays by speed regardless of direction. Now the player
+// cat always faces the exact cursor ground point while the cursor is
+// on screen, or the active touch point (hold target / charge aim /
+// drag-direction point), and any cat travelling at speed faces its
+// actual velocity heading when no point is active. No backwards runs.
+const CursorPoint = { active: false, x: 0, z: 0, sx: 0, sy: 0, at: 0 };
+function cursorDirFor(cat) {
+  if (!cat || !cat.isPlayer || !CursorPoint.active) return null;
+  const t = cat.bodies.torso.position;
+  const dx = CursorPoint.x - t.x, dz = CursorPoint.z - t.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.5) return null; // cursor on the cat: bearing is noise, hold facing
+  return { x: dx / d, z: dz / d, d };
+}
 
 function wrapAngle(a) {
   while (a > Math.PI) a -= 2 * Math.PI;
@@ -4784,8 +4816,9 @@ function updateFacing(cat, dt = 1 / 60) {
   let desired;
   let d = Infinity; // engagement distance — drives the close-range turn ramp
   let aimLock = false; // facing follows the aim/move point, not the opponent
-  const moving = now - (cat.lastMoveAt || 0) < 0.2 &&
+  const moving = now - (cat.lastMoveAt || 0) < 0.6 &&
     Math.hypot(cat.lastMoveX || 0, cat.lastMoveZ || 0) > 0.1;
+  let pointLock = false; // exact cursor/touch point: no slew lag at all
   // The aim point: the local player's charge-drag direction, or a remote
   // guest's aim riding its input packets (host sim). Fresh aim wins over
   // everything except a launch already in flight.
@@ -4796,13 +4829,30 @@ function updateFacing(cat, dt = 1 / 60) {
     // Launching: face along the flight path, not at the nearest opponent.
     desired = cat._faceYawOverride;
     aimLock = true;
+  } else if (cat.isPlayer && typeof Touch !== 'undefined' && Touch.mode === 'holdmove') {
+    // Active touch location: face the exact held ground point.
+    desired = Math.atan2(Touch.targetX - p.x, Touch.targetZ - p.z);
+    aimLock = true; pointLock = true;
+  } else if (cat.isPlayer && typeof Touch !== 'undefined' && Touch.mode === 'move' && Touch.moveMag > 0.02) {
+    // Dragging: the touch point in the drag direction (finger ground
+    // point can sit behind the cat on a drag-from-anywhere stick —
+    // facing that literal point is what ran the cat backwards).
+    desired = Math.atan2(Touch.moveX, Touch.moveZ);
+    aimLock = true; pointLock = true;
   } else if (localAim || remoteAim) {
     // Charging/aiming a throw: face the aim point (Kyle, Dec 24). The
     // opponent bearing — including the cat being held — never overrides
     // the aim, so the cat, the aim arrow and the throw all agree.
     desired = localAim ? Math.atan2(Touch.aimX, Touch.aimZ)
                        : Math.atan2(cat._aimX, cat._aimZ);
-    aimLock = true;
+    aimLock = true; pointLock = true;
+  } else if (cursorDirFor(cat)) {
+    // Cursor on screen: face its exact ground point, always (Kyle,
+    // Dec 26) — WASD is cursor-relative (see updatePlayer), so running
+    // forward runs at the point the face is pointing at.
+    const cd = cursorDirFor(cat);
+    desired = Math.atan2(cd.x, cd.z);
+    aimLock = true; pointLock = true;
   } else if ((cat.isPlayer || cat.remote) &&
              Math.hypot(cat.lastMoveX || 0, cat.lastMoveZ || 0) > 0.1) {
     // Human control keeps ownership of facing after release as well as
@@ -4822,6 +4872,13 @@ function updateFacing(cat, dt = 1 / 60) {
     // opponent bearing while moving is what read as spinning; standing
     // still (auto-block included) still squares up to the opponent.
     desired = Math.atan2(cat.lastMoveX || 0, cat.lastMoveZ || 0);
+    aimLock = true;
+  } else if (Math.hypot(b.velocity.x, b.velocity.z) > 1.2 &&
+             now - (cat.thrownAt || -9) > 0.8 && now - (cat.pounceAt || -9) > 0.6) {
+    // Travelling on momentum (knockback, rope bounce, AI between
+    // decisions): face the actual heading, never run backwards while
+    // squaring up to an opponent behind the direction of travel.
+    desired = Math.atan2(b.velocity.x, b.velocity.z);
     aimLock = true;
   } else {
     // Engagement target: the cat being held, else the nearest opponent.
@@ -4844,6 +4901,7 @@ function updateFacing(cat, dt = 1 / 60) {
   // joystick reversal) becomes a deliberate turn, not an instant demand
   // for full spin the other way.
   if (cat._faceDesired === undefined) cat._faceDesired = torsoForwardYaw(cat);
+  if (pointLock) cat._faceDesired = desired; // exact point, zero lag
   const slew = wrapAngle(desired - cat._faceDesired);
   const maxSlew = (aimLock ? FACE_AIM_SLEW : FACE_DESIRED_SLEW) * dt;
   cat._faceDesired = wrapAngle(cat._faceDesired + Math.max(-maxSlew, Math.min(maxSlew, slew)));
@@ -4863,8 +4921,9 @@ function updateFacing(cat, dt = 1 / 60) {
     // Tight rotation (Kyle, Dec 24): snap to the aim/move direction with
     // minimal lag, but brake proportionally as error closes so the turn
     // settles on the point — never overshoots into a spin.
-    const maxRot = FACE_AIM_MAX * dt;
-    const rot = Math.max(-maxRot, Math.min(maxRot, err * Math.min(1, dt * 22)));
+    const maxRot = (pointLock ? 16 : FACE_AIM_MAX) * dt;
+    const rot = Math.abs(err) < 0.02 ? err
+      : Math.max(-maxRot, Math.min(maxRot, err * Math.min(1, dt * (pointLock ? 30 : 22))));
     if (Math.abs(rot) > 1e-5) {
       const dq = new CANNON.Quaternion();
       dq.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), rot);
@@ -5011,7 +5070,7 @@ function applyBalance(cat) {
 
 // --- Moves: grab / throw / pounce / block ---
 const MOVE_SPEED = 2.0 * S; // m/s across the mat — scales with the ring (playtest 3: slowed ~15% so the action reads)
-const AUTO_STEP_MAX_RISE = 0.55 * CAT_H;
+const AUTO_STEP_MAX_RISE = 1.15 * CAT_H; // counters, fence, birdbath, table, chair (Kyle, Dec 26)
 const AUTO_STEP_HOP_SPEED = 4.4; // m/s — enough to clear a low ledge with a short hop
 function stepSurfaceAhead(x, z, baseY) {
   let topY = surfaceYAt(x, z);
@@ -5069,7 +5128,7 @@ function catMove(cat, dirX, dirZ, speedMul = 1) {
     const ramp = midY > hereY && midY - hereY <= look * 0.25 &&
       Math.abs(nextY - midY - (midY - hereY)) < 0.10;
     if (grounded && !ramp && rise > 0.08 && rise <= AUTO_STEP_MAX_RISE) {
-      b.velocity.y = Math.max(b.velocity.y, AUTO_STEP_HOP_SPEED);
+      b.velocity.y = Math.max(b.velocity.y, AUTO_STEP_HOP_SPEED + rise * 2.2);
       cat.autoStepCooldownUntil = now + 0.55;
     }
   }
@@ -5236,6 +5295,87 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1, sfxName 
   return true;
 }
 
+
+// --- New combat moves (Kyle, Dec 26) -----------------------------------
+// Monkey flip: drop, roll onto the back, hind legs toss the foe over the
+// head behind the cat. Works from a grab, or close in front of a foe.
+function doMonkeyFlip(cat, pitch = 1) {
+  if (!cat || cat.state !== 'in' || cat.grabbedBy || Match.state !== 'fighting') return false;
+  const now = performance.now() / 1000;
+  if (now < (cat._flipCd || 0)) return false;
+  let target = cat.grabbing;
+  if (!target) { if (!tryGrab(cat)) return false; target = cat.grabbing; }
+  if (!target) return false;
+  cat._flipCd = now + 1.6;
+  breakGuard(cat);
+  releaseGrab(cat);
+  const yaw = torsoForwardYaw(cat);
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  // Cat drops and rolls backward; foe sails over the head, behind.
+  for (const part of Object.values(cat.bodies)) {
+    part.wakeUp();
+    part.velocity.set(-fx * 1.2 * S, 1.1 * S, -fz * 1.2 * S);
+    part.angularVelocity.set(fz * 7, 0, -fx * 7);
+  }
+  const tb = target.bodies.torso; tb.wakeUp();
+  tb.velocity.set(-fx * 4.6 * S, 4.4 * S, -fz * 4.6 * S);
+  tb.angularVelocity.set((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 8);
+  target.lastHitBy = cat; target.thrownAt = now; target.reactionUntil = now + 1;
+  cat.reactionUntil = now + 0.7;
+  playCatClip(cat, 'attack forward leap', false);
+  playMove('throw', 1, pitch); playBank('yowl', target, pitch);
+  Match.message = `${cat.name} monkey flip!`;
+  crowdReact('shock', 1.6); dynCamTrigger('throw', target, cat, 1.2);
+  return true;
+}
+// Biting hold submission: while grabbing, bite and hold — damage ticks,
+// the foe struggles and can break free; pitch rises with each tick.
+function doBiteHold(cat, pitch = 1) {
+  if (!cat || !cat.grabbing || cat._biteUntil > performance.now() / 1000) return false;
+  const now = performance.now() / 1000;
+  cat._biteUntil = now + 2.4; cat._biteTick = now; cat._bitePitch = pitch;
+  Match.message = `${cat.name} biting hold!`;
+  playBank('growl', cat, pitch); playBank('yowl', cat.grabbing, pitch);
+  return true;
+}
+function updateBiteHolds() {
+  const now = performance.now() / 1000;
+  for (const cat of cats) {
+    if (!cat._biteUntil || now > cat._biteUntil) continue;
+    if (!cat.grabbing) { cat._biteUntil = 0; continue; }
+    if (now - cat._biteTick >= 0.5) {
+      cat._biteTick = now;
+      const foe = cat.grabbing;
+      cat._bitePitch = Math.min(1.3, (cat._bitePitch || 1) * 1.05);
+      damageCat(foe, 3, cat);
+      playMove('grab', 0.8, cat._bitePitch); playBank('hiss', foe, cat._bitePitch);
+      foe.bodies.torso.angularVelocity.y += (Math.random() - 0.5) * 6; // struggle
+      if (Math.random() < 0.22) { releaseGrab(cat, true); cat._biteUntil = 0; Match.message = `${foe.name} broke free!`; }
+    }
+  }
+}
+// Repeated hind-leg kick from the headlock-style grab: three fast kicks.
+function doHindKick(cat, pitch = 1) {
+  if (!cat || !cat.grabbing) return false;
+  const now = performance.now() / 1000;
+  if (now < (cat._kickCd || 0)) return false;
+  cat._kickCd = now + 1.1;
+  const foe = cat.grabbing;
+  Match.message = `${cat.name} hind-leg kicks!`;
+  for (let i = 0; i < 3; i++) {
+    setTimeout(() => {
+      if (cat.grabbing !== foe || Match.state !== 'fighting') return;
+      const yaw = torsoForwardYaw(cat);
+      foe.bodies.torso.wakeUp();
+      foe.bodies.torso.applyImpulse(new CANNON.Vec3(Math.sin(yaw) * 1.5 * S, 0.7 * S, Math.cos(yaw) * 1.5 * S));
+      damageCat(foe, 2, cat);
+      playMove('scratch', 0.9, pitch * (1 + i * 0.07)); playBank('hiss', foe, pitch);
+      playCatClip(cat, i % 2 ? 'left paw attack' : 'right paw attack', false);
+    }, i * 180);
+  }
+  return true;
+}
+
 // Gesture moves (flick-fling, slingshot, grab-and-toss, swipe shove)
 // were removed Dec 15, 2026 at Kyle's word — fewer gestures, auto-block.
 // Drag = move, tap = pounce, hold = charge throw is the whole touch set.
@@ -5318,7 +5458,7 @@ function onTorsoCollide(cat, e) {
   target.bodies.torso.applyImpulse(new CANNON.Vec3(dir.x * 3.6 * S * scale, 1.6 * S * scale, dir.z * 3.6 * S * scale));
   target.lastHitBy = cat;
   target.reactionUntil = now + 0.65;
-  damageCat(target, DMG_POUNCE * scale, cat);
+  damageCat(target, DMG_POUNCE * scale * (cat._slingDmgMul || 1), cat); cat._slingDmgMul = 1;
   playSfx('impact');
   playBank('yowl', target); // the cat that got landed on yowls
   playCatClip(cat, 'attack forward leap', false); // pounce landed: keep the leap attack
@@ -5371,7 +5511,10 @@ function updateAI(cat, dt) {
   const eb = envEdgeRatio(p.x, p.z); // 1 = at the current boundary
   const roll = Math.random();
   if (cat.grabbing) {
-    if (eb > 0.93 || roll < 0.5) { doThrow(cat); return; }
+    if (roll < 0.10) { doMonkeyFlip(cat); return; }
+    if (roll < 0.18) { doBiteHold(cat); return; }
+    if (roll < 0.26) { doHindKick(cat); return; }
+    if (eb > 0.93 || roll < 0.62) { doThrow(cat); return; }
     const ex = p.x / (r || 1), ez = p.z / (r || 1);
     cat.ai.moveDir.set(ex, 0, ez); cat.ai.moveUntil = now + 0.3; cat.ai.speedMul = 0.55;
     return;
@@ -5490,9 +5633,9 @@ function startMatch(type, opts = {}) {
     : (!Net.active && Math.random() < 0.5 ? 'pre-interview' : null);
   if (seg && typeof runSegment === 'function') {
     document.getElementById('setupPanel').hidden = true;
-    runSegment(seg, { fighters: Match.fighters, type }, () => beginEntrances());
+    runSegment(seg, { fighters: Match.fighters, type }, () => beginPreShow(() => beginEntrances()));
   } else {
-    beginEntrances();
+    beginPreShow(() => beginEntrances());
   }
   return true;
 }
@@ -6939,13 +7082,15 @@ function mpSendGuestInput(dt) {
   camera.getWorldDirection(fwd);
   fwd.y = 0; fwd.normalize();
   const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+  const cd = cursorDirFor(player); // cursor aim, same as local (Dec 26)
+  if (cd) { fwd.set(cd.x, 0, cd.z); right.set(-cd.z, 0, cd.x); }
   let fx = 0, fz = 0;
   if (keys['KeyW']) { fx += fwd.x; fz += fwd.z; }
   if (keys['KeyS']) { fx -= fwd.x; fz -= fwd.z; }
   if (keys['KeyD']) { fx += right.x; fz += right.z; }
   if (keys['KeyA']) { fx -= right.x; fz -= right.z; }
   let mag = 0;
-  let aim = null;
+  let aim = cd ? { x: +cd.x.toFixed(3), z: +cd.z.toFixed(3) } : null;
   if (Touch.mode === 'charge') { fx = 0; fz = 0; aim = { x: +Touch.aimX.toFixed(3), z: +Touch.aimZ.toFixed(3) }; }
   else if (Math.hypot(fx, fz) > 0.01) { const l = Math.hypot(fx, fz); fx /= l; fz /= l; mag = isBlocking(player) ? 0.35 : 1; }
   else if ((Touch.mode === 'move' || Touch.mode === 'holdmove') && Touch.moveMag > 0.02) {
@@ -9687,6 +9832,79 @@ function setCatGhost(cat, on) {
     b.collisionFilterMask = on ? 0 : (-1 & ~b.collisionFilterGroup);
   }
 }
+
+// --- Pre-show pyro (Kyle, Dec 26) --------------------------------------
+// After the cat is chosen, before entrances: a ~7 s welcome show. Camera
+// tours wide crowd+ring -> stage/ramp -> ring posts -> crowd front, so
+// crowd members stay in frame whenever plausible. Fountain columns,
+// bursts, confetti, lasers, titantron/LED, fanfare + cheer + pyro SFX.
+const PreShow = { active: false, t: 0, dur: 7, done: null, fired: {} };
+function beginPreShow(done) {
+  if (currentEnv !== 'arena' || Net.active) { done(); return; }
+  PreShow.active = true; PreShow.t = 0; PreShow.done = done; PreShow.fired = {};
+  Match.state = 'preshow';
+  document.getElementById('setupPanel').hidden = true;
+  document.getElementById('skipEntranceBtn').hidden = false;
+  document.getElementById('skipEntranceBtn').textContent = 'Skip pre-show';
+  controls.enabled = false; introDone = true;
+  entranceGroup.visible = true;
+  const [a, b] = Match.fighters;
+  if (a) { Entrance.cfg = entranceConfig(a); applyEntranceColors(); }
+  setTitantron('vs', Match.fighters.map((c) => c.name),
+    a && b ? [cssHex(entranceConfig(a).lasers), cssHex(entranceConfig(b).lasers)] : null);
+  setLedRibbon('WELCOME TO FWF', '#f5b301');
+  Match.message = 'Welcome to Feline Wrestling Federation!';
+  crowdReact('cheer', 6);
+  playLab2('fanfare'); playSfx('cheer');
+  const player = playerCat(); if (player) playTheme(player); // welcome music
+  updateHUD();
+}
+function endPreShow() {
+  if (!PreShow.active) return;
+  PreShow.active = false;
+  stopTheme();
+  document.getElementById('skipEntranceBtn').textContent = 'Skip entrances';
+  const done = PreShow.done; PreShow.done = null;
+  if (done) done();
+}
+function preShowUpdate(dt) {
+  if (!PreShow.active) return;
+  PreShow.t += dt;
+  const t = PreShow.t, F = PreShow.fired;
+  const cfg = Entrance.cfg || FWF_ENTRANCE;
+  const once = (key, at, fn) => { if (!F[key] && t >= at) { F[key] = true; fn(); } };
+  once('cols1', 0.2, () => { firePyroColumns(rampPyroOrigins(), cfg, 2.4, { height: 1.15 }); playSfx('pyro'); });
+  once('burst1', 1.2, () => { for (const o of winPyroOrigins()) firePyro(new THREE.Vector3(o.x, MAT_TOP + 2.2, o.z), cfg.pyro, cfg.pyro2); playSfx('pyro'); });
+  once('confetti', 2.2, () => fireConfetti(cfg, 260));
+  once('cols2', 3.4, () => { firePyroColumns(winPyroOrigins(), cfg, 2.2, { height: 1.0 }); playSfx('pyro'); crowdReact('cheer', 4); });
+  once('burst2', 4.8, () => { firePyro(new THREE.Vector3(0, MAT_TOP + 3.4, 0), 0xffd76a, 0xffffff); playSfx('pyro'); playLab2('fanfare'); });
+  once('finale', 6.0, () => { firePyroColumns([...rampPyroOrigins(), ...winPyroOrigins()].slice(0, 6), cfg, 1.2, { height: 1.25 }); playSfx('cheer'); });
+  // Lasers sweep during the show.
+  Entrance.laserFade = Math.min(1, (Entrance.laserFade || 0) + dt);
+  for (let i = 0; i < laserCones.length; i++) {
+    const cone = laserCones[i]; cone.visible = true;
+    cone.material.uniforms.uOpacity.value = 0.5 * Entrance.laserFade;
+    const a = t * 0.9 + i * (Math.PI * 2 / laserCones.length);
+    aimCone(cone, cone.position.clone(), new THREE.Vector3(Math.cos(a) * 6, MAT_TOP, Math.sin(a) * 6));
+  }
+  // Camera tour, crowd kept in frame: wide -> stage -> posts -> crowd.
+  const shots = [
+    { pos: new THREE.Vector3(16, 10, 16), look: new THREE.Vector3(-2, 1.5, 0) },
+    { pos: new THREE.Vector3(2, 5.5, 13), look: new THREE.Vector3(STAGE_X, 3.2, 0) },
+    { pos: new THREE.Vector3(11, 6, -11), look: new THREE.Vector3(0, 2.2, 0) },
+    { pos: new THREE.Vector3(-4, 4.2, 15.5), look: new THREE.Vector3(1, 1.6, 0) },
+  ];
+  const seg = Math.min(shots.length - 1, Math.floor(t / (PreShow.dur / shots.length)));
+  const local = (t - seg * (PreShow.dur / shots.length)) / (PreShow.dur / shots.length);
+  const cur = shots[seg], nxt = shots[Math.min(shots.length - 1, seg + 1)];
+  const k = local < 0.72 ? 0 : (local - 0.72) / 0.28; // hold, then glide
+  const e = k * k * (3 - 2 * k);
+  camera.position.lerpVectors(cur.pos, nxt.pos, e);
+  camera.position.x += Math.sin(t * 0.35) * 0.6; // gentle drift
+  camera.lookAt(cur.look.clone().lerp(nxt.look, e));
+  if (t >= PreShow.dur) endPreShow();
+}
+
 function beginEntrances() {
   let inRing = Match.fighters;
   if (Match.type === 'kotR') inRing = Match.fighters.slice(0, 2);
@@ -9938,6 +10156,9 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') { e.preventDefault(); const p = playerCat(); if (p && !mpAct('pounce', p)) doPounce(p, null, null, 1, 'pounce', beatPitch()); }
   if (e.code === 'KeyG') { const p = playerCat(); if (p && !mpAct('grab', p)) tryGrab(p); }
+  if (e.code === 'KeyB') { const p = playerCat(); if (p) doBiteHold(p, beatPitch()); }
+  if (e.code === 'KeyK') { const p = playerCat(); if (p) doHindKick(p, beatPitch()); }
+  if (e.code === 'KeyM') { const p = playerCat(); if (p) doMonkeyFlip(p, beatPitch()); }
   if (e.code === 'KeyT') { const p = playerCat(); if (p && !mpAct('throw', p)) doThrow(p, null, 1, beatPitch()); }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { AutoBlock.manual = true; refreshPlayerBlock(); }
 });
@@ -10041,6 +10262,11 @@ function updatePlayer(dt) {
   camera.getWorldDirection(fwd);
   fwd.y = 0; fwd.normalize();
   const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+  // Cursor on screen = aim point (Kyle, Dec 26): WASD is relative to
+  // the cursor direction the cat is facing, twin-stick style — W runs
+  // at the cursor point, never backwards away from the face.
+  const cd = cursorDirFor(player);
+  if (cd) { fwd.set(cd.x, 0, cd.z); right.set(-cd.z, 0, cd.x); }
   let fx = 0, fz = 0;
   if (keys['KeyW']) { fx += fwd.x; fz += fwd.z; }
   if (keys['KeyS']) { fx -= fwd.x; fz -= fwd.z; }
@@ -10048,8 +10274,8 @@ function updatePlayer(dt) {
   if (keys['KeyA']) { fx -= right.x; fz -= right.z; }
   if (Hub.active && Hub.moveOverride) { fx = Hub.moveOverride.x; fz = Hub.moveOverride.z; }
   const len = Math.hypot(fx, fz);
-  if (Touch.mode === 'charge') {
-    // Charging a throw: plant the feet.
+  if (Touch.mode === 'charge' || Touch.mode === 'sling') {
+    // Charging: plant the feet, wiggle builds.
     catStop(player);
   } else if (len > 0.01) {
     catMove(player, fx / len, fz / len, isBlocking(player) ? 0.35 : 1);
@@ -10068,6 +10294,90 @@ function updatePlayer(dt) {
   // Hold-to-grab: retry while G is held.
   if (keys['KeyG'] && !player.grabbing) {
     if (now - player.lastGrabAttempt > 0.3) { player.lastGrabAttempt = now; tryGrab(player); }
+  }
+}
+
+
+// --- Context auto-actions (Kyle, Dec 26) -------------------------------
+// Running alongside/toward things triggers the associated action: dive
+// under/through the ropes off the apron edge, hop the barricade, climb
+// onto props. Turnbuckle + ladder push-climbs and the auto-step (kitchen
+// counters, garden fence/birdbath, stage/ramp, dumpster, table/chair)
+// already cover their items; this adds apron dive + barricade hop.
+function updateContextActions(dt) {
+  const cat = playerCat();
+  if (!cat || cat.state !== 'in' || cat.grabbedBy || cat.grabbing) return;
+  if (Match.state !== 'fighting' && !Hub.active) return;
+  const now = performance.now() / 1000;
+  if (now < (cat._ctxCd || 0) || now - (cat.lastMoveAt || 0) > 0.2) return;
+  const b = cat.bodies.torso, pos = b.position;
+  const mx = cat.lastMoveX || 0, mz = cat.lastMoveZ || 0;
+  const speed = Math.hypot(b.velocity.x, b.velocity.z);
+  if (speed < 2.2 || b.velocity.y > 1.5) return;
+  const grounded = pos.y <= surfaceYAt(pos.x, pos.z) + 0.575 * CAT_H + 0.65;
+  if (!grounded) return;
+  if (currentEnv === 'arena' && !Hub.active) {
+    const edge = Math.max(Math.abs(pos.x), Math.abs(pos.z));
+    const outside = edge > RING_HALF + 0.15 && edge < RING_HALF + 1.9;
+    // Inward direction = toward ring centre along the dominant axis.
+    let ix = 0, iz = 0;
+    if (Math.abs(pos.x) > Math.abs(pos.z)) ix = -Math.sign(pos.x); else iz = -Math.sign(pos.z);
+    const inward = mx * ix + mz * iz;
+    const alongside = Math.abs(inward) < 0.45; // running alongside the apron
+    if (outside && pos.y < MAT_TOP + 0.5 && (inward > 0.25 || alongside)) {
+      // Dive under/through the ropes into the ring.
+      cat._ctxCd = now + 1.2;
+      const dx = ix * 0.85 + mx * 0.45, dz = iz * 0.85 + mz * 0.45;
+      const dl = Math.hypot(dx, dz) || 1;
+      for (const part of Object.values(cat.bodies)) {
+        part.wakeUp();
+        part.velocity.set(dx / dl * 5.2 * S, 2.6 * S, dz / dl * 5.2 * S);
+        part.angularVelocity.set(dz / dl * 6, 0, -dx / dl * 6); // roll through
+      }
+      cat.pounceAt = now; cat._faceYawOverride = Math.atan2(dx / dl, dz / dl);
+      cat._faceYawOverrideUntil = now + 0.9;
+      if (typeof wobbleRopesNear === 'function') wobbleRopesNear(pos.x, pos.z, MAT_TOP + 0.6, 1.0);
+      playMove('pounce', 0.9, beatPitch()); playLab2('rope-twang', 0.7);
+      Match.message = `${cat.name} dives through the ropes!`;
+      return;
+    }
+    // Barricade hop: running at a remaining rail section (not the open
+    // ramp side) hops clean over it.
+    const D = BARRICADE_DIST;
+    const nearRail = (Math.abs(Math.abs(pos.x) - D) < 1.1 && pos.x > 0) || Math.abs(Math.abs(pos.z) - D) < 1.1;
+    if (nearRail && edge > RING_HALF + 2.5) {
+      const across = Math.abs(pos.x) > Math.abs(pos.z) ? mx * Math.sign(pos.x) : mz * Math.sign(pos.z);
+      if (Math.abs(across) > 0.55) {
+        cat._ctxCd = now + 1.0;
+        for (const part of Object.values(cat.bodies)) {
+          part.wakeUp(); part.velocity.y = Math.max(part.velocity.y, 5.6);
+        }
+        playMove('pounce', 0.7, beatPitch());
+        return;
+      }
+    }
+  }
+  // Climb onto a nearby prop top (table/chair/crate/dumpster/bench...):
+  // running toward it hops up onto it instead of grinding its side.
+  if (typeof DESTRUCTIBLES !== 'undefined') {
+    for (const prop of DESTRUCTIBLES) {
+      if (prop.broken || !prop.group || !prop.group.visible) continue;
+      const dx = prop.pos.x - pos.x, dz = prop.pos.z - pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 1.7 || d < 0.2) continue;
+      if ((mx * dx + mz * dz) / d < 0.72) continue;
+      const topY = prop.body ? prop.body.position.y + (prop._bodyH0 ? prop._bodyH0[1] : 0.5) : 0;
+      const rise = topY - surfaceYAt(pos.x, pos.z);
+      if (rise < 0.35 || rise > 2.3) continue;
+      cat._ctxCd = now + 0.9;
+      for (const part of Object.values(cat.bodies)) {
+        part.wakeUp();
+        part.velocity.y = Math.max(part.velocity.y, 3.4 + rise * 2.0);
+        part.velocity.x = mx * speed * 0.75; part.velocity.z = mz * speed * 0.75;
+      }
+      playMove('pounce', 0.6, beatPitch());
+      return;
+    }
   }
 }
 
@@ -10100,6 +10410,7 @@ const Touch = {
   baseX: 0, baseY: 0,
   targetX: 0, targetZ: 0,   // hold-to-move world target (Kyle, Dec 25)
   holdKind: null,           // decided once per press: 'holdmove' | 'charge'
+  slingPower: 0, onOwnCat: false, // slingshot power throw (Kyle, Dec 26)
   frameFwd: null, frameRight: null, // input frame locked at press (Kyle, Dec 25)
 };
 const HOLD_MOVE_MS = 140;   // hold a spot this long to start walking there
@@ -10428,7 +10739,11 @@ function onCanvasPointerDown(e) {
   Touch.startT = performance.now();
   Touch.moveX = 0; Touch.moveZ = 0; Touch.moveMag = 0;
   Touch.baseX = e.clientX; Touch.baseY = e.clientY;
-  Touch.holdKind = null;
+  Touch.holdKind = null; Touch.slingPower = 0;
+  { const p0 = playerCat();
+    if (p0) { const pv = new THREE.Vector3(p0.bodies.torso.position.x, p0.bodies.torso.position.y, p0.bodies.torso.position.z).project(camera);
+      Touch.onOwnCat = Math.hypot((pv.x + 1) / 2 * window.innerWidth - e.clientX, (-pv.y + 1) / 2 * window.innerHeight - e.clientY) < 90 && !p0.grabbing;
+    } else Touch.onOwnCat = false; }
   // Lock the screen->world input frame for this whole press, and let
   // any dynamic cut already running blend out instead of rotating the
   // view under the player's finger (Kyle, Dec 25).
@@ -10446,7 +10761,10 @@ function onCanvasPointerMove(e) {
   const dist = Math.hypot(dx, dy);
   const held = performance.now() - Touch.startT;
   if (Touch.mode === 'none') {
-    if (dist > JOY_PX) {
+    if (Touch.onOwnCat && dist > 26 && Match.state === 'fighting') {
+      Touch.mode = 'sling'; // click-drag own cat: pull back to slingshot
+      showJoystick(Touch.startX, Touch.startY);
+    } else if (dist > JOY_PX) {
       Touch.mode = 'move';
       showJoystick(Touch.startX, Touch.startY);
     } else if (held > HOLD_MOVE_MS) {
@@ -10455,7 +10773,22 @@ function onCanvasPointerMove(e) {
       else if (held > CHARGE_MS) beginCharge();
     }
   }
-  if (Touch.mode === 'move') {
+  if (Touch.mode === 'sling') {
+    // Pull back opposite the aim; power by pull distance + hold time.
+    const pull = Math.hypot(e.clientX - Touch.startX, e.clientY - Touch.startY);
+    const heldS = (performance.now() - Touch.startT) / 1000;
+    Touch.slingPower = Math.min(1.15, pull / 190 + Math.min(0.25, heldS * 0.12));
+    Touch.power = Math.min(1, Touch.slingPower);
+    if (pull > 10) { const w = screenToWorldDir(-(e.clientX - Touch.startX), -(e.clientY - Touch.startY));
+      Touch.aimX = w.x; Touch.aimZ = w.z; }
+    const p = playerCat(); if (p) p._wiggle = Touch.slingPower; // butt-wiggle builds
+    moveJoystick(e.clientX, e.clientY); updatePowerMeter();
+    aimArrow.visible = true;
+    { const t = p && p.bodies.torso.position;
+      if (t) { aimArrow.position.set(t.x, t.y + CAT_H * 0.4, t.z);
+        aimArrow.rotation.y = -Math.atan2(Touch.aimZ, Touch.aimX);
+        aimArrow.children.forEach((m) => m.material.color.set(aimColor(Touch.power))); } }
+  } else if (Touch.mode === 'move') {
     moveJoystick(e.clientX, e.clientY); // sets direction + magnitude
   } else if (Touch.mode === 'holdmove') {
     const g0 = screenToGround(e.clientX, e.clientY); // finger moved: re-target the spot
@@ -10477,11 +10810,32 @@ function onCanvasPointerUp(e) {
   const dist = Math.hypot(e.clientX - Touch.startX, e.clientY - Touch.startY);
   Touch.pointerId = null;
   if (Match.state !== 'fighting' && !Hub.active) { Touch.mode = 'none'; Touch.moveMag = 0; hideJoystick(); return; }
+  if (mode === 'sling') {
+    const p = playerCat(); const power = Touch.slingPower;
+    Touch.mode = 'none'; Touch.moveMag = 0; hideJoystick(); aimArrow.visible = false;
+    document.getElementById('powerMeter').classList.remove('on');
+    if (p) { p._wiggle = 0;
+      const onBeat = beatOnTime();
+      const sweet = power >= SWEET_LO && power <= SWEET_HI;
+      let mul = 0.35 + power * 1.15;
+      p._slingDmgMul = sweet ? (onBeat ? 2.2 : 1.8) : power > SWEET_HI ? 0.8 : 1.1;
+      if (sweet && onBeat) flashPerfect();
+      const pitch = chargePitch(Math.min(1, power), onBeat);
+      playCatClip(p, 'attack forward leap', false); // claws-out spring
+      if (!mpAct('pounce', p, Touch.aimX, Touch.aimZ, mul))
+        doPounce(p, null, { x: Touch.aimX, z: Touch.aimZ }, mul, 'pounce', pitch);
+      Match.message = sweet ? `${p.name} slingshot — sweet spot!` : `${p.name} slingshot!`;
+    }
+    return;
+  }
   if (mode === 'charge') { endCharge(false); return; }
   if (mode === 'holdmove') { endHoldMove(); return; }
   if (mode === 'move') {
-    // Drag was just the joystick (carrying a grabbed foe included) —
-    // releasing it does nothing else. No flick/toss/shove on release.
+    // Swipe down while grabbing (or close to a foe) = monkey flip.
+    const p = playerCat();
+    if (p && e.clientY - Touch.startY > 70 && held < 450 && (p.grabbing || nearestOpponent(p))) {
+      if (doMonkeyFlip(p, beatPitch())) { Touch.mode = 'none'; Touch.moveMag = 0; hideJoystick(); return; }
+    }
     Touch.mode = 'none'; Touch.moveMag = 0; hideJoystick(); aimArrow.visible = false;
     return;
   }
@@ -10489,7 +10843,9 @@ function onCanvasPointerUp(e) {
   if (held < TAP_MS && dist < TAP_PX) {
     const p = playerCat();
     const target = p && catAtScreen(e.clientX, e.clientY);
-    if (p && target && target !== p && !mpAct('pounce', p)) doPounce(p, target, null, 1, 'pounce', beatPitch());
+    if (p && p.grabbing && target === p.grabbing) doBiteHold(p, beatPitch()); // tap held foe: bite
+    else if (p && p.grabbing && Touch.onOwnCat) doHindKick(p, beatPitch()); // tap own cat: hind kicks
+    else if (p && target && target !== p && !mpAct('pounce', p)) doPounce(p, target, null, 1, 'pounce', beatPitch());
   }
   Touch.mode = 'none';
   hideJoystick();
@@ -10508,6 +10864,21 @@ renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown);
 renderer.domElement.addEventListener('pointermove', onCanvasPointerMove);
 renderer.domElement.addEventListener('pointerup', onCanvasPointerUp);
 renderer.domElement.addEventListener('pointercancel', onCanvasPointerCancel);
+// Cursor point tracking (Kyle, Dec 26): mouse on screen = exact aim
+// point, no press needed. Touch press also records its location; the
+// facing logic reads the mode-appropriate point from Touch itself.
+function trackCursorPoint(e) {
+  if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+  const g = screenToGround(e.clientX, e.clientY);
+  if (!g) { CursorPoint.active = false; return; }
+  CursorPoint.active = true;
+  CursorPoint.x = g.x; CursorPoint.z = g.z;
+  CursorPoint.sx = e.clientX; CursorPoint.sy = e.clientY;
+  CursorPoint.at = performance.now() / 1000;
+}
+renderer.domElement.addEventListener('pointermove', trackCursorPoint);
+renderer.domElement.addEventListener('pointerdown', trackCursorPoint);
+renderer.domElement.addEventListener('pointerleave', () => { CursorPoint.active = false; });
 // (No Block button — blocking is automatic when standing still, see
 // AutoBlock above. Shift on keyboard still blocks manually.)
 // Per-frame touch upkeep: hold-still -> charge (pointermove may never fire
@@ -10531,9 +10902,10 @@ function updateTouch(dt) {
       Touch._sweetCued = true;
       playLab2('sweet-spot', 0.9); // Round 2 Sweet-spot C — entering the band
     }
+    if (p && !p.grabbing) p._wiggle = Touch.power; else if (p) p._wiggle = 0;
     updatePowerMeter();
     updateAimArrow();
-  }
+  } else if (p && Touch.mode !== 'sling') p._wiggle = 0;
   updateBeatRing(dt);
 }
 
@@ -10986,7 +11358,13 @@ function updateCatClips() {
     // Locomotion priority (Kyle, Dec 24): at running speed the gallop/trot
     // continues uninterrupted by fight one-shots — paw attacks, dodge and
     // leap clips only play at fighting speed, not mid-run.
-    if (hSpeed0 > 3.0 && isLocomoting(cat)) { playCatClip(cat, catMoveClip(cat, hSpeed0), true); continue; }
+    if (hSpeed0 > 3.0 && isLocomoting(cat)) {
+      // Never gallop backwards: if travel opposes facing (intentional
+      // S-key back-off), use the walk clip until facing catches up.
+      const fy = torsoForwardYaw(cat);
+      const dotF = (v.x * Math.sin(fy) + v.z * Math.cos(fy)) / (hSpeed0 || 1);
+      playCatClip(cat, dotF < -0.3 ? 'slow walk' : catMoveClip(cat, hSpeed0), true); continue;
+    }
     // Let a running attack/dodge one-shot finish before picking a new clip.
     if (['left paw attack', 'right paw attack', 'attack forward leap', 'dodge'].includes(cat._curAction)
       && cat._curCatClip && cat._curCatClip.isRunning()) continue;
@@ -11171,7 +11549,7 @@ function renderWizardOptions() {
       Wizard.storyMode = 'new';
       optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; }, false);
     }
-    envRow();
+    note('The story picks the setting: Chapter 1 in the arena, Chapter 2 in the kitchen, Chapter 3 championship in the garden.');
     return;
   }
   if (Wizard.type === 'multiplayer' || Wizard.type === 'training') {
@@ -11281,7 +11659,7 @@ function startWizardMatch() {
   if (Wizard.type === 'hub') { startHub(); return; }
   if (startMatch(Wizard.type, { count: Wizard.count })) refreshSetupPanel();
 }
-document.getElementById('skipEntranceBtn').addEventListener('click', () => skipEntrances());
+document.getElementById('skipEntranceBtn').addEventListener('click', () => { if (PreShow.active) endPreShow(); else skipEntrances(); });
 document.getElementById('endMatchBtn').addEventListener('click', () => { if (Net.active) mpExitToSetup(); else endMatchToSetup(); });
 document.getElementById('rematchBtn').addEventListener('click', () => {
   if (Net.active) return;
@@ -11520,12 +11898,35 @@ function buildInterviewSet() {
   ring.rotation.x = Math.PI / 2; ring.position.y = 0.42; g.add(ring);
   // Mic boom: stand + angled arm + mic with FWF flag. No interviewer body.
   const dark = segMat(0x22222c, { metalness: 0.5, roughness: 0.4 });
-  segBox(g, 0.5, 0.08, 0.5, 2.1, 0.04, 1.5, dark);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.6, 10), dark);
-  pole.position.set(2.1, 1.3, 1.5); g.add(pole);
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.6, 10), dark);
-  arm.position.set(1.15, 2.45, 0.95); arm.rotation.z = 1.12; arm.rotation.x = 0.35; g.add(arm);
-  const mic = new THREE.Group(); mic.position.set(0.85, 1.95, 0.8); mic.rotation.z = 0.7; g.add(mic);
+  // Grounded tripod stand + boom arm that actually reaches the mic clip
+  // (Kyle, Dec 26: mic was floating — arm ended short of it).
+  const basePos = new THREE.Vector3(2.1, 0, 1.5);
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI * 2 / 3 + 0.5;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.85, 8), dark);
+    leg.position.set(basePos.x + Math.cos(a) * 0.32, 0.16, basePos.z + Math.sin(a) * 0.32);
+    leg.rotation.z = Math.cos(a) * 0.85; leg.rotation.x = -Math.sin(a) * 0.85; g.add(leg);
+    segBox(g, 0.16, 0.05, 0.16, basePos.x + Math.cos(a) * 0.62, 0.025, basePos.z + Math.sin(a) * 0.62, dark);
+  }
+  segBox(g, 0.34, 0.1, 0.34, basePos.x, 0.32, basePos.z, dark); // hub
+  const poleTop = new THREE.Vector3(2.1, 2.6, 1.5);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.3, 10), dark);
+  pole.position.set(2.1, 1.45, 1.5); g.add(pole);
+  const micPos = new THREE.Vector3(0.85, 1.95, 0.8);
+  const armDir = micPos.clone().sub(poleTop); const armLen = armDir.length();
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, armLen, 10), dark);
+  arm.position.copy(poleTop).addScaledVector(armDir, 0.5);
+  arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDir.normalize()); g.add(arm);
+  const joint = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), dark);
+  joint.position.copy(poleTop); g.add(joint);
+  const clip = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.03, 8, 16), dark);
+  clip.position.copy(micPos); clip.rotation.z = 0.7; g.add(clip);
+  // Cable from mic down the arm to the floor.
+  const cablePts = [micPos.clone(), poleTop.clone().add(new THREE.Vector3(0.06, -0.15, 0.06)),
+    new THREE.Vector3(2.22, 1.2, 1.62), new THREE.Vector3(2.35, 0.03, 1.85), new THREE.Vector3(2.9, 0.03, 2.3)];
+  const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cablePts), 32, 0.022, 6), dark);
+  g.add(cable);
+  const mic = new THREE.Group(); mic.position.copy(micPos); mic.rotation.z = 0.7; g.add(mic);
   const micBody = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.55, 12), dark); mic.add(micBody);
   const micHead = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), segMat(0x333340, { roughness: 1 }));
   micHead.position.y = 0.38; mic.add(micHead);
@@ -12647,7 +13048,8 @@ function storyChapterMatch() {
     : `Chapter ${Story.chapter}: ${player.name} vs ${opp.name}`;
   const segment = Story.chapter === 1 ? 'story-interview-1'
     : Story.chapter === 2 ? 'story-interview-2' : null;
-  return startMatch('ffa', { fighters: [player, opp], segment });
+  const env = Story.chapter === 1 ? 'arena' : Story.chapter === 2 ? 'kitchen' : 'garden';
+  return startMatch('ffa', { fighters: [player, opp], segment, env });
 }
 function storyOnMatchEnd(winner, showPanel) {
   if (!Story.active) return false;
@@ -12736,6 +13138,13 @@ function animate() {
     updateCatClips();
     for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
     updateHUD();
+  } else if (PreShow.active) {
+    preShowUpdate(dt);
+    world.step(1 / 60, dt, 3);
+    for (const cat of cats) syncCatVisual(cat);
+    updateCatClips();
+    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
+    updatePyro(dt); updateHUD();
   } else if (Entrance.active) {
     entranceUpdate(dt);
     for (const cat of cats) { if (!cat.entering && !cat.waitingEntrance) { applyBalance(cat); applyStand(cat); } }
@@ -12765,6 +13174,7 @@ function animate() {
     updateCatClips();
     for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
     updatePlayer(dt);
+    updateContextActions(dt); updateBiteHolds();
     updateTouch(dt);
     if (Hub.active) updateHub(dt);
     for (const cat of cats) if (!cat.isPlayer || cat.aiOverride) updateAI(cat, dt);
@@ -12782,7 +13192,7 @@ function animate() {
     camera.position.lerpVectors(CAM_START, CAM_HOME, e);
     camera.lookAt(TARGET_HOME);
     if (k >= 1) { introDone = true; controls.enabled = true; controls.update(); }
-  } else if (!Entrance.active && !(typeof Segment !== 'undefined' && Segment.active)) {
+  } else if (!Entrance.active && !PreShow.active && !(typeof Segment !== 'undefined' && Segment.active)) {
     // During entrances/segments the camera is driven by their directors —
     // OrbitControls.update would fight it by re-aiming at its target.
     if (Hub.active) {
@@ -13009,7 +13419,7 @@ const _propById = (id) => DESTRUCTIBLES.find((p) => p.id === id);
       barSection(sgn * along, D, 0);
       barSection(sgn * along, -D, Math.PI);
       barSection(D, sgn * along, Math.PI / 2);
-      barSection(-D, sgn * along, -Math.PI / 2);
+      // west barricade sections removed with ramp guard rails (Kyle, Dec 26)
     }
   }
   // Titantron truss frame + announcer mixer.
@@ -13309,6 +13719,8 @@ window.__fwfArena = {
       const steps = Math.max(1, Math.round(seconds * 60));
       for (let i = 0; i < steps; i++) {
         const dt = 1 / 60;
+        if (PreShow.active) { preShowUpdate(dt); world.step(1/60, dt, 3);
+          for (const cat of cats) syncCatVisual(cat); updatePyro(dt); updateShowFx(dt); continue; }
         if (Entrance.active) {
           entranceUpdate(dt);
           for (const cat of cats) { if (!cat.entering && !cat.waitingEntrance) { applyBalance(cat); applyStand(cat); } }
@@ -13335,7 +13747,7 @@ window.__fwfArena = {
           for (const cat of cats) syncCatVisual(cat);
           updateCatClips();
           for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
-          updatePlayer(dt);
+          updatePlayer(dt); updateContextActions(dt); updateBiteHolds();
           updateTouch(dt);
           if (Hub.active) updateHub(dt);
           for (const cat of cats) if (!cat.isPlayer || cat.aiOverride) updateAI(cat, dt);
@@ -13393,7 +13805,13 @@ window.__fwfArena = {
       }
       return res;
     },
-    skipEntrances: () => skipEntrances(),
+    skipEntrances: () => { if (PreShow.active) endPreShow(); skipEntrances(); },
+    preshow: () => ({ active: PreShow.active, t: PreShow.t }),
+    playerScreen: () => { const c = playerCat(); if (!c) return null;
+      const v = new THREE.Vector3(c.bodies.torso.position.x, c.bodies.torso.position.y, c.bodies.torso.position.z).project(camera);
+      return { x: (v.x + 1) / 2 * window.innerWidth, y: (-v.y + 1) / 2 * window.innerHeight }; },
+    moves: { monkeyFlip: () => doMonkeyFlip(playerCat()), bite: () => doBiteHold(playerCat()),
+      hindKick: () => doHindKick(playerCat()), context: () => { updateContextActions(0.016); return true; } },
     // Camera steadiness probe (Kyle, Dec 14): anchor + live angle.
     cam: () => ({
       pos: camera.position.toArray().map((v) => Math.round(v * 100) / 100),
@@ -13457,6 +13875,7 @@ window.__fwfArena = {
     release: (name) => releaseGrab(findCat(name)),
     throw: (name) => doThrow(findCat(name)),
     pounce: (name) => doPounce(findCat(name)),
+    cursorState: () => ({ active: CursorPoint.active, x: Math.round(CursorPoint.x * 100) / 100, z: Math.round(CursorPoint.z * 100) / 100, sx: CursorPoint.sx, sy: CursorPoint.sy }),
     touchState: () => ({ mode: Touch.mode, power: Math.round(Touch.power * 100) / 100, aim: [Touch.aimX, Touch.aimZ],
       move: [Touch.moveX, Touch.moveZ], moveMag: Math.round(Touch.moveMag * 100) / 100,
       target: [Math.round(Touch.targetX * 100) / 100, Math.round(Touch.targetZ * 100) / 100], holdKind: Touch.holdKind,
