@@ -20,3 +20,9 @@ After the desktop win, Back to setup returned to Step 1. Selected Multiplayer 1v
 The [same offline failure](fixed.jpg) now leaves the disabled button labeled Ready. Only the label condition changed. The eleventh VM test covers the idle lobby, an empty room, model loading with a guest present, enabled Ready, and waiting after readying.
 
 The expanded local smoke suite passed 26 checks. After disconnection, the guest reused the original token to restore slot 1. The host saw the pause clear and received fresh guest input. A second disconnect paused play again and triggered the expected forfeit. This exercises relay recovery through disposable WebSockets. The browser's automatic retry timer was not tested. All 33 worker unit tests passed again.
+
+### Full-health desktop match
+
+Entered Story Mode from the root redirect after leaving the unavailable lobby. Moxie and Margo both started at 250 HP. Used Chromium keyboard events to hold G, press T when a grab was observed, then release G. Used Space between grab attempts. The first grab set Moxie's held opponent to Margo. T cleared the hold, set Margo's throw timestamp and credited Moxie as the attacker. Margo also grabbed Moxie during the fight.
+
+With the same on-demand rendering as above, no health or match state edits, and the regular AI, [Moxie won Chapter 1 by KO](full-end.jpg) at 0:58 on the game clock, 174 HP to 0. Back to setup restored both to 250 and cleared the holds. This was one automated keyboard match. Physical controller and phone feel remain unverified.
