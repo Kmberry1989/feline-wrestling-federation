@@ -4574,7 +4574,7 @@ function resetCatToSpawn(cat, i) {
   cat.state = 'in';
   cat.hp = cat.maxHp; cat.koPending = false;
   cat.outTimer = 0; cat.reentryCooldownUntil = 0; cat.ropeBrushUntil = 0;
-  cat.downTimer = 0; cat.lastHitBy = null; cat.thrownAt = -1;
+  cat.downTimer = 0; cat.reactionUntil = 0; cat.lastHitBy = null; cat.thrownAt = -1;
   cat.blocking = false; cat.blockUntil = 0;
   cat.bodies.torso.mass = RAG.torso.mass;
   cat.bodies.torso.updateMassProperties();
@@ -4925,6 +4925,34 @@ function surfaceYAt(x, z) {
   return 0;
 }
 
+// A human walking on supported ground owns pitch and roll. Keep yaw from
+// updateFacing and let Cannon handle contacts, height and airborne movement.
+function walkingOnGround(cat, now) {
+  if (!(cat.isPlayer || cat.remote) || cat.aiOverride || cat.state !== 'in' ||
+      cat.grabbedBy || cat.grabbing || cat.entering || cat.waitingEntrance ||
+      (Match.state !== 'fighting' && !Hub.active) || Match.pin.target === cat ||
+      now < cat.staggerUntil || now < cat.reactionUntil || now < cat.hopUntil ||
+      (cat.pounceAt >= 0 && now - cat.pounceAt < 0.6) ||
+      (cat.thrownAt >= 0 && now - cat.thrownAt < 1)) return false;
+  const b = cat.bodies.torso;
+  if (torsoUp(cat).y < 0.75 || Math.abs(b.velocity.y) > 3.6) return false;
+  const feet = b.position.y - 0.575 * CAT_H;
+  return Math.abs(feet - surfaceYAt(b.position.x, b.position.z)) < 0.32;
+}
+function steadyFooting(cat, now) {
+  if (!walkingOnGround(cat, now)) return;
+  const b = cat.bodies.torso;
+  const halfYaw = torsoForwardYaw(cat) / 2;
+  b.quaternion.set(0, Math.sin(halfYaw), 0, Math.cos(halfYaw));
+  b.angularVelocity.x = b.angularVelocity.z = 0;
+}
+// Correct each fixed substep, including the steps between rendered frames.
+world.addEventListener('postStep', () => {
+  if (Match.state !== 'fighting' && !Hub.active) return;
+  const now = performance.now() / 1000;
+  for (const cat of cats) steadyFooting(cat, now);
+});
+
 // Stand-height assist: a soft vertical spring that keeps an upright cat's
 // torso at standing height. The ragdoll's ball-joint legs buckle otherwise
 // and the torso sinks, dragging its legs on the mat — which brakes walks
@@ -5035,7 +5063,12 @@ function catMove(cat, dirX, dirZ, speedMul = 1) {
     const nextY = stepSurfaceAhead(b.position.x + dirX * look, b.position.z + dirZ * look, hereY);
     const rise = nextY - hereY;
     const grounded = b.position.y <= hereY + 0.575 * CAT_H + 0.28;
-    if (grounded && rise > 0.08 && rise <= AUTO_STEP_MAX_RISE) {
+    // The backstage ramp rises 0.45 m per metre. Compare against the
+    // mapped incline so even small abrupt ledges still trigger a step.
+    const midY = surfaceYAt(b.position.x + dirX * look / 2, b.position.z + dirZ * look / 2);
+    const ramp = midY > hereY && midY - hereY <= look * 0.25 &&
+      Math.abs(nextY - midY - (midY - hereY)) < 0.10;
+    if (grounded && !ramp && rise > 0.08 && rise <= AUTO_STEP_MAX_RISE) {
       b.velocity.y = Math.max(b.velocity.y, AUTO_STEP_HOP_SPEED);
       cat.autoStepCooldownUntil = now + 0.55;
     }
@@ -5132,6 +5165,7 @@ function doThrow(cat, dirOverride = null, powerMul = 1, pitch = 1) {
   b.angularVelocity.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
   target.lastHitBy = cat;
   target.thrownAt = performance.now() / 1000;
+  target.reactionUntil = target.thrownAt + 1;
   playCatClip(cat, 'attack forward leap', false);
   playMove('throw', 1, pitch);
   playBank('yowl', target, pitch); // the thrown cat yowls
@@ -5215,6 +5249,7 @@ function kickOut(cat) {
   b.velocity.y = Math.max(b.velocity.y, 3.0 * S);
   b.angularVelocity.set((Math.random() - 0.5) * 8, 0, (Math.random() - 0.5) * 8);
   if (Match.pin.target === cat) Match.pin = { target: null, by: null, t: 0 };
+  cat.reactionUntil = performance.now() / 1000 + 0.8;
   cat._faceBoostUntil = performance.now() / 1000 + 1.4; // face opponent on get-up
   dynCamTrigger('kickout', cat, null, 0.7);
   return true;
@@ -5282,6 +5317,7 @@ function onTorsoCollide(cat, e) {
   target.bodies.torso.wakeUp();
   target.bodies.torso.applyImpulse(new CANNON.Vec3(dir.x * 3.6 * S * scale, 1.6 * S * scale, dir.z * 3.6 * S * scale));
   target.lastHitBy = cat;
+  target.reactionUntil = now + 0.65;
   damageCat(target, DMG_POUNCE * scale, cat);
   playSfx('impact');
   playBank('yowl', target); // the cat that got landed on yowls
@@ -10991,7 +11027,7 @@ function updateCatClips() {
     }
     // 11. Approach: move clip by speed.
     const hSpeed = Math.hypot(v.x, v.z);
-    if (hSpeed > 1.5) { playCatClip(cat, catMoveClip(cat, hSpeed), true); continue; }
+    if (hSpeed > 1.5 || (hSpeed > 0.25 && now - cat.lastMoveAt < 0.2 && walkingOnGround(cat, now))) { playCatClip(cat, catMoveClip(cat, hSpeed), true); continue; }
     // 12. Idle.
     playCatClip(cat, cat.clips['idle'] ? 'idle' : 'stand', true);
   }

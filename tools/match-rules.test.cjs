@@ -99,3 +99,54 @@ test('relay pause suppresses attacks until a resumed state arrives',()=>{
   Net.paused=true;
   assert.equal(ctx.mpPaused(),false);
 });
+
+test('ground support removes roll and pitch without changing heading or travel',()=>{
+  const c=fixture(),a=cat(0,0,0.575*1.35);
+  Object.assign(c,{CAT_H:1.35,surfaceYAt:()=>0,torsoForwardYaw:()=>Math.PI/2});
+  vm.runInContext(['walkingOnGround','steadyFooting'].map(fn).join('\n'),c);
+  const b=a.bodies.torso;
+  b.angularVelocity={x:1,y:2,z:3};
+  b.velocity={x:4,y:0.2,z:-1};
+  b.quaternion={set(...values){this.values=values;}};
+  c.steadyFooting(a,10);
+  assert.equal(b.quaternion.values,undefined); // AI
+  a.isPlayer=true;
+  c.steadyFooting(a,10);
+  assert.deepEqual(b.quaternion.values,[0,Math.sin(Math.PI/4),0,Math.cos(Math.PI/4)]);
+  assert.deepEqual(b.angularVelocity,{x:0,y:2,z:0});
+  assert.deepEqual(b.velocity,{x:4,y:0.2,z:-1});
+  for(const flags of [{grabbedBy:{}},{grabbing:{}},{pounceAt:9.9},{thrownAt:9.9},
+    {reactionUntil:10.5},{hopUntil:10.5},{staggerUntil:11},{aiOverride:true},{state:'ko'}]){
+    assert.equal(c.walkingOnGround({...a,...flags},10),false);
+  }
+  assert.equal(c.walkingOnGround({...a,isPlayer:false,remote:true},10),true);
+  c.Match.pin.target=a;
+  assert.equal(c.walkingOnGround(a,10),false);
+  c.Match.pin.target=null;
+  b.velocity.y=-6;
+  assert.equal(c.walkingOnGround(a,10),false);
+  b.velocity.y=0;
+  b.position.y+=1;
+  assert.equal(c.walkingOnGround(a,10),false);
+  b.position.y-=1;
+  c.torsoUp=()=>({y:0.1});
+  assert.equal(c.walkingOnGround(a,10),false);
+});
+
+test('walking up a continuous ramp skips the hop, a flower bed still triggers it',()=>{
+  const c=fixture();
+  Object.assign(c,{MOVE_SPEED:6,CAT_H:1.35,AUTO_STEP_MAX_RISE:0.74,AUTO_STEP_HOP_SPEED:4.4});
+  vm.runInContext(fn('catMove'),c);
+  function climb(surface,offset){
+    const a=cat(0,0,0.78);
+    a.isPlayer=true;
+    c.surfaceYAt=surface;
+    c.stepSurfaceAhead=x=>surface(x)+offset;
+    c.catMove(a,1,0);
+    return a.bodies.torso.velocity.y;
+  }
+  assert.equal(climb(x=>x*0.45,0.07),0);
+  assert.equal(climb(x=>x*0.19,0),0);
+  assert.equal(climb(x=>x>0.3?0.42:0,0),4.4);
+  assert.equal(climb(x=>x>0.5?1.56:0,0),0);
+});
