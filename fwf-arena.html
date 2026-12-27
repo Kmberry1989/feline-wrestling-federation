@@ -11538,18 +11538,18 @@ function renderWizardOptions() {
     const save = typeof storySave === 'function' ? storySave() : null;
     if (save && save.chapter <= 3) {
       note(`Story in progress: ${save.cat}, Chapter ${save.chapter} of 3. Heat with rivals: ${Object.entries(save.heat || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none yet'}.`);
-      optRow([['continue', 'Continue story'], ['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; }, false);
+      optRow([['continue', 'Continue story'], ['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
       note('Continue keeps your cat and chapter. New story starts over with the cat you pick next.');
     } else if (save && save.chapter > 3) {
       note(`${save.cat} already won the belt. Run it back from Chapter 1?`);
       Wizard.storyMode = 'new';
-      optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; }, false);
+      optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
     } else {
       note('Chapter 1: first rival. Chapter 2: the grudge. Chapter 3: championship match, belt on the line.');
       Wizard.storyMode = 'new';
-      optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; }, false);
+      optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
     }
-    note('The story picks the setting: Chapter 1 in the arena, Chapter 2 in the kitchen, Chapter 3 championship in the garden.');
+    note('The story picks the setting: Chapter 1 in the arena, Chapter 2 in the garden, Chapter 3 championship in the arena.');
     return;
   }
   if (Wizard.type === 'multiplayer' || Wizard.type === 'training') {
@@ -11600,6 +11600,16 @@ function refreshSetupPanel() {
       b.className = 'you-badge'; b.textContent = 'YOU';
       name.appendChild(b);
     }
+    // Story (Kyle, Dec 26): pick a cat and go. The saved cat continues
+    // the story in progress; any other cat starts a new story.
+    const storySaveNow = Wizard.type === 'story' && typeof storySave === 'function' ? storySave() : null;
+    const storyContinue = !!(storySaveNow && storySaveNow.chapter <= 3 && storySaveNow.cat === cat.name);
+    if (Wizard.type === 'story') {
+      const b = document.createElement('span');
+      b.className = 'you-badge';
+      b.textContent = storyContinue ? `CONTINUE · CHAPTER ${storySaveNow.chapter}` : 'NEW STORY';
+      name.appendChild(b);
+    }
     card.appendChild(name);
     // King of the Ring: you defend the crown (fighters[0] = your cat).
     if (isKotR && cat.isPlayer) {
@@ -11623,11 +11633,11 @@ function refreshSetupPanel() {
     card.appendChild(beltCv);
     drawBeltToCanvas(beltCv, beltConfigFor(cat), cat.name);
     // No load/remove UI (Kyle, Dec 13 wizard): the roster is the roster.
-    card.addEventListener('click', () => { selectPlayer(cat); startWizardMatch(); }); // tap cat = start
+    card.addEventListener('click', () => { if (Wizard.type === 'story') Wizard.storyMode = storyContinue ? 'continue' : 'new'; selectPlayer(cat); startWizardMatch(); }); // tap cat = start
     list.appendChild(card);
   }
   document.getElementById('wizOpponentNote').textContent =
-    Wizard.type === 'story' ? 'Your rivals are waiting. The story picks who you face.' :
+    Wizard.type === 'story' ? 'Tap your cat and go — Chapter 1 arena, Chapter 2 garden, Chapter 3 championship in the arena.' :
     Wizard.type === 'training' ? 'The training dummy is waiting. It has never won a match.' :
     Wizard.type === 'hub' ? 'Pick your cat, then explore. Drag to move, tap to pounce.' :
     Wizard.type === 'multiplayer' ? 'Then enter a room code to face a real opponent online.' :
@@ -11646,11 +11656,11 @@ document.getElementById('matchTypeRow').addEventListener('click', (e) => {
   document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[Wizard.type];
   // Tap a selection = move on immediately; no Next button (Kyle, Dec 13).
   if (Wizard.type === 'belt') { openBeltStudio(); return; }
-  showWizard(Wizard.type === 'hub' ? 3 : 2);
+  showWizard(Wizard.type === 'hub' || Wizard.type === 'story' ? 3 : 2);
 });
 document.getElementById('wizBack2').addEventListener('click', () => showWizard(1));
 document.getElementById('wizBack3').addEventListener('click', () =>
-  showWizard(Wizard.type === 'hub' ? 1 : 2));
+  showWizard(Wizard.type === 'hub' || Wizard.type === 'story' ? 1 : 2));
 function startWizardMatch() {
   if (cats.length < 2 && Wizard.type !== 'training') return;
   if (Wizard.type === 'training') { startTraining(); return; }
@@ -13023,7 +13033,7 @@ function storyStartFromWizard() {
   const player = playerCat() || cats[0];
   if (!player) return false;
   const save = storySave();
-  if (Wizard.storyMode === 'continue' && save && save.chapter <= 3 && save.cat) {
+  if (Wizard.storyMode === 'continue' && save && save.chapter <= 3 && save.cat && save.cat === player.name) {
     const savedCat = storyCatByName(save.cat);
     if (savedCat) selectPlayer(savedCat);
     Story.catName = save.cat; Story.rivals = save.rivals || [];
@@ -13048,8 +13058,18 @@ function storyChapterMatch() {
     : `Chapter ${Story.chapter}: ${player.name} vs ${opp.name}`;
   const segment = Story.chapter === 1 ? 'story-interview-1'
     : Story.chapter === 2 ? 'story-interview-2' : null;
-  const env = Story.chapter === 1 ? 'arena' : Story.chapter === 2 ? 'kitchen' : 'garden';
-  return startMatch('ffa', { fighters: [player, opp], segment, env });
+  const env = Story.chapter === 2 ? 'garden' : 'arena';
+  const started = startMatch('ffa', { fighters: [player, opp], segment, env });
+  if (started) {
+    Match.message = Story.chapter === 3
+      ? `Chapter 3 — Championship match: ${player.name} vs ${opp.name}`
+      : `Chapter ${Story.chapter}: ${player.name} vs ${opp.name}`;
+  } else {
+    Story.active = false;
+    document.getElementById('setupPanel').hidden = false;
+    showWizard(3);
+  }
+  return started;
 }
 function storyOnMatchEnd(winner, showPanel) {
   if (!Story.active) return false;
