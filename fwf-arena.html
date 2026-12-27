@@ -316,6 +316,12 @@
     padding:12px 16px; color:#fff; font:600 17px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif; text-align:center; box-sizing:border-box; }
   #segmentCaption .cap-who { display:block; color:#f5b301; font:800 11px/1.3 -apple-system,"Segoe UI",Roboto,sans-serif; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px; }
   #segmentCaption .cap-answer { font-style:italic; }
+  /* Segment name plate stacks ABOVE the caption, never over it (Kyle
+     Dec 27 screenshot: MOXIE plate covered the dialog). --seg-cap-h is
+     the measured caption height, set by layoutSegmentUi() per caption. */
+  /* No bottom transition: the plate must clear the caption the instant
+     it appears, not slide through it. */
+  body.segment-on #nameCard { bottom:calc(9% + var(--seg-cap-h, 0px) + 12px); }
   #skipSegmentBtn { position:absolute; top:14px; right:16px; pointer-events:auto;
     border:1px solid #3a3f4a; background:rgba(8,8,16,.85); color:#fff; border-radius:8px;
     padding:9px 14px; font:700 13px -apple-system,"Segoe UI",Roboto,sans-serif; cursor:pointer; }
@@ -339,8 +345,16 @@
   }
   #endMatchBtn {
     position: absolute; top: 14px; right: 16px; z-index: 15; display: none;
+    width: max-content; height: max-content;
     border: 1px solid #3a3f4a; background: rgba(8,8,16,0.8); color: #fff; border-radius: 8px;
     padding: 7px 12px; font: 700 13px -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer;
+  }
+  /* Phones: bottom-left. MUST come after the base rule — the same rule
+     in the health-plate media block above lost the cascade, leaving
+     top+bottom+left+right all set, which stretched End match into a
+     full-screen overlay button (Kyle, Dec 27). */
+  @media (max-width: 560px) {
+    #endMatchBtn { top: auto; right: auto; left: 14px; bottom: 14px; }
   }
   /* Online 1v1 lobby — same panel pattern as Belt Studio. */
   #lobbyPanel { max-height: 92dvh; overflow-y: auto; }
@@ -12739,6 +12753,11 @@ const fillCap = (t, cat, opp) => t.replaceAll('{cat}', cat ? cat.name : 'Champio
 const Segment = { active: false, kind: null, t: 0, dur: 0, beats: [], actors: [],
   beatIdx: 0, onDone: null, set: null, stamp: false, title: '' };
 const SEG_TORSO_OFF = 0.575 * CAT_H;
+function layoutSegmentUi() {
+  const el = document.getElementById('segmentCaption');
+  const h = el && el.style.display !== 'none' ? el.offsetHeight : 0;
+  document.documentElement.style.setProperty('--seg-cap-h', h + 'px');
+}
 function segCaption(who, text, isAnswer) {
   const el = document.getElementById('segmentCaption');
   el.innerHTML = '';
@@ -12746,6 +12765,7 @@ function segCaption(who, text, isAnswer) {
   const b = document.createElement('span'); if (isAnswer) b.className = 'cap-answer';
   b.textContent = text;
   el.append(w, b); el.style.display = 'block';
+  layoutSegmentUi();
 }
 function segActor(cat, keys) {
   // keys: [{t,x,y,z,heading,clip,visible}] in set-local coords, y = floor height.
@@ -12804,7 +12824,9 @@ function runSegment(kind, ctx = {}, onDone = null) {
   document.getElementById('setupPanel').hidden = true;
   document.getElementById('winnerPanel').hidden = true;
   const ui = document.getElementById('segmentUi'); ui.classList.add('on');
+  document.body.classList.add('segment-on');
   document.getElementById('segmentCaption').style.display = 'none';
+  layoutSegmentUi();
   const stamp = document.getElementById('segmentStamp');
   stamp.style.display = Segment.stamp ? 'block' : 'none';
   const title = document.getElementById('segmentTitle');
@@ -12828,6 +12850,8 @@ function endSegment() {
   Segment.active = false; Segment.kind = null; Segment.actors = []; Segment.beats = [];
   Segment.onDone = null;
   document.getElementById('segmentUi').classList.remove('on');
+  document.body.classList.remove('segment-on');
+  document.documentElement.style.setProperty('--seg-cap-h', '0px');
   hideNameCard();
   if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
   if (done) done();
@@ -13280,6 +13304,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (typeof layoutSegmentUi === 'function') layoutSegmentUi();
 });
 
 // Debug / verification handle (used by the headless probe).
