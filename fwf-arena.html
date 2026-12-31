@@ -11363,29 +11363,11 @@ function catMoveClip(cat, speed) {
 //   idle                    -> 'idle' / 'stand'
 // One-shots (grab = left paw attack, throw = attack forward leap) still
 // fire from the move functions, not here.
-// Neck counter-rotation (Kyle, Dec 13): every cat's neck sits turned
-// slightly left in ALL animations. Measured in the blend file: the rig's
-// rest pose itself carries the turn — Head bone X-axis rotated 12.8 deg,
-// Neck 7.5 deg, Neck1 3.5 deg, Spine3 ~1 deg — so every clip inherits it.
-// Counter with a constant rotation about world up, distributed across
-// Neck/Neck1/Head so it doesn't kink, applied after each mixer update.
-let NECK_COUNTER_DEG = -12; // negative = turn right, cancelling the left bias
-const _neckQ = new THREE.Quaternion(), _neckParentQ = new THREE.Quaternion(), _neckLocalQ = new THREE.Quaternion();
-const _UP = new THREE.Vector3(0, 1, 0);
-function applyNeckCounter(root) {
-  if (!root || !NECK_COUNTER_DEG) return;
-  if (!root._neckBones) {
-    root._neckBones = ['Neck', 'Neck1', 'Head'].map((n) => root.getObjectByName(n)).filter(Boolean);
-  }
-  const weights = [0.4, 0.3, 0.3];
-  root._neckBones.forEach((bone, i) => {
-    if (!bone.parent) return;
-    bone.parent.getWorldQuaternion(_neckParentQ);
-    _neckQ.setFromAxisAngle(_UP, THREE.MathUtils.degToRad(NECK_COUNTER_DEG * weights[i]));
-    _neckLocalQ.copy(_neckParentQ).invert().multiply(_neckQ).multiply(_neckParentQ);
-    bone.quaternion.premultiply(_neckLocalQ);
-  });
-}
+// Neck-left bias (Dec 13) is fixed in the cat GLBs themselves (Dec 31):
+// the -12 deg distributed correction (Neck -4.8 / Neck1 -3.6 / Head -3.6
+// about world up) is baked into each rig's rest pose and mesh, so there
+// is no runtime counter-rotation anymore. Do not re-add one, or heads
+// will turn 12 degrees right.
 function updateCatClips() {
   const now = performance.now() / 1000;
   for (const cat of cats) {
@@ -11557,7 +11539,7 @@ function updateSelectPreviews(dt) {
   if (panel.hidden || Match.state !== 'setup') return;
   for (const [cat, pv] of [...selectPreviews.entries()]) {
     if (!cats.includes(cat)) { disposeSelectPreview(cat); continue; }
-    if (pv.mixer) { pv.mixer.update(dt); applyNeckCounter(pv.group); }
+    if (pv.mixer) { pv.mixer.update(dt); }
     pv.group.rotation.y += dt * 0.5; // slow turntable
     const cw = pv.canvas.clientWidth, ch = pv.canvas.clientHeight;
     if (cw > 0 && ch > 0 && (cw !== pv._w || ch !== pv._h)) {
@@ -11798,7 +11780,7 @@ function captureCatPortrait(cat) {
       group.rotation.y = 0.35;
       scene.add(group);
       const clipName = cat.clips && (cat.clips['idle'] ? 'idle' : cat.clips['stand'] ? 'stand' : null);
-      if (clipName) { const mx = new THREE.AnimationMixer(model); mx.clipAction(cat.clips[clipName]).play(); mx.update(0.25); applyNeckCounter(group); }
+      if (clipName) { const mx = new THREE.AnimationMixer(model); mx.clipAction(cat.clips[clipName]).play(); mx.update(0.25); }
       const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 50);
       camera.position.set(0, 0.94 * CAT_H, 1.02 * CAT_H);
       camera.lookAt(0, 0.76 * CAT_H, 0);
@@ -13293,14 +13275,14 @@ function animate() {
     segmentUpdate(dt);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
-    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
+    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); }
     updateHUD();
   } else if (PreShow.active) {
     preShowUpdate(dt);
     world.step(1 / 60, dt, 3);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
-    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
+    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); }
     updatePyro(dt); updateHUD();
   } else if (Entrance.active) {
     entranceUpdate(dt);
@@ -13308,7 +13290,7 @@ function animate() {
     world.step(1 / 60, dt, 3);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
-    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
+    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); }
     updateHUD();
   } else if (mpPaused()) {
     // Keep rendering while the relay waits, without advancing a pin or hit.
@@ -13319,7 +13301,7 @@ function animate() {
     mpApplySnapshots(dt);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
-    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
+    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); }
     mpSendGuestInput(dt);
     updateTouch(dt);
     updateHUD();
@@ -13329,7 +13311,7 @@ function animate() {
     world.step(1 / 60, dt, 3);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
-    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
+    for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); }
     updatePlayer(dt);
     updateContextActions(dt); updateBiteHolds();
     updateTouch(dt);
@@ -13840,7 +13822,6 @@ window.__fwfArena = {
     spawnDummy: (n) => spawnTestDummies(n),
     removeAllCats: () => [...cats].forEach(removeCat),
     catNames: () => cats.map((c) => c.name),
-    setNeckCounter: (deg) => { NECK_COUNTER_DEG = deg; return NECK_COUNTER_DEG; },
     catState: (name) => {
       const c = findCat(name);
       if (!c) return null;
@@ -13885,7 +13866,7 @@ window.__fwfArena = {
           world.step(1 / 60, dt, 3);
           for (const cat of cats) syncCatVisual(cat);
           updateCatClips();
-          for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
+          for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); }
           updateHUD();
           updateShowFx(dt);
           updateRumble(dt); updateRopes(dt);
@@ -13896,7 +13877,7 @@ window.__fwfArena = {
           mpApplySnapshots(dt);
           for (const cat of cats) syncCatVisual(cat);
           updateCatClips();
-          for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
+          for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); }
           mpSendGuestInput(dt);
           updateTouch(dt);
         } else {
@@ -13904,7 +13885,7 @@ window.__fwfArena = {
           world.step(1 / 60, dt, 3);
           for (const cat of cats) syncCatVisual(cat);
           updateCatClips();
-          for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); applyNeckCounter(cat.glb); }
+          for (const cat of cats) if (cat.mixer) { cat.mixer.update(dt); }
           updatePlayer(dt); updateContextActions(dt); updateBiteHolds();
           updateTouch(dt);
           if (Hub.active) updateHub(dt);
