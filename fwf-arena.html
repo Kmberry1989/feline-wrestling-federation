@@ -4786,7 +4786,10 @@ function faceBoost(cat) { cat._faceBoostUntil = performance.now() / 1000 + FACE_
 // flight / tumble detection.
 function faceSteerable(cat) {
   if (!cat || cat.state !== 'in') return false;
-  if (Match.state !== 'fighting') return false;
+  // Explore hub runs with Match.state 'hub' — facing must still steer
+  // there, or the player and wandering roster cats keep their spawn yaw
+  // and walk backwards/sideways through every room (Kyle, Dec 30).
+  if (Match.state !== 'fighting' && !(typeof Hub !== 'undefined' && Hub.active)) return false;
   if (cat.entering || cat.waitingEntrance || cat.taunting) return false;
   if (cat.grabbedBy) return false;            // held limp
   if (Match.pin.target === cat) return false; // pinned down — stays put
@@ -4829,11 +4832,12 @@ function updateFacing(cat, dt = 1 / 60) {
   // if the grab constraint has tipped/lifted the torso past the usual
   // faceSteerable gates (that torque is exactly what threw facing off
   // the aim point). Still never steer a grabbed/pinned/downed cat.
-  const aimSteer = cat.state === 'in' && Match.state === 'fighting' &&
+  const aimSteer = cat.state === 'in' &&
+    (Match.state === 'fighting' || (typeof Hub !== 'undefined' && Hub.active)) &&
     !cat.entering && !cat.waitingEntrance && !cat.taunting && !cat.grabbedBy &&
     Match.pin.target !== cat && !isDown(cat) &&
     ((cat.isPlayer && typeof Touch !== 'undefined' && Touch.mode === 'charge') ||
-     (cat._aimAt !== undefined && now - cat._aimAt < 0.35));
+     (cat._aimCharge && cat._aimAt !== undefined && now - cat._aimAt < 0.35));
   if (!faceSteerable(cat) && !aimSteer) { cat._faceRate = 0; cat._faceDesired = undefined; return; }
   const p = b.position;
   let desired;
@@ -4846,12 +4850,35 @@ function updateFacing(cat, dt = 1 / 60) {
   // guest's aim riding its input packets (host sim). Fresh aim wins over
   // everything except a launch already in flight.
   const localAim = cat.isPlayer && typeof Touch !== 'undefined' && Touch.mode === 'charge';
-  const remoteAim = !localAim && cat._aimAt !== undefined && now - cat._aimAt < 0.35 &&
+  // A remote guest's packet aim is its cursor point at all times; only a
+  // charging guest's aim may override travel (see mpSendGuestInput).
+  const remoteAim = !localAim && cat._aimCharge && cat._aimAt !== undefined && now - cat._aimAt < 0.35 &&
     Math.hypot(cat._aimX || 0, cat._aimZ || 0) > 0.1;
+  const remoteCursor = !localAim && !remoteAim && cat._aimAt !== undefined && now - cat._aimAt < 0.35 &&
+    Math.hypot(cat._aimX || 0, cat._aimZ || 0) > 0.1;
+  const hSpeed = Math.hypot(b.velocity.x, b.velocity.z);
   if (cat._faceYawOverride !== undefined && now < (cat._faceYawOverrideUntil || 0)) {
     // Launching: face along the flight path, not at the nearest opponent.
     desired = cat._faceYawOverride;
     aimLock = true;
+  } else if (localAim || remoteAim) {
+    // Charging/aiming a throw is planted-feet: face the aim point (Kyle,
+    // Dec 24). The opponent bearing — including the cat being held —
+    // never overrides the aim, so cat, arrow and throw all agree.
+    desired = localAim ? Math.atan2(Touch.aimX, Touch.aimZ)
+                       : Math.atan2(cat._aimX, cat._aimZ);
+    aimLock = true; pointLock = true;
+  } else if (hSpeed > 0.75 && torsoUp(cat).y > 0.5) {
+    // TRAVEL WINS (Kyle, Dec 30: "Cats still walking backwards instead
+    // of facing direction"). A cat actually travelling faces its real
+    // velocity heading — never its move intent, opponent, cursor or a
+    // stale last direction. Intent/opponent facing is what ran cats
+    // backwards: knockback, rope bounce and AI coasting carried the
+    // body one way while the face (and walk clip) pointed the other,
+    // and S/A/D twin-stick travel faced the cursor behind the run.
+    // Stationary aiming/charging/grabbing below still faces the point.
+    desired = Math.atan2(b.velocity.x, b.velocity.z);
+    aimLock = true; pointLock = true;
   } else if (cat.isPlayer && typeof Touch !== 'undefined' && Touch.mode === 'holdmove') {
     // Active touch location: face the exact held ground point.
     desired = Math.atan2(Touch.targetX - p.x, Touch.targetZ - p.z);
@@ -4862,19 +4889,19 @@ function updateFacing(cat, dt = 1 / 60) {
     // facing that literal point is what ran the cat backwards).
     desired = Math.atan2(Touch.moveX, Touch.moveZ);
     aimLock = true; pointLock = true;
-  } else if (localAim || remoteAim) {
-    // Charging/aiming a throw: face the aim point (Kyle, Dec 24). The
-    // opponent bearing — including the cat being held — never overrides
-    // the aim, so the cat, the aim arrow and the throw all agree.
-    desired = localAim ? Math.atan2(Touch.aimX, Touch.aimZ)
-                       : Math.atan2(cat._aimX, cat._aimZ);
-    aimLock = true; pointLock = true;
+  } else if (moving) {
+    // Move intent while barely travelling yet (starting off, pushing
+    // into a wall/rope, AI decision just made): face where it is headed.
+    desired = Math.atan2(cat.lastMoveX || 0, cat.lastMoveZ || 0);
+    aimLock = true;
   } else if (cursorDirFor(cat)) {
-    // Cursor on screen: face its exact ground point, always (Kyle,
-    // Dec 26) — WASD is cursor-relative (see updatePlayer), so running
-    // forward runs at the point the face is pointing at.
+    // Stationary with cursor on screen: face its exact ground point
+    // (Kyle, Dec 26). While travelling, the travel branch above wins.
     const cd = cursorDirFor(cat);
     desired = Math.atan2(cd.x, cd.z);
+    aimLock = true; pointLock = true;
+  } else if (remoteCursor) {
+    desired = Math.atan2(cat._aimX, cat._aimZ);
     aimLock = true; pointLock = true;
   } else if ((cat.isPlayer || cat.remote) &&
              Math.hypot(cat.lastMoveX || 0, cat.lastMoveZ || 0) > 0.1) {
@@ -4884,25 +4911,8 @@ function updateFacing(cat, dt = 1 / 60) {
     desired = Math.atan2(cat.lastMoveX, cat.lastMoveZ);
     aimLock = true;
   } else if (typeof Hub !== 'undefined' && Hub.active) {
-    // Hub: face the movement direction while walking.
-    if (!moving) return;
-    desired = Math.atan2(cat.lastMoveX || 0, cat.lastMoveZ || 0);
-    aimLock = true;
-  } else if (moving) {
-    // Any cat on the move faces where it is headed (Kyle, Dec 15 player,
-    // Dec 24 all cats): player strafing/carrying a grabbed foe, AI
-    // retreating or carrying to the edge, remote guest. Chasing the
-    // opponent bearing while moving is what read as spinning; standing
-    // still (auto-block included) still squares up to the opponent.
-    desired = Math.atan2(cat.lastMoveX || 0, cat.lastMoveZ || 0);
-    aimLock = true;
-  } else if (Math.hypot(b.velocity.x, b.velocity.z) > 1.2 &&
-             now - (cat.thrownAt || -9) > 0.8 && now - (cat.pounceAt || -9) > 0.6) {
-    // Travelling on momentum (knockback, rope bounce, AI between
-    // decisions): face the actual heading, never run backwards while
-    // squaring up to an opponent behind the direction of travel.
-    desired = Math.atan2(b.velocity.x, b.velocity.z);
-    aimLock = true;
+    // Hub stationary: keep current facing (no opponent to square up to).
+    return;
   } else {
     // Engagement target: the cat being held, else the nearest opponent.
     const target = cat.grabbing || nearestOpponent(cat);
@@ -6924,6 +6934,7 @@ function mpApplyRemoteInput() {
   // to face its aim point while charging (Kyle, Dec 24).
   if (inp.aim && (inp.aim.x || inp.aim.z)) {
     remote._aimX = inp.aim.x; remote._aimZ = inp.aim.z;
+    remote._aimCharge = !!inp.aimCharge; // cursor point vs planted charge aim
     remote._aimAt = performance.now() / 1000;
   }
   const m = inp.move;
@@ -7124,7 +7135,8 @@ function mpSendGuestInput(dt) {
   const now = performance.now() / 1000;
   if (keys['KeyG'] && !player.grabbing && now - player.lastGrabAttempt > 0.3) { player.lastGrabAttempt = now; mpAct('grab', player); }
   Net.lastMove = { x: +fx.toFixed(3), z: +fz.toFixed(3), mag: +mag.toFixed(3) };
-  mpSend({ type: 'input', seq: ++Net.seq, move: Net.lastMove, block: !!Net.guestBlock, aim, act: null });
+  mpSend({ type: 'input', seq: ++Net.seq, move: Net.lastMove, block: !!Net.guestBlock, aim,
+    aimCharge: Touch.mode === 'charge', act: null });
 }
 document.getElementById('mpCreateBtn').addEventListener('click', () => mpCreateRoom());
 document.getElementById('mpJoinBtn').addEventListener('click', () => mpJoinRoom());
@@ -11428,7 +11440,7 @@ function updateCatClips() {
     }
     // 11. Approach: move clip by speed.
     const hSpeed = Math.hypot(v.x, v.z);
-    if (hSpeed > 1.5 || (hSpeed > 0.25 && now - cat.lastMoveAt < 0.2 && walkingOnGround(cat, now))) { playCatClip(cat, catMoveClip(cat, hSpeed), true); continue; }
+    if (hSpeed > 0.85 || (hSpeed > 0.25 && now - cat.lastMoveAt < 0.2 && walkingOnGround(cat, now))) { playCatClip(cat, catMoveClip(cat, hSpeed), true); continue; }
     // 12. Idle.
     playCatClip(cat, cat.clips['idle'] ? 'idle' : 'stand', true);
   }
