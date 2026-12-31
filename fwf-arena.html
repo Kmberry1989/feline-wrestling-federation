@@ -3011,6 +3011,14 @@ buildDestructibles();
 // garden west of the parking lot) with always-on physics.
 // ============================================================================
 let currentEnv = 'arena'; // 'arena' | 'kitchen' | 'garden'
+// Lowered backstage walls (Kyle, Dec 31): access/perimeter walls in the
+// hub sets are cutaway height so the player cat (1.35 m) can always hop
+// into/out of every environment if a doorway is missed — never trapped.
+// Feature back walls (interview backdrop, locker row, parking sign wall,
+// kitchen north/west) stay tall so the sets and story segments still read;
+// every set has lowered sides, so no set is sealed. Visual height and
+// physics height match on every lowered wall (no invisible tall wall).
+const HUB_WALL_H = 1.8; // m — 5 ft 11 in, just above the cat's head
 const ENV_BOUNDS = { arena: { x: RING_HALF, z: RING_HALF }, kitchen: { x: 7.4, z: 5.2 }, garden: { x: 8.0, z: 5.7 } };
 const ENV_SPAWNS = [
   { x: -2.7, z: -2.0 }, { x: 2.7, z: 2.0 }, { x: 2.7, z: -2.0 }, { x: -2.7, z: 2.0 },
@@ -3934,6 +3942,8 @@ function grassTuftGeometry() { // merged bent blades for instancing (not cones)
 }
 
 function buildKitchen(cx, cz, door, bodies) {
+  const hubCopy = !bodies; // hub copy: cutaway walls drop to hop height
+  const cutH = hubCopy ? HUB_WALL_H : 2.4;
   const g = new THREE.Group(); g.position.set(cx, 0, cz);
   const W = 17.6, D = 13.2, HX = W / 2, HZ = D / 2;
   const floorM = new THREE.Mesh(new THREE.PlaneGeometry(W, D), ENV_MATS.kitchenFloor);
@@ -3951,11 +3961,14 @@ function buildKitchen(cx, cz, door, bodies) {
   }
   if (door === 'south') {
     // Gap at the SW corner where the hub hall arrives (local x -HX..-6.4).
-    _envBox(g, W - 2.4, 2.4, 0.4, 1.2, 1.2, HZ + 0.2, ENV_MATS.wallLow);
+    _envBox(g, W - 2.4, cutH, 0.4, 1.2, cutH / 2, HZ + 0.2, ENV_MATS.wallLow);
   } else {
-    _envBox(g, W, 2.4, 0.4, 0, 1.2, HZ + 0.2, ENV_MATS.wallLow);
+    _envBox(g, W, cutH, 0.4, 0, cutH / 2, HZ + 0.2, ENV_MATS.wallLow);
   }
-  _envBox(g, 0.4, 2.4, D, HX + 0.2, 1.2, 0, ENV_MATS.wallLow);
+  _envBox(g, 0.4, cutH, D, HX + 0.2, cutH / 2, 0, ENV_MATS.wallLow);
+  if (door === 'south') _envBox(g, W - 2.4, 0.14, 0.56, 1.2, cutH + 0.04, HZ + 0.2, ENV_MATS.butcher); // hop-over cap trim
+  else _envBox(g, W, 0.14, 0.56, 0, cutH + 0.04, HZ + 0.2, ENV_MATS.butcher);
+  _envBox(g, 0.56, 0.14, D, HX + 0.2, cutH + 0.04, 0, ENV_MATS.butcher);
   // Window on the north wall (daylight panel + frame + muntins).
   _envPlane(g, 5.2, 2.6, -2.5, 4.6, -HZ + 0.02, ENV_MATS.windowGlow);
   _envBox(g, 5.5, 0.18, 0.12, -2.5, 5.98, -HZ + 0.05, ENV_MATS.butcher);
@@ -4040,9 +4053,12 @@ function buildKitchen(cx, cz, door, bodies) {
   _envBody(bodies, 2.35, 0.79, 1.25, cx, 0.79, cz);                    // island
   _envBody(bodies, 1.1, 2.3, 0.95, cx + HX - 1.35, 2.3, cz - HZ + 1.15); // fridge
   _envBody(bodies, HX + 0.4, 4.5, 0.3, cx, 4.5, cz - HZ - 0.2);        // north wall
-  if (door === 'south') _envBody(bodies, (W - 2.4) / 2 + 0.4, 4.5, 0.3, cx + 1.2, 4.5, cz + HZ + 0.2);
-  else _envBody(bodies, HX + 0.4, 4.5, 0.3, cx, 4.5, cz + HZ + 0.2);   // south wall (tall, visual cutaway)
-  _envBody(bodies, 0.3, 4.5, HZ + 0.4, cx + HX + 0.2, 4.5, cz);        // east wall
+  // South/east: match copy keeps tall containment behind the cutaway;
+  // hub copy physics matches the lowered visual so the cat can hop in/out.
+  const cutHy = hubCopy ? HUB_WALL_H / 2 : 4.5;
+  if (door === 'south') _envBody(bodies, (W - 2.4) / 2 + 0.4, cutHy, 0.3, cx + 1.2, cutHy, cz + HZ + 0.2);
+  else _envBody(bodies, HX + 0.4, cutHy, 0.3, cx, cutHy, cz + HZ + 0.2); // south wall
+  _envBody(bodies, 0.3, cutHy, HZ + 0.4, cx + HX + 0.2, cutHy, cz);      // east wall
   if (door === 'west') {
     _envBody(bodies, 0.3, 4.5, (HZ - 1.5) / 2 + 0.2, cx - HX - 0.2, 4.5, cz - (1.5 + (HZ - 1.5) / 2));
     _envBody(bodies, 0.3, 4.5, (HZ - 1.5) / 2 + 0.2, cx - HX - 0.2, 4.5, cz + (1.5 + (HZ - 1.5) / 2));
@@ -4064,6 +4080,8 @@ function buildKitchen(cx, cz, door, bodies) {
 // tree, birdbath, stepping-stone path. gate: 'west' (match
 // entrance) | 'east' (hub, from the parking lot).
 function buildGarden(cx, cz, gate, bodies) {
+  const hubCopy = !bodies; // hub copy: fence drops to hop height
+  const fenceH = hubCopy ? HUB_WALL_H : 2.4;
   const g = new THREE.Group(); g.position.set(cx, 0, cz);
   const W = 17.6, D = 13.2, HX = W / 2, HZ = D / 2;
   const lawn = new THREE.Mesh(new THREE.PlaneGeometry(W + 14, D + 12), ENV_MATS.grass);
@@ -4074,9 +4092,9 @@ function buildGarden(cx, cz, gate, bodies) {
     new THREE.MeshStandardMaterial({ color: 0x4a7c3a, roughness: 1 }));
   skirt.rotation.x = -Math.PI / 2; skirt.position.y = -0.03; g.add(skirt);
   const fenceSide = (w, x, z, ry) => {
-    const f = _envPlane(g, w, 2.4, x, 1.2, z, ENV_MATS.fence, ry);
+    const f = _envPlane(g, w, fenceH, x, fenceH / 2, z, ENV_MATS.fence, ry);
     f.material = ENV_MATS.fence;
-    _envBox(g, w, 0.16, 0.1, x, 2.42, z, ENV_MATS.stone, ry);
+    _envBox(g, w, 0.16, 0.34, x, fenceH + 0.02, z, ENV_MATS.stone, ry);
   };
   fenceSide(W, 0, -HZ, 0);
   fenceSide(W, 0, HZ, Math.PI);
@@ -4145,7 +4163,7 @@ function buildGarden(cx, cz, gate, bodies) {
       const n = 14;
       for (let i = 0; i <= n; i++) {
         const t = i / n, sag = Math.sin(t * Math.PI) * 0.42;
-        pts.push(ax + (bx - ax) * t, 2.78 - sag, az + (bz - az) * t);
+        pts.push(ax + (bx - ax) * t, (hubCopy ? 2.2 : 2.78) - sag, az + (bz - az) * t);
         const c = bulbCols[(pts.length / 3) % bulbCols.length | 0];
         cols.push(c.r, c.g, c.b);
       }
@@ -4181,16 +4199,17 @@ function buildGarden(cx, cz, gate, bodies) {
   // Fence physics = visual height (2.4 m, was 9 m invisible); containment
   // sits 3 m beyond the fence so a pounce over it lands on the lawn skirt
   // and can come back through the gate instead of hitting a glass wall.
-  _envBody(bodies, HX + 0.3, 1.2, 0.25, cx, 1.2, cz - HZ);
-  _envBody(bodies, HX + 0.3, 1.2, 0.25, cx, 1.2, cz + HZ);
+  const fenceHy = fenceH / 2;
+  _envBody(bodies, HX + 0.3, fenceHy, 0.25, cx, fenceHy, cz - HZ);
+  _envBody(bodies, HX + 0.3, fenceHy, 0.25, cx, fenceHy, cz + HZ);
   if (gate === 'west') {
-    _envBody(bodies, 0.25, 1.2, segD / 2, cx - HX, 1.2, cz - (1.5 + segD / 2));
-    _envBody(bodies, 0.25, 1.2, segD / 2, cx - HX, 1.2, cz + (1.5 + segD / 2));
-    _envBody(bodies, 0.25, 1.2, HZ + 0.3, cx + HX, 1.2, cz);
+    _envBody(bodies, 0.25, fenceHy, segD / 2, cx - HX, fenceHy, cz - (1.5 + segD / 2));
+    _envBody(bodies, 0.25, fenceHy, segD / 2, cx - HX, fenceHy, cz + (1.5 + segD / 2));
+    _envBody(bodies, 0.25, fenceHy, HZ + 0.3, cx + HX, fenceHy, cz);
   } else {
-    _envBody(bodies, 0.25, 1.2, HZ + 0.3, cx - HX, 1.2, cz);
-    _envBody(bodies, 0.25, 1.2, segD / 2, cx + HX, 1.2, cz - (1.5 + segD / 2));
-    _envBody(bodies, 0.25, 1.2, segD / 2, cx + HX, 1.2, cz + (1.5 + segD / 2));
+    _envBody(bodies, 0.25, fenceHy, HZ + 0.3, cx - HX, fenceHy, cz);
+    _envBody(bodies, 0.25, fenceHy, segD / 2, cx + HX, fenceHy, cz - (1.5 + segD / 2));
+    _envBody(bodies, 0.25, fenceHy, segD / 2, cx + HX, fenceHy, cz + (1.5 + segD / 2));
   }
   if (bodies) { // match garden only: hub garden connects to parking/corridor
     _envBody(bodies, HX + 3.3, 4.5, 0.25, cx, 4.5, cz - HZ - 3);
@@ -5104,12 +5123,13 @@ function applyBalance(cat) {
 // --- Moves: grab / throw / pounce / block ---
 const MOVE_SPEED = 2.0 * S; // m/s across the mat — scales with the ring (playtest 3: slowed ~15% so the action reads)
 const AUTO_STEP_MAX_RISE = 1.15 * CAT_H; // counters, fence, birdbath, table, chair (Kyle, Dec 26)
+const HUB_STEP_MAX_RISE = 1.45 * CAT_H; // hub only: clears the 1.8 m lowered backstage walls (Kyle, Dec 31)
 const AUTO_STEP_HOP_SPEED = 4.4; // m/s — enough to clear a low ledge with a short hop
-function stepSurfaceAhead(x, z, baseY) {
+function stepSurfaceAhead(x, z, baseY, maxRise = AUTO_STEP_MAX_RISE) {
   let topY = surfaceYAt(x, z);
   // Also sample static collider tops so low tables, platforms, and other
   // authored props can be climbed even when they aren't in the floor map.
-  const from = new CANNON.Vec3(x, baseY + AUTO_STEP_MAX_RISE + 0.08, z);
+  const from = new CANNON.Vec3(x, baseY + maxRise + 0.08, z);
   const to = new CANNON.Vec3(x, baseY + 0.04, z);
   world.raycastAll(from, to, { skipBackfaces: true }, (hit) => {
     if (hit.body && hit.body.mass === 0 && hit.hitPointWorld.y > topY) {
@@ -5141,34 +5161,74 @@ function catMove(cat, dirX, dirZ, speedMul = 1) {
   cat.lastMoveX = dirX; cat.lastMoveZ = dirZ; cat.lastMoveAt = now;
   const sp = MOVE_SPEED * speedMul * (cat.grabbing ? 0.55 : 1) * (isDown(cat) ? 0.5 : 1);
   const humanControlled = cat.isPlayer || cat.remote;
+  const inHub = typeof Hub !== 'undefined' && Hub.active;
   if (humanControlled && !cat.grabbing && !isDown(cat) &&
       now >= (cat.autoStepCooldownUntil || 0) &&
       now >= (cat.autoStepProbeAt || 0) &&
-      torsoUp(cat).y > 0.55 && b.velocity.y < 1.2) {
+      // Hub: a cat pressed/hanging on a lowered wall face is tilted and
+      // elevated — it must still be able to hop over, never trapped.
+      torsoUp(cat).y > (inHub ? 0.3 : 0.55) && b.velocity.y < 1.2) {
     // When the next short stretch of ground is a modest step up, hop once
     // on the player's movement intent. Surface sampling shares the arena's
     // existing floor/counter/flower-bed/ramp height map; tall walls and
     // ring aprons remain too high to auto-climb.
     const hereY = surfaceYAt(b.position.x, b.position.z);
-    cat.autoStepProbeAt = now + 0.08;
+    cat.autoStepProbeAt = now + 0.03;
     const look = CAT_H * 0.55;
-    const nextY = stepSurfaceAhead(b.position.x + dirX * look, b.position.z + dirZ * look, hereY);
+    const maxRise = inHub ? HUB_STEP_MAX_RISE : AUTO_STEP_MAX_RISE;
+    // Probe several distances: a thin (0.3 m) lowered wall falls between
+    // single-point probes at a run, and once the cat is pressed against
+    // it the far point is already past the wall on the floor beyond.
+    let nextY = stepSurfaceAhead(b.position.x + dirX * look, b.position.z + dirZ * look, hereY, maxRise);
+    const probeFs = inHub
+      ? [0.24, 0.38, 0.68, 0.86, 1.05, 1.25] // hub: start the wall hop early enough to clear the top
+      : [0.24, 0.38, 0.68, 0.86];
+    for (const f of probeFs) {
+      nextY = Math.max(nextY, stepSurfaceAhead(
+        b.position.x + dirX * CAT_H * f, b.position.z + dirZ * CAT_H * f, hereY, maxRise));
+    }
     const rise = nextY - hereY;
-    const grounded = b.position.y <= hereY + 0.575 * CAT_H + 0.28;
+    const grounded = b.position.y <= hereY + 0.575 * CAT_H + (inHub ? 0.85 : 0.28);
     // The backstage ramp rises 0.45 m per metre. Compare against the
     // mapped incline so even small abrupt ledges still trigger a step.
     const midY = surfaceYAt(b.position.x + dirX * look / 2, b.position.z + dirZ * look / 2);
     const ramp = midY > hereY && midY - hereY <= look * 0.25 &&
       Math.abs(nextY - midY - (midY - hereY)) < 0.10;
-    if (grounded && !ramp && rise > 0.08 && rise <= AUTO_STEP_MAX_RISE) {
-      b.velocity.y = Math.max(b.velocity.y, AUTO_STEP_HOP_SPEED + rise * 2.2);
-      cat.autoStepCooldownUntil = now + 0.55;
+    if (grounded && !ramp && rise > 0.08 && rise <= maxRise) {
+      // Hub hops are sized to the ledge (clear it, land just past it);
+      // match hops keep the original stronger launch.
+      const vy = inHub
+        ? Math.min(7.4, Math.max(AUTO_STEP_HOP_SPEED, Math.sqrt(2 * 9.82 * (rise + 0.55))))
+        : AUTO_STEP_HOP_SPEED + rise * 2.2;
+      // Whole cat hops: torso-only vy is dragged straight back down by
+      // the head/leg joints (measured vy 6.5 -> 0.1 in 0.1 s at a wall).
+      for (const part of Object.values(cat.bodies)) {
+        part.wakeUp();
+        part.velocity.y = Math.max(part.velocity.y, vy);
+      }
+      cat.autoStepCooldownUntil = now + (inHub && rise > 1.2 ? 0.3 : 0.55);
+      if (inHub && rise > 1.2) {
+        // Carry over the wall top instead of perching on its thin edge
+        // (ragdoll legs straddling a 0.3 m wall can solver-explode).
+        cat._wallHopUntil = now + 1.4;
+        cat._wallHopDirX = dirX; cat._wallHopDirZ = dirZ;
+        cat._wallHopLedge = hereY + rise; cat._wallHopOver = false;
+      }
     }
   }
   // Human input directly owns horizontal travel. This makes a reversal
   // happen on the next physics step rather than carrying the old heading
   // through several frames. Keep the gentler drive for AI cats.
-  const tx = dirX * sp, tz = dirZ * sp;
+  let carrySp = sp;
+  if (cat._wallHopUntil && now < cat._wallHopUntil &&
+      dirX * (cat._wallHopDirX || 0) + dirZ * (cat._wallHopDirZ || 0) > 0.5) {
+    // Rise first, then drive over: driving into the wall face while
+    // rising lets face friction eat the hop (pressed cats never clear).
+    const feetY = b.position.y - 0.575 * CAT_H;
+    if (feetY > (cat._wallHopLedge || 0) + 0.05) cat._wallHopOver = true; // latch: never back onto the perch
+    carrySp = cat._wallHopOver ? Math.max(sp, 3.6) : -0.5; // back off the face while rising
+  }
+  const tx = dirX * carrySp, tz = dirZ * carrySp;
   for (const part of Object.values(cat.bodies)) {
     if (humanControlled) {
       part.velocity.x = tx;
@@ -12007,53 +12067,52 @@ function buildCorridorSet() {
   // North wall with INTERVIEW doorway gap at x=-6; south wall with
   // LOCKER ROOM doorway gap at x=0; end walls with PARKING (west) and
   // ARENA (east) doorway gaps at z=0. (Walkable hub, Kyle Dec 13.)
-  segBox(g, 4.4, 5.2, 0.3, -9.8, 2.6, -3.6, wall);
-  segBox(g, 16.4, 5.2, 0.3, 3.8, 2.6, -3.6, wall);
-  segBox(g, 4.4, 1.3, 0.34, -9.8, 0.65, -3.6, wallLow);
-  segBox(g, 16.4, 1.3, 0.34, 3.8, 0.65, -3.6, wallLow);
-  segBox(g, 10.4, 5.2, 0.3, -6.8, 2.6, 3.6, wall);
-  segBox(g, 10.4, 5.2, 0.3, 6.8, 2.6, 3.6, wall);
-  segBox(g, 10.4, 1.3, 0.34, -6.8, 0.65, 3.6, wallLow);
-  segBox(g, 10.4, 1.3, 0.34, 6.8, 0.65, 3.6, wallLow);
+  // Walls lowered to cutaway height (Kyle, Dec 31): the cat can hop any
+  // of them if a doorway is missed; doorway gaps stay open, no lintels.
+  segBox(g, 4.4, HUB_WALL_H, 0.5, -9.8, HUB_WALL_H / 2, -3.6, wall);
+  segBox(g, 16.4, HUB_WALL_H, 0.5, 3.8, HUB_WALL_H / 2, -3.6, wall);
+  segBox(g, 4.4, 1.3, 0.54, -9.8, 0.65, -3.6, wallLow);
+  segBox(g, 16.4, 1.3, 0.54, 3.8, 0.65, -3.6, wallLow);
+  segBox(g, 10.4, HUB_WALL_H, 0.5, -6.8, HUB_WALL_H / 2, 3.6, wall);
+  segBox(g, 10.4, HUB_WALL_H, 0.5, 6.8, HUB_WALL_H / 2, 3.6, wall);
+  segBox(g, 10.4, 1.3, 0.54, -6.8, 0.65, 3.6, wallLow);
+  segBox(g, 10.4, 1.3, 0.54, 6.8, 0.65, 3.6, wallLow);
   for (const ex of [-11, 11]) {
-    segBox(g, 0.3, 5.2, 2.4, ex, 2.6, -2.8, wall);
-    segBox(g, 0.3, 5.2, 2.4, ex, 2.6, 2.8, wall);
-    segBox(g, 0.3, 1.6, 3.2, ex, 4.4, 0, wall); // lintel over doorway
+    segBox(g, 0.5, HUB_WALL_H, 2.4, ex, HUB_WALL_H / 2, -2.8, wall);
+    segBox(g, 0.5, HUB_WALL_H, 2.4, ex, HUB_WALL_H / 2, 2.8, wall);
   }
-  segBox(g, 3.2, 1.6, 0.3, -6, 4.4, -3.6, wall); // lintels
-  segBox(g, 3.2, 1.6, 0.3, 0, 4.4, 3.6, wall);
   const doorM = segMat(0x5a4632);
   g.userData.doorMat = doorM;
   for (const dx of [-2.5, 6.5]) {
-    segBox(g, 1.7, 3.6, 0.14, dx, 1.8, -3.4, doorM);
-    segBox(g, 0.5, 0.7, 0.16, dx, 2.7, -3.4, segMat(0xbfd9e8, { emissive: 0x223a44 }));
-    segBox(g, 0.28, 0.07, 0.2, dx + 0.55, 1.7, -3.36, segMat(0xc9a227, { metalness: 0.7, roughness: 0.3 }));
+    segBox(g, 1.7, 1.66, 0.14, dx, 0.83, -3.4, doorM);
+    segBox(g, 0.5, 0.55, 0.16, dx, 1.22, -3.4, segMat(0xbfd9e8, { emissive: 0x223a44 }));
+    segBox(g, 0.28, 0.07, 0.2, dx + 0.55, 0.92, -3.36, segMat(0xc9a227, { metalness: 0.7, roughness: 0.3 }));
   }
   const exitTex = segCanvasTex(256, 80, (x) => {
     x.fillStyle = '#0a2a12'; x.fillRect(0, 0, 256, 80);
     x.fillStyle = '#51ff7a'; x.textAlign = 'center'; fitFill(x, 'EXIT', 128, 58, 232, 52);
   });
   const exit = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.47), new THREE.MeshBasicMaterial({ map: exitTex }));
-  exit.position.set(9.2, 4.3, -3.42); g.add(exit);
+  exit.position.set(9.2, 1.42, -3.42); g.add(exit);
   const signTex = segCanvasTex(512, 128, (x) => {
     x.fillStyle = '#14141c'; x.fillRect(0, 0, 512, 128);
     x.fillStyle = '#f5b301'; x.textAlign = 'center';
     fitFill(x, 'CATS ONLY BEYOND THIS POINT', 256, 80, 480, 38);
   });
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.35), new THREE.MeshBasicMaterial({ map: signTex }));
-  sign.position.set(-3.4, 4.2, -3.42); g.add(sign);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), new THREE.MeshBasicMaterial({ map: signTex }));
+  sign.position.set(-9.8, 1.3, -3.42); g.add(sign); // fits the lowered west wall segment
   // Crate stack to hide behind + cardboard boxes (destructible look).
   const crateM = segMat(0x8a6b42), boxM = segMat(0xb08d5a);
   segBox(g, 1.8, 1.8, 1.8, 2.6, 0.9, -2.3, crateM);
   segBox(g, 1.5, 1.5, 1.5, 2.5, 2.55, -2.4, crateM, 0.3);
   segBox(g, 1.6, 1.0, 1.0, 8.2, 0.5, -2.7, crateM);
   for (const lx of [-6, 0, 6]) { // hanging lights
-    segBox(g, 0.05, 1.0, 0.05, lx, 5.4, 0, segMat(0x22222c));
+    segBox(g, 0.05, 1.0, 0.05, lx, 3.9, 0, segMat(0x22222c));
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10),
       new THREE.MeshBasicMaterial({ color: 0xffe9b8 }));
-    bulb.position.set(lx, 4.85, 0); g.add(bulb);
+    bulb.position.set(lx, 3.18, 0); g.add(bulb);
     const shade = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.4, 16, 1, true), segMat(0x274b63));
-    shade.position.set(lx, 5.05, 0); g.add(shade);
+    shade.position.set(lx, 3.38, 0); g.add(shade);
   }
   const key = new THREE.PointLight(0xffe2b0, 220, 34, 1.8); key.position.set(0, 4.6, 2.5); g.add(key);
   g.visible = false; scene.add(g);
@@ -12078,8 +12137,8 @@ function buildLockerSet() {
     for (let i = 0; i < 4; i++) x.fillRect(28, 34 + i * 16, 72, 7);
     x.fillStyle = '#d7dde3'; x.fillRect(96, 150, 14, 42);
   });
-  for (let i = 0; i < 9; i++) {
-    const lx = -6.4 + i * 1.6;
+  for (let i = 0; i < 8; i++) { // row ends at x=4.4, clear of the doorway
+    const lx = -7.975 + i * 1.65;
     segBox(g, 1.5, 4.4, 0.9, lx, 2.2, -3.6, segMat(0x27536b));
     const door = new THREE.Mesh(new THREE.PlaneGeometry(1.34, 4.2),
       new THREE.MeshBasicMaterial({ map: lockerTex }));
@@ -12099,7 +12158,7 @@ function buildLockerSet() {
     x.fillStyle = '#f5b301'; fitFill(x, '— FWF —', 192, 478, 344, 44);
   });
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.95), new THREE.MeshBasicMaterial({ map: posterTex }));
-  poster.position.set(-8.75, 3.2, -4.02); poster.rotation.z = 0.03; g.add(poster);
+  poster.position.set(8.8, 3.2, -4.02); // east wall segment, clear of lockers/doorway poster.rotation.z = 0.03; g.add(poster);
   segBox(g, 0.14, 1.5, 0.14, 0, 0.75, -2.9, segMat(0x22222c)); // belt stand post
   const beltCv = document.createElement('canvas'); beltCv.width = 440; beltCv.height = 140;
   const beltTex = new THREE.CanvasTexture(beltCv); beltTex.colorSpace = THREE.SRGBColorSpace;
@@ -12350,9 +12409,10 @@ const hubGroup = new THREE.Group();
 hubGroup.name = 'walkableHub';
 hubGroup.visible = false;
 scene.add(hubGroup);
-function hubWall(x1, z1, x2, z2, h = 5.2, mat = null, visual = true) {
+function hubWall(x1, z1, x2, z2, h = HUB_WALL_H, mat = null, visual = true) {
   const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
-  const w = Math.max(0.3, Math.abs(x2 - x1)), d = Math.max(0.3, Math.abs(z2 - z1));
+  const t = h <= HUB_WALL_H + 0.01 ? 0.5 : 0.3; // lowered walls get a hop-over cap width
+  const w = Math.max(t, Math.abs(x2 - x1)), d = Math.max(t, Math.abs(z2 - z1));
   if (visual) segBox(hubGroup, w, h, d, cx, h / 2, cz, mat || segMat(0x3d4148));
   staticBox(w / 2, h / 2, d / 2, cx, h / 2, cz);
 }
@@ -12372,9 +12432,9 @@ function hubSign(text, x, y, z, ry, w = 4.2) {
 function hubDoorFrame(x, z, ry) {
   const frameM = segMat(0xe11d2e, { emissive: 0x330000 });
   const grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = ry;
-  segBox(grp, 0.28, 3.8, 0.42, -1.75, 1.9, 0, frameM);
-  segBox(grp, 0.28, 3.8, 0.42, 1.75, 1.9, 0, frameM);
-  segBox(grp, 3.8, 0.32, 0.42, 0, 3.85, 0, frameM);
+  segBox(grp, 0.28, 2.05, 0.42, -1.75, 1.025, 0, frameM);
+  segBox(grp, 0.28, 2.05, 0.42, 1.75, 1.025, 0, frameM);
+  segBox(grp, 3.8, 0.32, 0.42, 0, 2.12, 0, frameM);
   hubGroup.add(grp);
 }
 const hubFloorMats = []; // {mat, w, d} — corridor-floor texture upgrade
@@ -12389,49 +12449,49 @@ function hubFloor(x1, z1, x2, z2, color = 0x23232c) {
 function buildHub() {
   const wallM = segMat(0x3d4148), darkM = segMat(0x2a2d34);
   // --- Corridor perimeter physics (visual walls are in the set) ---
-  hubWall(-70, -3.6, -65.6, -3.6, 5.2, wallM, false);
-  hubWall(-62.4, -3.6, -53.6, -3.6, 5.2, wallM, false);
-  hubWall(-50.4, -3.6, -46, -3.6, 5.2, wallM, false); // kitchen door gap x -53.6..-50.4
-  hubWall(-70, 3.6, -59.6, 3.6, 5.2, wallM, false);
-  hubWall(-56.4, 3.6, -46, 3.6, 5.2, wallM, false);
-  hubWall(-69, -4, -69, -1.6, 5.2, wallM, false);
-  hubWall(-69, 1.6, -69, 4, 5.2, wallM, false);
-  hubWall(-47, -4, -47, -1.6, 5.2, wallM, false);
-  hubWall(-47, 1.6, -47, 4, 5.2, wallM, false);
+  hubWall(-70, -3.6, -65.6, -3.6, HUB_WALL_H, wallM, false);
+  hubWall(-62.4, -3.6, -53.6, -3.6, HUB_WALL_H, wallM, false);
+  hubWall(-50.4, -3.6, -46, -3.6, HUB_WALL_H, wallM, false); // kitchen door gap x -53.6..-50.4
+  hubWall(-70, 3.6, -59.6, 3.6, HUB_WALL_H, wallM, false);
+  hubWall(-56.4, 3.6, -46, 3.6, HUB_WALL_H, wallM, false);
+  hubWall(-69, -4, -69, -1.6, HUB_WALL_H, wallM, false);
+  hubWall(-69, 1.6, -69, 4, HUB_WALL_H, wallM, false);
+  hubWall(-47, -4, -47, -1.6, HUB_WALL_H, wallM, false);
+  hubWall(-47, 1.6, -47, 4, HUB_WALL_H, wallM, false);
   // Corridor crate stacks (visual in set) are solid.
   hubWall(-56.3, -3.2, -54.5, -1.4, 3.4, darkM, false);
   hubWall(-50.6, -3.2, -49.0, -2.2, 1.2, darkM, false);
   // --- Interview room + hall ---
   hubFloor(-65.6, -8, -62.4, -3.6);
   hubWall(-65.6, -8, -65.6, -3.6); hubWall(-62.4, -8, -62.4, -3.6);
-  hubWall(-74, -17.2, -54, -17.2, 6, darkM);
-  hubWall(-74, -17.2, -74, -8, 6, darkM);
-  hubWall(-54, -17.2, -54, -8, 6, darkM);
-  hubWall(-74, -8, -65.6, -8, 6, darkM);
-  hubWall(-62.4, -8, -54, -8, 6, darkM);
+  hubWall(-74, -17.2, -54, -17.2, 6, darkM); // backdrop feature wall stays tall
+  hubWall(-74, -17.2, -74, -8, HUB_WALL_H, darkM);
+  hubWall(-54, -17.2, -54, -8, HUB_WALL_H, darkM);
+  hubWall(-74, -8, -65.6, -8, HUB_WALL_H, darkM);
+  hubWall(-62.4, -8, -54, -8, HUB_WALL_H, darkM);
   hubWall(-66.3, -16.3, -61.7, -11.7, 0.45, darkM, false); // platform
   // --- Locker room + hall ---
   hubFloor(-59.6, 3.6, -56.4, 9.8);
   hubWall(-59.6, 3.6, -59.6, 9.8); hubWall(-56.4, 3.6, -56.4, 9.8);
-  hubWall(-74, 7.5, -59.6, 7.5, 6, darkM);
-  hubWall(-56.4, 7.5, -54, 7.5, 6, darkM);
-  hubWall(-74, 20.5, -54, 20.5, 6, darkM);
-  hubWall(-74, 7.5, -74, 20.5, 6, darkM);
-  hubWall(-54, 7.5, -54, 20.5, 6, darkM);
+  hubWall(-74, 7.5, -59.6, 7.5, HUB_WALL_H, darkM);
+  hubWall(-56.4, 7.5, -54, 7.5, HUB_WALL_H, darkM);
+  hubWall(-74, 20.5, -54, 20.5, HUB_WALL_H, darkM);
+  hubWall(-74, 7.5, -74, 20.5, HUB_WALL_H, darkM);
+  hubWall(-54, 7.5, -54, 20.5, HUB_WALL_H, darkM);
   hubWall(-74, 9.8, -59.6, 9.8, 6, darkM, false); // locker wall (visual in set)
   hubWall(-56.4, 9.8, -54, 9.8, 6, darkM, false);
   hubWall(-67.5, 11.8, -60.5, 12.8, 1.0, darkM, false); // bench
   // --- Parking perimeter + dumpster/crates ---
-  hubWall(-99, -8.6, -69, -8.6, 5.5, darkM, false);
-  hubWall(-99, -9.5, -99, -1.6, 5.5, darkM);
-  hubWall(-99, 1.6, -99, 9.5, 5.5, darkM); // garden gate gap z -1.6..1.6
-  hubWall(-99, 9.5, -69, 9.5, 5.5, darkM);
+  hubWall(-99, -8.6, -69, -8.6, 5.5, darkM, false); // sign feature wall stays tall
+  hubWall(-99, -9.5, -99, -1.6, HUB_WALL_H, darkM);
+  hubWall(-99, 1.6, -99, 9.5, HUB_WALL_H, darkM); // garden gate gap z -1.6..1.6
+  hubWall(-99, 9.5, -69, 9.5, HUB_WALL_H, darkM);
   hubWall(-82.1, -4.6, -77.5, -2.2, 2.5, darkM, false); // dumpster
   hubWall(-88.3, -4.1, -86.5, -2.3, 3.0, darkM, false); // crate stack
   // --- Arena hall: ramp from corridor floor up to the stage top ---
   hubFloor(-47, -3.2, -39, 3.2);
-  hubWall(-47, -3.2, -38.6, -3.2, 7);
-  hubWall(-47, 3.2, -38.6, 3.2, 7);
+  hubWall(-47, -3.2, -38.6, -3.2, HUB_WALL_H);
+  hubWall(-47, 3.2, -38.6, 3.2, HUB_WALL_H);
   const rampLen = Math.hypot(8, STAGE_H);
   const ramp = new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.35, 4.4), M.ramp);
   ramp.position.set(-43, STAGE_H / 2 - 0.12, 0);
@@ -12458,14 +12518,14 @@ function buildHub() {
     staticBox(0.9, 7, 4.25, STAGE_X - 2.85 * S, 7, sz * 6.25);
   }
   // --- Door frames + signs (correct spelling, canvas text) ---
-  hubDoorFrame(-64, -3.6, 0); hubSign('INTERVIEW', -64, 4.45, -3.35, 0);
-  hubDoorFrame(-58, 3.6, 0); hubSign('LOCKER ROOM', -58, 4.45, 3.35, Math.PI);
-  hubDoorFrame(-69, 0, Math.PI / 2); hubSign('PARKING', -68.7, 4.45, 0, Math.PI / 2);
-  hubDoorFrame(-47, 0, Math.PI / 2); hubSign('ARENA', -47.3, 4.45, 0, -Math.PI / 2);
+  hubDoorFrame(-64, -3.6, 0); hubSign('INTERVIEW', -64, 2.68, -3.35, 0);
+  hubDoorFrame(-58, 3.6, 0); hubSign('LOCKER ROOM', -58, 2.68, 3.35, Math.PI);
+  hubDoorFrame(-69, 0, Math.PI / 2); hubSign('PARKING', -68.7, 2.68, 0, Math.PI / 2);
+  hubDoorFrame(-47, 0, Math.PI / 2); hubSign('ARENA', -47.3, 2.68, 0, -Math.PI / 2);
   hubSign('BACKSTAGE', STAGE_X - 2.4 * S, STAGE_H + 4.6, 0, Math.PI / 2, 5.2);
   hubSign('INTERVIEW', -64, 5.2, -16.9, 0, 5.2);
-  hubSign('LOCKER ROOM', -64, 5.2, 20.2, Math.PI, 5.2);
-  hubSign('PARKING', -98.7, 4.6, 0, Math.PI / 2, 5.2);
+  hubSign('LOCKER ROOM', -64, 5.2, 10.05, 0, 5.2);
+  hubSign('PARKING', -99.45, 2.68, 0, -Math.PI / 2, 4.2);
   for (const [lx, lz] of [[-58, 0], [-64, -13], [-64, 15], [-84, 0], [-43, 0]]) {
     const key = new THREE.PointLight(0xffe2b0, 260, 42, 1.7);
     key.position.set(lx, 7, lz); hubGroup.add(key);
@@ -12478,17 +12538,17 @@ function buildHub() {
   hubWall(-50.4, -13.4, -50.4, -3.6);
   const hubKitchen = buildKitchen(-44, -20, 'south', null);
   hubGroup.add(hubKitchen);
-  hubDoorFrame(-52, -3.6, 0); hubSign('KITCHEN', -52, 4.45, -3.35, 0);
+  hubDoorFrame(-52, -3.6, 0); hubSign('KITCHEN', -52, 2.68, -3.35, 0);
   hubSign('KITCHEN', -44, 5.6, -26.4, 0, 5.2);
   // --- Garden: west of the parking lot through the gate. Centre (-112,0).
   const path = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.4), ENV_MATS.grass);
   path.rotation.x = -Math.PI / 2; path.position.set(-101.2, 0.015, 0);
   path.receiveShadow = true; hubGroup.add(path);
-  hubWall(-103.2, -1.7, -99, -1.7, 3.2, darkM);
-  hubWall(-103.2, 1.7, -99, 1.7, 3.2, darkM);
+  hubWall(-103.2, -1.7, -99, -1.7, HUB_WALL_H, darkM);
+  hubWall(-103.2, 1.7, -99, 1.7, HUB_WALL_H, darkM);
   const hubGarden = buildGarden(-112, 0, 'east', null);
   hubGroup.add(hubGarden);
-  hubDoorFrame(-99, 0, Math.PI / 2); hubSign('GARDEN', -98.7, 4.45, 0, Math.PI / 2);
+  hubDoorFrame(-99, 0, Math.PI / 2); hubSign('GARDEN', -98.55, 2.68, 0, Math.PI / 2);
   // Hub destructibles in the new rooms (same break system as the sets).
   const K = { group: hubKitchen, origin: new THREE.Vector3(-44, 0, -20) };
   const G = { group: hubGarden, origin: new THREE.Vector3(-112, 0, 0) };
@@ -12583,6 +12643,32 @@ function exitHub() {
 document.getElementById('hubExitBtn').addEventListener('click', () => exitHub());
 function updateHub(dt) {
   const now = performance.now() / 1000;
+  // Hub velocity caps: ragdoll legs straddling a lowered wall top can
+  // solver-explode (measured vy 48-76 m/s, cat launched skyward). Cap
+  // hub cats at hop/pounce speeds; match physics is untouched.
+  for (const cat of cats) {
+    if (cat.state !== 'in') continue;
+    for (const part of Object.values(cat.bodies)) {
+      if (part.velocity.y > 8.5) part.velocity.y = 8.5;
+      const hs = Math.hypot(part.velocity.x, part.velocity.z);
+      if (hs > 12) { part.velocity.x *= 12 / hs; part.velocity.z *= 12 / hs; }
+    }
+    // Hub get-up: a cat that lands flat after a wall hop has no match
+    // get-up path and would stay down forever — re-pose it upright in
+    // place after a beat (never trapped, Kyle Dec 31).
+    const tb = cat.bodies.torso;
+    const downFlat = torsoUp(cat).y < 0.25 && tb.position.y < 0.45 &&
+      Math.hypot(tb.velocity.x, tb.velocity.z) < 2;
+    if (downFlat) {
+      if (!cat._hubDownSince) cat._hubDownSince = now;
+      else if (now - cat._hubDownSince > 1.2) {
+        const yaw = torsoForwardYaw(cat);
+        const q = new CANNON.Quaternion(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
+        poseCat(cat, tb.position.x, surfaceYAt(tb.position.x, tb.position.z) + 0.575 * CAT_H, tb.position.z, q);
+        cat._hubDownSince = 0;
+      }
+    } else cat._hubDownSince = 0;
+  }
   // Roster cats idle/wander in their rooms (easter eggs, no fake people).
   for (const [cat, w] of Hub.wander) {
     if (cat.state !== 'in' || cat.grabbedBy) continue;
@@ -12608,7 +12694,7 @@ function updateHub(dt) {
       document.getElementById('hubLabel').textContent = zone;
     }
     // Safety net: never fall through the world.
-    if (p.y < -2) poseCat(player, -9, 0.575 * CAT_H, 0);
+    if (p.y < -2) poseCat(player, p.x < -38 ? -58 : -9, 0.575 * CAT_H, 0);
   }
 }
 function updateHubCamera(dt) {
@@ -13506,14 +13592,14 @@ const _propById = (id) => DESTRUCTIBLES.find((p) => p.id === id);
   const I = SEGMENT_SETS.interview, C = SEGMENT_SETS.corridor,
         L = SEGMENT_SETS.locker, P = SEGMENT_SETS.parking;
   for (let i = 0; i < 3; i++)
-    meshProp(L, 'mesh-lockers-' + i, 'Lockers', 'lockers', [4.8, 4.4, 1.15],
-      -4.8 + i * 4.8, 0, -3.55, 0, { sound: 'break-metal', burst: 0x2e5f7a, threshold: 6, hard: 10 });
+    meshProp(L, 'mesh-lockers-' + i, 'Lockers', 'lockers', [4.4, 4.4, 1.15],
+      -6.6 + i * 4.4, 0, -3.55, 0, { sound: 'break-metal', burst: 0x2e5f7a, threshold: 6, hard: 10 }); // row spans x -8.8..4.4, doorway clear
   meshProp(L, 'mesh-bench', 'Bench', 'bench', [7, 1.0, 0.95], 0, 0, -1.7, 0,
     { threshold: 4.5, hard: 8 });
   meshifyProp(_propById('set-locker-chair-l'), 'wooden-chair', [0.95, 1.7, 1.0]);
   meshifyProp(_propById('set-locker-chair-r'), 'wooden-chair', [0.95, 1.7, 1.0]);
   for (const [i, dx] of [[0, -2.5], [1, 6.5]])
-    meshProp(C, 'mesh-door-' + i, 'Door', 'door', [1.7, 3.6, 0.4], dx, 0, -3.32, 0,
+    meshProp(C, 'mesh-door-' + i, 'Door', 'door', [1.7, 1.66, 0.4], dx, 0, -3.32, 0, // fits lowered corridor wall
       { threshold: 5, hard: 9 });
   meshifyProp(_propById('set-corridor-chair'), 'chair-navy', [0.95, 1.55, 1.0]);
   meshifyProp(_propById('set-corridor-trash'), 'wheeled-bin', [1.15, 1.9, 1.15],
