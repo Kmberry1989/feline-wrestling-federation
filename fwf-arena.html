@@ -104,7 +104,6 @@
     cursor: pointer;
   }
   .type-btn.selected { background: #b91c1c; border-color: #e11d2e; }
-  #matchTypeDesc { color: rgba(255,255,255,0.65); font-size: 13px; margin: 0 0 14px; min-height: 19px; }
   #catList { margin: 0 0 12px; }
   .cat-row {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -122,8 +121,6 @@
   .panel .row { display: flex; gap: 8px; margin-bottom: 10px; }
   .panel .row button { flex: 1; }
   .panel .note { color: rgba(255,255,255,0.55); font-size: 12px; margin: 0 0 12px; }
-  .panel .howto { color: rgba(255,255,255,0.6); font-size: 12px; line-height: 1.6; margin: 0 0 12px; }
-  .panel .howto b { color: rgba(255,255,255,0.85); }
   .panel .err { color: #ff8a8a; font-size: 13px; margin: 0 0 10px; min-height: 0; }
   /* Character select screen — full-screen over the arena, poster behind.
      The panel keeps its #setupPanel id; only its layout changes. */
@@ -137,7 +134,6 @@
   .select-head { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
   .select-logo { height: 46px; width: 46px; object-fit: cover; border-radius: 10px; flex: none; }
   .select-head h2 { font-size: 24px; margin: 0; }
-  #setupPanel .sub { margin-bottom: 12px; }
   #catList {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 12px;
   }
@@ -174,8 +170,6 @@
     margin-top: 5px; color: #f5b301; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
   }
   .champ-badge img { height: 18px; width: auto; max-width: 64px; object-fit: cover; object-position: center; border-radius: 3px; }
-  .card-info { margin-top: 4px; color: rgba(255,255,255,0.75); font-size: 11px; line-height: 1.45; }
-  .card-info .hp { color: #fff; font-weight: 800; }
   .card-remove {
     margin-top: 7px; padding: 4px 10px; font-size: 11px;
   }
@@ -199,12 +193,9 @@
   }
   /* Menu wizard (Kyle, Dec 13): match type -> options -> pick your cat.
      No load/remove cats anywhere. */
-  .wiz-step-label { color:#f5b301; font:800 12px/1.3 -apple-system,"Segoe UI",Roboto,sans-serif; letter-spacing:.14em; text-transform:uppercase; margin:10px 0 8px; }
   #matchTypeRow { flex-direction:column; gap:8px; }
   #matchTypeRow .type-btn[hidden] { display:none !important; } /* hidden modes stay hidden despite flex */
   #matchTypeRow .type-btn { text-align:left; padding:13px 14px; font-size:15px; display:flex; justify-content:space-between; align-items:center; }
-  #matchTypeRow .type-btn .tb-sub { color:rgba(255,255,255,.6); font:600 12px/1.3 -apple-system,"Segoe UI",Roboto,sans-serif; text-align:right; margin-left:10px; }
-  #matchTypeRow .type-btn.selected .tb-sub { color:rgba(255,255,255,.85); }
   .wiz-nav { display:flex; gap:8px; margin-top:10px; }
   .wiz-nav button { flex:1; padding:12px; font-size:15px; }
   .wiz-nav button.primary { margin-top:0; }
@@ -253,13 +244,12 @@
   #setupPanel { display:flex; flex-direction:column; }
   #setupPanel[hidden] { display:none !important; }
   #setupPanel .select-head { position:relative; z-index:2; }
-  #setupPanel[data-step="1"] .select-head h2, #setupPanel[data-step="1"] .sub,
+  #setupPanel[data-step="1"] .select-head h2,
   #setupPanel[data-step="1"] .select-logo { display:none; }
   #setupPanel .select-head { justify-content:flex-end; min-height:42px; }
   #setupPanel:not([data-step="1"]) .select-head { justify-content:flex-start; }
   #setupPanel:not([data-step="1"]) .select-head h2 { margin-right:auto; }
-  .menu-hero { text-align:center; margin:1vh 0 2vh; pointer-events:none; }
-  .menu-hero .hero-kicker { color:#f5b301; font:800 12px/1.3 -apple-system,"Segoe UI",Roboto,sans-serif; letter-spacing:.42em; text-transform:uppercase; text-shadow:0 2px 8px #000; }
+  .menu-hero { text-align:center; margin:2vh 0 2.5vh; pointer-events:none; }
   .menu-hero h1 { margin:4px 0 2px; font-family:Rockwell,Georgia,"Times New Roman",serif; font-weight:900;
     font-size:clamp(36px,7.5vw,72px); line-height:.98; letter-spacing:.01em; text-transform:uppercase; color:#fff;
     text-shadow:0 3px 0 #7a0d16,0 6px 0 rgba(0,0,0,.55),0 10px 28px rgba(0,0,0,.85); }
@@ -288,11 +278,7 @@
   #matchTypeRow .type-btn .tb-label { font:900 clamp(20px,3.4vw,30px)/1.1 Rockwell,Georgia,serif;
     text-transform:uppercase; letter-spacing:.03em; margin:0; }
   #matchTypeRow .type-btn[data-type="hub"] .tb-label,#matchTypeRow .type-btn[data-type="belt"] .tb-label { font-size:clamp(16px,2.4vw,21px); }
-  #matchTypeRow .type-btn .tb-sub { text-align:left; margin:6px 0 0; font-size:13px; }
-  #matchTypeRow .type-btn[data-type="hub"] .tb-sub,#matchTypeRow .type-btn[data-type="belt"] .tb-sub { margin-top:3px; }
   #matchTypeRow .type-btn .tb-text { display:flex; flex-direction:column; }
-  #wizStep1 .wiz-step-label { text-align:center; }
-  #matchTypeDesc { text-align:center; margin-top:14px; color:rgba(255,255,255,.8); text-shadow:0 1px 6px #000; }
   #wizStep2,#wizStep3 { width:min(920px,100%); margin:0 auto; }
   .wiz-opt-row .type-btn { min-height:64px; border-radius:14px; font-size:16px; font-weight:800;
     background:linear-gradient(160deg,rgba(28,28,40,.92),rgba(10,10,18,.94)); }
@@ -307,6 +293,9 @@
     .menu-hero { margin:0 0 1.5vh; }
     #matchTypeRow .type-btn[data-type="story"],#matchTypeRow .type-btn[data-type="multiplayer"] { min-height:118px; padding:14px; }
     #matchTypeRow .type-btn[data-type="hub"],#matchTypeRow .type-btn[data-type="belt"] { min-height:64px; }
+    .select-card canvas.preview,.preview-fallback { height:96px; }
+    .card-badges { min-height:24px; }
+    .belt-mini { height:40px; width:auto; margin-left:auto; margin-right:auto; }
   }
   /* Backstage segment overlay: caption bar + skip + security-cam stamp. */
   #segmentUi { position:absolute; inset:0; z-index:18; pointer-events:none; display:none; }
@@ -598,7 +587,7 @@
       1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000, 0 3px 6px rgba(0,0,0,0.8);
   }
   #matchHud .hud-line, #matchHud .hud-msg, #matchBug .mb-clock, #replayBug,
-  #segmentCaption .cap-who, .menu-hero .hero-kicker {
+  #segmentCaption .cap-who {
     text-shadow: 0 0 8px rgba(0,0,0,0.9), 0 0 14px rgba(245,179,1,0.35),
       1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;
   }
@@ -650,8 +639,7 @@
 <button id="hubExitBtn" hidden>Exit to menu</button>
 <div id="hubLabel" hidden></div>
 <div id="trainingPanel" hidden>
-  <div class="tr-title">Training — nothing here can hurt you</div>
-  <div class="tr-sub">Try every move on the dummy. No HP loss, no KO, no winner.</div>
+  <div class="tr-title">Training</div>
   <ul id="trainingList"></ul>
   <div class="tr-row">
     <button id="resetTrainingBtn">Reset</button>
@@ -666,36 +654,28 @@
     <button id="seasonBtn" aria-label="Toggle seasonal decorations" title="Seasonal decorations on/off"><svg viewBox="0 0 24 24"><path d="M12 2v20M4 6l16 12M20 6L4 18M12 2l-2.5 2.5M12 2l2.5 2.5M12 22l-2.5-2.5M12 22l2.5-2.5"/></svg></button>
     <button id="menuMuteBtn" aria-label="Toggle sound" title="Sound on/off"></button>
   </div>
-  <p class="sub">Physics Ragdoll Rumble</p>
   <div id="wizStep1">
     <div class="menu-hero">
-      <div class="hero-kicker">Physics Ragdoll Rumble</div>
       <h1>Feline <span class="hero-red">Wrestling</span> Federation</h1>
       <div class="hero-tag">Meow <span class="tag-white">Is</span> War</div>
     </div>
-    <div class="wiz-step-label">Step 1 of 3 — Match type</div>
     <div class="type-row" id="matchTypeRow">
-      <button class="type-btn selected" data-type="story"><span class="tb-text"><span class="tb-label">Story Mode</span><span class="tb-sub">Three chapters. One belt. Zero naps respected.</span></span></button>
-      <button class="type-btn" data-type="ffa" hidden><span class="tb-label">Free-for-all</span><span class="tb-sub">First pin or KO wins</span></button>
-      <button class="type-btn" data-type="kotR" hidden><span class="tb-label">King of the Ring</span><span class="tb-sub">Defend the crown</span></button>
-      <button class="type-btn" data-type="lcs" hidden><span class="tb-label">Last Cat Standing</span><span class="tb-sub">Last cat in the ring wins</span></button>
-      <button class="type-btn training-btn" data-type="training" hidden><span class="tb-label">Training</span><span class="tb-sub">Practice on the dummy</span></button>
-      <button class="type-btn mp-btn" data-type="multiplayer"><span class="tb-text"><span class="tb-label">Multiplayer 1v1</span><span class="tb-sub">Online 1v1. Settle it with a room code.</span></span></button>
-      <button class="type-btn belt-btn" data-type="belt"><span class="tb-text"><span class="tb-label">Belt Studio</span><span class="tb-sub">Design the belt you intend to sit on.</span></span></button>
-      <button class="type-btn" data-type="hub"><span class="tb-text"><span class="tb-label">Explore Arena</span><span class="tb-sub">Walk the arena and backstage. Knock things over.</span></span></button>
+      <button class="type-btn selected" data-type="story"><span class="tb-text"><span class="tb-label">Story Mode</span></span></button>
+      <button class="type-btn" data-type="ffa" hidden><span class="tb-label">Free-for-all</span></button>
+      <button class="type-btn" data-type="kotR" hidden><span class="tb-label">King of the Ring</span></button>
+      <button class="type-btn" data-type="lcs" hidden><span class="tb-label">Last Cat Standing</span></button>
+      <button class="type-btn training-btn" data-type="training" hidden><span class="tb-label">Training</span></button>
+      <button class="type-btn mp-btn" data-type="multiplayer"><span class="tb-text"><span class="tb-label">Multiplayer 1v1</span></span></button>
+      <button class="type-btn belt-btn" data-type="belt"><span class="tb-text"><span class="tb-label">Belt Studio</span></span></button>
+      <button class="type-btn" data-type="hub"><span class="tb-text"><span class="tb-label">Explore Arena</span></span></button>
     </div>
-    <p id="matchTypeDesc">Three chapters against your rivals. Interviews, ambushes, and a championship belt at the end.</p>
   </div>
   <div id="wizStep2" hidden>
-    <div class="wiz-step-label">Step 2 of 3 — Options</div>
     <div id="wizOptions"></div>
     <div class="wiz-nav"><button id="wizBack2">Back</button></div>
   </div>
   <div id="wizStep3" hidden>
-    <div class="wiz-step-label">Step 3 of 3 — Pick your cat</div>
     <div id="catList"></div>
-    <p class="note" id="wizOpponentNote">Your opponent is chosen automatically.</p>
-    <p class="howto"><b>How to play</b> — drag to walk/run that way · hold a spot to walk there · tap a cat to pounce · hold near your cat to charge a throw · stand still to block · WASD G T Space Shift on desktop</p>
     <p class="err" id="setupError"></p>
     <div class="wiz-nav"><button id="wizBack3">Back</button></div>
   </div>
@@ -715,24 +695,22 @@
     <img class="select-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
     <h2>Belt Studio</h2>
   </div>
-  <p class="sub">Start with a blank strap, tint it, then build the plates on top — left mirrors right, always.</p>
   <div id="beltCatRow" class="type-row"></div>
   <canvas id="beltPreview" class="belt-preview" width="640" height="200"></canvas>
   <div class="belt-layer">
-    <h3>1 &middot; Strap — pick a tint</h3>
+    <h3>Strap</h3>
     <div class="swatches" id="beltStraps"></div>
     <p class="belt-req" id="beltStrapReq"></p>
   </div>
   <div class="belt-layer">
-    <h3>2 &middot; Plates — style &amp; finish</h3>
+    <h3>Plates</h3>
     <div class="type-row" id="beltPlates"></div>
     <div class="type-row" id="beltFinishes"></div>
   </div>
   <div class="belt-layer">
-    <h3>3 &middot; Details — gem &amp; nameplate</h3>
+    <h3>Gem</h3>
     <div class="swatches" id="beltGems"></div>
     <p class="belt-req" id="beltGemReq"></p>
-    <p class="note" id="beltNameplate"></p>
   </div>
   <div class="row">
     <button id="beltResetBtn">Reset to basic</button>
@@ -745,7 +723,6 @@
     <img class="select-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
     <h2>Online 1v1</h2>
   </div>
-  <p class="sub">A real-time match against another player. Your belt is your representation — wins count toward belt unlocks.</p>
   <div class="mp-field">
     <label for="mpName">Your name</label>
     <input id="mpName" type="text" maxlength="24" value="Player" autocomplete="off">
@@ -780,7 +757,6 @@
     <button id="mpReadyBtn" class="primary" disabled>Ready</button>
     <button id="mpLeaveBtn">Back to setup</button>
   </div>
-  <p class="note">Wins count toward belt unlocks (1 win unlocks Silver). Gold stays King of the Ring-only — there is no King of the Ring in 1v1. No late join: if your opponent leaves, you wait up to 30 seconds for them to reconnect.</p>
 </div>
 <div id="mpWait" hidden></div>
 <script type="module">
@@ -793,7 +769,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 /* ============================================================================
    FELINE WRESTLING FEDERATION — ARENA (procedural environment)
-   Blueprint C — Physics Ragdoll Rumble
+   Blueprint C
    ----------------------------------------------------------------------------
    PHYSICS PASS: cannon-es world, ragdoll rigs, moves (grab / throw / pounce /
    block), match rules (pin / KO / last cat standing) and a GLB loader.
@@ -6529,9 +6505,8 @@ function buildBeltStudio() {
   beltOptionRow(document.getElementById('beltPlates'), BELT_PLATES, cfg.plate, (id) => { beltSetConfig(ed, { plate: id }); buildBeltStudio(); }, strapReq);
   beltOptionRow(document.getElementById('beltFinishes'), BELT_FINISHES, cfg.finish, (id) => { beltSetConfig(ed, { finish: id }); buildBeltStudio(); }, strapReq);
   beltSwatchRow(document.getElementById('beltGems'), BELT_GEMS, cfg.gem, (id) => { beltSetConfig(ed, { gem: id }); buildBeltStudio(); }, gemReq);
-  document.getElementById('beltNameplate').textContent = `Nameplate: ${ed.name} — engraved on the centre plate.`;
   const s = beltStats();
-  document.getElementById('beltUnlockNote').textContent = `Your wins: ${s.wins} · King of the Ring wins: ${s.kotrWins}. ${beltNextUnlockText()}`;
+  document.getElementById('beltUnlockNote').textContent = beltNextUnlockText();
   BeltStudio._layout = drawBeltToCanvas(document.getElementById('beltPreview'), cfg, ed.name);
   updateBeltStand(ed);
 }
@@ -6675,7 +6650,7 @@ function mpRenderLobby() {
   readyBtn.disabled = !canReady || Net.ready;
   readyBtn.textContent = Net.ready ? 'Ready ✓ — waiting for opponent…'
     : (opp && (!Net.remoteCat || !Net.remoteLoaded) ? 'Loading opponent\'s cat…' : 'Ready');
-  if (!Net.code) mpLobbyStatus('Create a room or join one with a code.');
+  if (!Net.code) mpLobbyStatus('');
   else if (!opp) mpLobbyStatus(`Room ${Net.code} — waiting for an opponent…`);
   else if (!Net.remoteLoaded) mpLobbyStatus(`Loading ${opp.cat}…`);
   else if (!Net.ready) mpLobbyStatus(`${opp.name} is here — hit Ready when you are.`);
@@ -11560,16 +11535,6 @@ function selectPlayer(cat) {
 }
 
 // --- Setup panel + HUD ---
-const MATCH_DESCS = {
-  story: 'Three chapters against your rivals. Interviews, ambushes, and a championship belt at the end.',
-  ffa: 'First pin or KO wins. Extreme rules — no count-out.',
-  kotR: 'You defend the crown. Challengers enter one at a time — pin or KO the champion to take it. Extreme rules — no count-out.',
-  lcs: 'Pin or KO your rivals. Last cat in the ring wins. Extreme rules — no count-out.',
-  training: 'Practice every move on the dummy. No HP loss, no KO, no winner.',
-  multiplayer: 'Online 1v1 with a room code. Pick your cat, then create or join a room.',
-  belt: 'Design your championship belt. Earned unlocks from match wins appear here.',
-  hub: 'Free-roam the arena, ramp, backstage corridor, interview set, locker room, parking lot, kitchen, and garden. No match, no rules.',
-};
 let selectedMatchType = 'story';
 // Menu wizard state (Kyle, Dec 13): step 1 match type, step 2 options,
 // step 3 pick your cat; opponents are then chosen automatically.
@@ -11615,30 +11580,22 @@ function renderWizardOptions() {
   if (Wizard.type === 'story') {
     const save = typeof storySave === 'function' ? storySave() : null;
     if (save && save.chapter <= 3) {
-      note(`Story in progress: ${save.cat}, Chapter ${save.chapter} of 3. Heat with rivals: ${Object.entries(save.heat || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none yet'}.`);
+      note(`Chapter ${save.chapter}`);
       optRow([['continue', 'Continue story'], ['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
-      note('Continue keeps your cat and chapter. New story starts over with the cat you pick next.');
     } else if (save && save.chapter > 3) {
-      note(`${save.cat} already won the belt. Run it back from Chapter 1?`);
       Wizard.storyMode = 'new';
       optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
     } else {
-      note('Chapter 1: first rival. Chapter 2: the grudge. Chapter 3: championship match, belt on the line.');
       Wizard.storyMode = 'new';
       optRow([['new', 'New story']], Wizard.storyMode, (v) => { Wizard.storyMode = v; });
     }
-    note('The story picks the setting: Chapter 1 in the arena, Chapter 2 in the garden, Chapter 3 championship in the arena.');
     return;
   }
   if (Wizard.type === 'multiplayer' || Wizard.type === 'training') {
-    note(Wizard.type === 'multiplayer'
-      ? 'The host picks where you fight — your pick counts if you create the room.'
-      : 'Practice anywhere. The dummy does not mind.');
     envRow();
     return;
   }
   // Existing setting only: how many cats are on the card (2-4, roster-capped).
-  note(Wizard.type === 'kotR' ? 'How many cats enter the King of the Ring? Challengers come one at a time.' : 'How many cats in the match? Opponents are chosen automatically.');
   const max = Math.min(4, Math.max(2, cats.length));
   Wizard.count = Math.max(2, Math.min(Wizard.count, max));
   optRow(Array.from({ length: max - 1 }, (_, i) => [i + 2, `${i + 2} cats`]), Wizard.count, (v) => { Wizard.count = v; }, false);
@@ -11700,13 +11657,6 @@ function refreshSetupPanel() {
       champ.innerHTML = '<img src="assets/textures/fwf-belt.png" alt=""> Champion';
       card.appendChild(champ);
     }
-    // Real info only: same HP for every cat, the shared move set, and the
-    // cat's real GLB bind height (no invented per-cat stats).
-    const info = document.createElement('div');
-    info.className = 'card-info';
-    const hIn = cat.bindHeight ? Math.round(cat.bindHeight * 39.37) : null;
-    info.innerHTML = `<span class="hp">HP 250</span> &middot; Pounce / Throw / Grab / Block${hIn ? ` &middot; ${hIn} in tall` : ''}${cat.state === 'waiting' ? ' &middot; waiting' : ''}`;
-    card.appendChild(info);
     // Profile belt: this cat's belt, drawn by the same renderer the 3D
     // stand uses — the 2D profile and the in-game display can never drift.
     const beltCv = document.createElement('canvas');
@@ -11718,13 +11668,6 @@ function refreshSetupPanel() {
     card.addEventListener('click', () => { if (Wizard.type === 'story') Wizard.storyMode = storyContinue ? 'continue' : 'new'; selectPlayer(cat); startWizardMatch(); }); // tap cat = start
     list.appendChild(card);
   }
-  document.getElementById('wizOpponentNote').textContent =
-    Wizard.type === 'story' ? 'Tap your cat and go — Chapter 1 arena, Chapter 2 garden, Chapter 3 championship in the arena.' :
-    Wizard.type === 'training' ? 'The training dummy is waiting. It has never won a match.' :
-    Wizard.type === 'hub' ? 'Pick your cat, then explore. Drag to move, tap to pounce.' :
-    Wizard.type === 'multiplayer' ? 'Then enter a room code to face a real opponent online.' :
-    'Your opponent is chosen automatically.';
-  document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[Wizard.type] || MATCH_DESCS[selectedMatchType];
   updateBeltStand(playerCat());
 }
 
@@ -11735,7 +11678,6 @@ document.getElementById('matchTypeRow').addEventListener('click', (e) => {
   btn.classList.add('selected');
   Wizard.type = btn.dataset.type;
   if (['ffa', 'kotR', 'lcs'].includes(Wizard.type)) selectedMatchType = Wizard.type;
-  document.getElementById('matchTypeDesc').textContent = MATCH_DESCS[Wizard.type];
   // Tap a selection = move on immediately; no Next button (Kyle, Dec 13).
   if (Wizard.type === 'belt') { openBeltStudio(); return; }
   showWizard(Wizard.type === 'hub' || Wizard.type === 'story' ? 3 : 2);
