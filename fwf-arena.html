@@ -1569,7 +1569,7 @@ function makeBarricade(length) {
   }
   // Crowd banner on the front (+Z) barricade, facing the home camera.
   const crowdBannerMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.67 * S, 0.56 * S), M.crowdBanner);
-  crowdBannerMesh.position.set(0.75 * S + (D * 2 - 1.5 * S) / 4, 0.36 * S, D + 0.06 * S); // on a rail segment, clear of the +Z gate
+  crowdBannerMesh.position.set(0.75 * S + (D * 2 - 1.5 * S) / 4, 0.36 * S, D + 0.46); // outside the mesh section depth (0.85 centred on D), clear of the +Z gate
   crowdBannerMesh.name = 'crowdBanner';
   barricadesGroup.add(crowdBannerMesh);
 }
@@ -1581,7 +1581,7 @@ const ledGroup = new THREE.Group();
 ledGroup.name = 'ledRibbon';
 scene.add(ledGroup);
 {
-  const D = BARRICADE_DIST + 0.22, H = 0.78, Y = 1.68; // top-mounted on the barricade so the broadcast camera reads it
+  const D = BARRICADE_DIST + 0.52, H = 0.78, Y = 1.68; // outside the mesh barricade depth (0.85 centred on BARRICADE_DIST) so panels are not embedded in the sections
   const backingMat = new THREE.MeshStandardMaterial({ color: 0x0b0b10, roughness: 0.7, metalness: 0.3 });
   const panel = (len, x, z, ry) => {
     const tex = new THREE.CanvasTexture(ledCanvas);
@@ -2713,6 +2713,7 @@ function buildDestructibles() {
     else shape = new CANNON.Box(new CANNON.Vec3(def.bodyH[0], def.bodyH[1], def.bodyH[2]));
     const body = new CANNON.Body({ mass: 0, shape });
     body.position.set(def.pos[0], def.bodyY, def.pos[2]);
+    body.quaternion.set(prop.quat.x, prop.quat.y, prop.quat.z, prop.quat.w); // physics must yaw with the visual (east barricades were perpendicular)
     body.updateAABB(); // cannon-es computes the AABB in the constructor at the origin and never refreshes a static body — without this the broadphase thinks every prop sits at the ring centre (0,0,0) and real hits never register
     body.addEventListener('collide', _propCollide(prop));
     world.addBody(body);
@@ -12239,6 +12240,7 @@ function setProp(set, id, name, x, y, z, rotY, group, pieces, bodyH, bodyY, soun
   set.group.add(group);
   const body = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(bodyH[0], bodyH[1], bodyH[2])) });
   body.position.set(prop.pos.x, y + bodyY, prop.pos.z);
+  body.quaternion.set(prop.quat.x, prop.quat.y, prop.quat.z, prop.quat.w); // physics must yaw with the visual (east barricades were perpendicular)
   body.updateAABB();
   body.addEventListener('collide', _propCollide(prop));
   world.addBody(body);

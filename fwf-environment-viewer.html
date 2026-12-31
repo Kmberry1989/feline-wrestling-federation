@@ -588,13 +588,13 @@ function buildArena() {
   }
   const D = BARRICADE_DIST, t = 0.06 * S;
   const place = (b, x, z, r) => { b.position.set(x, 0, z); b.rotation.y = r; g.add(b); };
-  place(barricade(2 * D), 0, D, 0);
-  place(barricade(2 * D), 0, -D, 0);
-  place(barricade(2 * D - t), D, 0, Math.PI / 2);
+  // Procedural rails removed: mesh barricade sections (decor below, gates
+  // open on every side, west ramp side open) are the barricades, as in game.
+  // Keeping both drew double barricades and blocked the gates.
   // Ramp side: two segments with centre gap.
   const gapHalf = 1.5 * S, segLen = D - gapHalf;
-  place(barricade(segLen), -D, gapHalf + segLen / 2, Math.PI / 2);
-  place(barricade(segLen), -D, -gapHalf - segLen / 2, Math.PI / 2);
+  // west ramp guard rails removed (Kyle, Dec 26)
+  // west ramp guard rails removed (Kyle, Dec 26)
   const crowdBannerTex = canvasTex(1024, 342, (x, w, h) => {
     x.fillStyle = '#4a0608'; x.fillRect(0, 0, w, h);
     x.fillStyle = '#f5b301'; x.fillRect(0, 0, w, 14); x.fillRect(0, h - 14, w, 14);
@@ -603,7 +603,7 @@ function buildArena() {
   });
   const cbM = std({ map: crowdBannerTex, roughness: 0.85 });
   fileTex('assets/textures/fwf-crowd-banner.png', tt => { cbM.map = tt; cbM.needsUpdate = true; });
-  plane(g, 1.67 * S, 0.56 * S, 0, 0.36 * S, D + 0.06 * S, cbM);
+  plane(g, 1.67 * S, 0.56 * S, 0, 0.36 * S, D + 0.46, cbM); // outside mesh section depth
 
   // Stage, ramp, titantron.
   const STAGE_X = -11 * S, STAGE_H = 1.2 * S, STAGE_D = 4 * S, STAGE_W = 5 * S, RAMP_LEN = 6.5 * S;
@@ -1245,7 +1245,6 @@ for (const [id, env] of Object.entries(ENVS)) {
     decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], sgn * along, 0, D, 0);
     decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], sgn * along, 0, -D, Math.PI);
     decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], D, 0, sgn * along, Math.PI / 2);
-    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], -D, 0, sgn * along, -Math.PI / 2);
   }
   decor('arena', 'truss', [23.5, 13.5, 0.9], -40.05, 0.4, 0, Math.PI / 2);
   decor('arena', 'mixer', [3.4, 1.2, 2.3], 0, 3.0, 16.5, Math.PI);
