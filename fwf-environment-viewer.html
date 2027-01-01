@@ -1167,11 +1167,7 @@ function buildGarden() {
   bowl.position.set(5.4, 1.38, -3.1); bowl.castShadow = true; g.add(bowl);
   const water = new THREE.Mesh(new THREE.CircleGeometry(0.82, 18), segMat(0x7ec8e8, { roughness: 0.15 }));
   water.rotation.x = -Math.PI / 2; water.position.set(5.4, 1.52, -3.1); g.add(water);
-  for (let i = 0; i < 5; i++) {
-    const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.1, 10), segMat(0x9a958c));
-    stone.position.set(-HX + 1.2 + i * 1.5, 0.05, (i % 2 ? 0.35 : -0.35));
-    stone.receiveShadow = true; g.add(stone);
-  }
+  // Stone path removed (Kyle, Jan 1).
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.4);
   sun.position.set(14, 20, 8); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);

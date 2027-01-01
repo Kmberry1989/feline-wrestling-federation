@@ -615,10 +615,10 @@
     width:100%; height:auto; flex:1 1 auto; min-height:0; margin:0; border-radius:0;
     background-size:cover; background-position:center;
   }
-  #matchTypeRow .type-btn[data-type="story"]::before { background-image:url('assets/textures/icons/menu-story-v2.webp'); }
-  #matchTypeRow .type-btn[data-type="multiplayer"]::before { background-image:url('assets/textures/icons/menu-multiplayer-v2.webp'); }
-  #matchTypeRow .type-btn[data-type="hub"]::before { background-image:url('assets/textures/icons/menu-explore-v2.webp'); }
-  #matchTypeRow .type-btn[data-type="belt"]::before { background-image:url('assets/textures/icons/menu-belt-v2.webp'); }
+  #matchTypeRow .type-btn[data-type="story"]::before { background-image:url('assets/textures/icons/menu-story-v3.webp'); }
+  #matchTypeRow .type-btn[data-type="multiplayer"]::before { background-image:url('assets/textures/icons/menu-multiplayer-v3.webp'); }
+  #matchTypeRow .type-btn[data-type="hub"]::before { background-image:url('assets/textures/icons/menu-explore-v3.webp'); }
+  #matchTypeRow .type-btn[data-type="belt"]::before { background-image:url('assets/textures/icons/menu-belt-v3.webp'); }
   #matchTypeRow .type-btn .tb-text {
     flex:none; padding:10px 8px 12px; text-align:center;
     background:linear-gradient(180deg,rgba(122,13,22,.92),rgba(8,8,16,.97));
@@ -4026,7 +4026,7 @@ function buildKitchen(cx, cz, door, bodies) {
 }
 
 // Garden: lawn, picket-fence boundary (textured, roses), flower beds,
-// tree, birdbath, stepping-stone path. gate: 'west' (match
+// tree, birdbath. gate: 'west' (match
 // entrance) | 'east' (hub, from the parking lot).
 function buildGarden(cx, cz, gate, bodies) {
   const hubCopy = !bodies; // hub copy: fence drops to hop height
@@ -4112,13 +4112,7 @@ function buildGarden(cx, cz, gate, bodies) {
   bowl.position.set(5.4, 1.38, -3.1); bowl.castShadow = true; g.add(bowl);
   const water = new THREE.Mesh(new THREE.CircleGeometry(0.82, 18), ENV_MATS.water);
   water.rotation.x = -Math.PI / 2; water.position.set(5.4, 1.52, -3.1); g.add(water);
-  // Stepping stones from the gate to the centre.
-  const dir = gate === 'west' ? 1 : -1;
-  for (let i = 0; i < 5; i++) {
-    const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.1, 10), ENV_MATS.stone);
-    stone.position.set(gx + dir * (1.2 + i * 1.5), 0.05, (i % 2 ? 0.35 : -0.35));
-    stone.receiveShadow = true; g.add(stone);
-  }
+  // Stone path removed (Kyle, Jan 1): grass fills in.
   // String lights along the north + west fence (Kyle, Dec 14): sagging
   // spans of warm bulbs, one Points draw. Pure decoration, no physics.
   {
@@ -4595,7 +4589,7 @@ function resetCatToSpawn(cat, i) {
   releaseGrab(cat);
   if (cat.grabbedBy) releaseGrab(cat.grabbedBy);
   cat.state = 'in';
-  cat.hp = cat.maxHp; cat.koPending = false;
+  cat.hp = cat.maxHp; cat.koPending = false; cat._kickedOut = false;
   cat.outTimer = 0; cat.reentryCooldownUntil = 0; cat.ropeBrushUntil = 0;
   cat.downTimer = 0; cat.reactionUntil = 0; cat.lastHitBy = null; cat.thrownAt = -1;
   cat.blocking = false; cat.blockUntil = 0;
@@ -4674,8 +4668,8 @@ const AutoBlock = {
 const AUTO_BLOCK_RANGE = 1.35 * S;   // foe this close = brace
 const AUTO_BLOCK_POUNCE_RANGE = 2.4 * S; // foe pouncing in from this far = brace
 const AUTO_BLOCK_SETTLE_S = 0.2;     // input must be still this long first
-const AUTO_BLOCK_MAX_S = 2.5;        // continuous auto-guard before it breaks
-const AUTO_BLOCK_BREAK_S = 1.5;      // guard-break cooldown
+const AUTO_BLOCK_MAX_S = 1.6;        // continuous auto-guard before it breaks
+const AUTO_BLOCK_BREAK_S = 2.0;      // guard-break cooldown
 const AUTO_BLOCK_ATTACK_S = 0.8;     // vulnerable window after attacking
 // Attacking drops the guard and opens a short window where auto-block
 // cannot re-engage, so a throw/pounce is a real commitment.
@@ -5305,7 +5299,7 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1, sfxName 
   const now = performance.now() / 1000;
   if (now < cat.pounceCooldownUntil || cat.grabbedBy) return false;
   // Pinned down at 30% HP or below: no escape — the count completes.
-  if (Match.pin.target === cat && cat.hp <= 0.3 * cat.maxHp) return false;
+  if (Match.pin.target === cat && !canKickOut(cat)) return false;
   breakGuard(cat); // attacking drops the guard
   cat.pounceCooldownUntil = now + 1.4;
   cat.pounceAt = now;
@@ -5363,7 +5357,7 @@ function doPounce(cat, target = null, dirOverride = null, speedMul = 1, sfxName 
 // --- New combat moves (Kyle, Dec 26) -----------------------------------
 // Monkey flip: drop, roll onto the back, hind legs toss the foe over the
 // head behind the cat. Works from a grab, or close in front of a foe.
-function doMonkeyFlip(cat, pitch = 1) {
+function doMonkeyFlip(cat, pitch = 1) { // kept at Kyle's word, Jan 1
   if (!cat || cat.state !== 'in' || cat.grabbedBy || Match.state !== 'fighting') return false;
   const now = performance.now() / 1000;
   if (now < (cat._flipCd || 0)) return false;
@@ -5394,7 +5388,7 @@ function doMonkeyFlip(cat, pitch = 1) {
 }
 // Biting hold submission: while grabbing, bite and hold — damage ticks,
 // the foe struggles and can break free; pitch rises with each tick.
-function doBiteHold(cat, pitch = 1) {
+function doBiteHold(cat, pitch = 1) { return false; // removed Jan 1
   if (!cat || !cat.grabbing || cat._biteUntil > performance.now() / 1000) return false;
   const now = performance.now() / 1000;
   cat._biteUntil = now + 2.4; cat._biteTick = now; cat._bitePitch = pitch;
@@ -5425,14 +5419,14 @@ function doHindKick(cat, pitch = 1) {
   if (now < (cat._kickCd || 0)) return false;
   cat._kickCd = now + 1.1;
   const foe = cat.grabbing;
-  Match.message = `${cat.name} hind-leg kicks!`;
+  Match.message = `${cat.name} kangaroo kicks!`;
   for (let i = 0; i < 3; i++) {
     setTimeout(() => {
       if (cat.grabbing !== foe || Match.state !== 'fighting') return;
       const yaw = torsoForwardYaw(cat);
       foe.bodies.torso.wakeUp();
       foe.bodies.torso.applyImpulse(new CANNON.Vec3(Math.sin(yaw) * 1.5 * S, 0.7 * S, Math.cos(yaw) * 1.5 * S));
-      damageCat(foe, 2, cat);
+      damageCat(foe, DMG_KICK, cat);
       playMove('scratch', 0.9, pitch * (1 + i * 0.07)); playBank('hiss', foe, pitch);
       playCatClip(cat, i % 2 ? 'left paw attack' : 'right paw attack', false);
     }, i * 180);
@@ -5444,9 +5438,13 @@ function doHindKick(cat, pitch = 1) {
 // were removed Dec 15, 2026 at Kyle's word — fewer gestures, auto-block.
 // Drag = move, tap = pounce, hold = charge throw is the whole touch set.
 
+function canKickOut(cat) {
+  // One kick-out per match, and only with real fight left (>40%).
+  return cat.hp > 0.4 * cat.maxHp && !cat._kickedOut;
+}
 function kickOut(cat) {
-  // A pinned cat only escapes if it still has fight left (HP > 30% of max).
-  if (Match.pin.target === cat && cat.hp <= 0.3 * cat.maxHp) return false;
+  if (Match.pin.target === cat && !canKickOut(cat)) return false;
+  if (Match.pin.target === cat) cat._kickedOut = true;
   if (Match.pin.target === cat) playLab2('kick-out'); // Round 2 Kick-out B
   const b = cat.bodies.torso;
   b.wakeUp();
@@ -5482,13 +5480,14 @@ function setBlock(cat, on) {
 }
 
 // --- Health + damage ---
-// HP 250 per cat. Pounce 5, throw impact 6–10 by impact speed —
-// tuned so an AI-vs-AI match runs about 1–3 minutes (measured headless).
-// Blocking halves throw damage and cuts pounce damage to 35%.
+// Short matches (Kyle, Jan 1): internal HP 100, never shown as a number.
+// Pounce 12, throw impact 15-22, kangaroo kicks 3x5, scratch 4 — a match
+// wraps in about 1-2 minutes of active fighting. Blocking halves throw
+// damage and cuts pounce damage to 35%.
 // A KO is deferred to updateMatch (koPending) so a fall never fires from
 // inside a physics collide callback.
-const HP_MAX = 250;
-const DMG_POUNCE = 5, DMG_THROW_HARD = 10, DMG_THROW_SOFT = 6;
+const HP_MAX = 100;
+const DMG_POUNCE = 12, DMG_THROW_HARD = 22, DMG_THROW_SOFT = 15, DMG_SCRATCH = 4, DMG_KICK = 5;
 function damageCat(cat, amount, source) {
   if (Match.type === 'training') return; // Training: nothing takes damage.
   if (!cat || cat.state !== 'in' || Match.state !== 'fighting') return;
@@ -5604,19 +5603,18 @@ function updateAI(cat, dt) {
   const eb = envEdgeRatio(p.x, p.z); // 1 = at the current boundary
   const roll = Math.random();
   if (cat.grabbing) {
-    if (roll < 0.10) { doMonkeyFlip(cat); return; }
-    if (roll < 0.18) { doBiteHold(cat); return; }
-    if (roll < 0.26) { doHindKick(cat); return; }
-    if (eb > 0.93 || roll < 0.62) { doThrow(cat); return; }
+    if (roll < 0.15) { doMonkeyFlip(cat); return; }
+    if (roll < 0.45) { doHindKick(cat); return; } // kangaroo kicks, then throw
+    if (eb > 0.93 || roll < 0.85) { doThrow(cat); return; }
     const ex = p.x / (r || 1), ez = p.z / (r || 1);
     cat.ai.moveDir.set(ex, 0, ez); cat.ai.moveUntil = now + 0.3; cat.ai.speedMul = 0.55;
     return;
   }
   if (isDown(cat)) { if (roll < 0.5) doPounce(cat); return; }
   if (d < 0.6 * S) {
-    if (roll < 0.45) tryGrab(cat);
-    else if (roll < 0.6) doPounce(cat);
-    else if (roll < 0.68) { cat.ai.moveDir.set(-dx / d, 0, -dz / d); cat.ai.moveUntil = now + 0.25; }
+    if (roll < 0.6) tryGrab(cat);
+    else if (roll < 0.85) doPounce(cat);
+    else if (roll < 0.88) { cat.ai.moveDir.set(-dx / d, 0, -dz / d); cat.ai.moveUntil = now + 0.25; }
     else { cat.ai.moveDir.set(dx / d, 0, dz / d); cat.ai.moveUntil = now + 0.3; }
     return;
   }
@@ -5652,9 +5650,10 @@ function updateAI(cat, dt) {
   }
   else { cat.ai.moveDir.set(dx / d, 0, dz / d); }
   cat.ai.moveUntil = now + 0.3;
-  if (d < 1.2 * S && roll > 0.92) {
+  if (d < 1.2 * S && roll < 0.3) doPounce(cat, target); // commit, don't stall
+  else if (d < 1.2 * S && roll > 0.97) {
     setBlock(cat, true);
-    setTimeout(() => setBlock(cat, false), 600);
+    setTimeout(() => setBlock(cat, false), 450);
   }
 }
 
@@ -7320,10 +7319,10 @@ function updatePin(dt) {
     Match.pin.t += dt;
     // Pin-count tick: a soft bell tap on each whole second of the count.
     if (Math.floor(Match.pin.t) > Math.floor(prevT)) playBell('tick');
-    // The 2-count: a cat with fight left (HP > 30% of max) kicks out and
-    // the pin resets. At 30% or below there is no kick-out — the count goes on.
+    // The 2-count: one kick-out per match, only above 40% — after that
+    // (or below 40%) pins stick and the count goes on.
     if (prevT < 2 && Match.pin.t >= 2) crowdReact('shock', 2.2); // near-fall
-    if (prevT < 2 && Match.pin.t >= 2 && target.hp > 0.3 * target.maxHp) {
+    if (prevT < 2 && Match.pin.t >= 2 && canKickOut(target)) {
       kickOut(target);
       Match.message = `${target.name} kicks out at two!`;
       Match.pin = { target: null, by: null, t: 0 };
@@ -10914,7 +10913,7 @@ function onCanvasPointerDown(e) {
   Touch.holdKind = null; Touch.slingPower = 0;
   { const p0 = playerCat();
     if (p0) { const pv = new THREE.Vector3(p0.bodies.torso.position.x, p0.bodies.torso.position.y, p0.bodies.torso.position.z).project(camera);
-      Touch.onOwnCat = Math.hypot((pv.x + 1) / 2 * window.innerWidth - e.clientX, (-pv.y + 1) / 2 * window.innerHeight - e.clientY) < 90 && !p0.grabbing;
+      Touch.onOwnCat = Math.hypot((pv.x + 1) / 2 * window.innerWidth - e.clientX, (-pv.y + 1) / 2 * window.innerHeight - e.clientY) < 90;
     } else Touch.onOwnCat = false; }
   // Lock the screen->world input frame for this whole press, and let
   // any dynamic cut already running blend out instead of rotating the
@@ -10933,7 +10932,7 @@ function onCanvasPointerMove(e) {
   const dist = Math.hypot(dx, dy);
   const held = performance.now() - Touch.startT;
   if (Touch.mode === 'none') {
-    if (Touch.onOwnCat && dist > 26 && Match.state === 'fighting') {
+    if (Touch.onOwnCat && !playerCat()?.grabbing && dist > 26 && Match.state === 'fighting') {
       Touch.mode = 'sling'; // click-drag own cat: pull back to slingshot
       showJoystick(Touch.startX, Touch.startY);
     } else if (dist > JOY_PX) {
@@ -11015,8 +11014,7 @@ function onCanvasPointerUp(e) {
   if (held < TAP_MS && dist < TAP_PX) {
     const p = playerCat();
     const target = p && catAtScreen(e.clientX, e.clientY);
-    if (p && p.grabbing && target === p.grabbing) doBiteHold(p, beatPitch()); // tap held foe: bite
-    else if (p && p.grabbing && Touch.onOwnCat) doHindKick(p, beatPitch()); // tap own cat: hind kicks
+    if (p && p.grabbing && (target === p.grabbing || Touch.onOwnCat)) doHindKick(p, beatPitch()); // tap foe or own cat while grabbing: kangaroo kicks
     else if (p && target && target !== p && !mpAct('pounce', p)) doPounce(p, target, null, 1, 'pounce', beatPitch());
   }
   Touch.mode = 'none';
@@ -11550,6 +11548,7 @@ function updateCatClips() {
             cat._attackSide = cat._attackSide ? 0 : 1;
             faceBoost(cat);
             playCatClip(cat, cat._attackSide ? 'right paw attack' : 'left paw attack', false);
+            if (!Net.active || Net.isHost) damageCat(opp, DMG_SCRATCH * (isBlocking(opp) ? 0.35 : 1), cat);
             playLab2('scratch', 0.8, cat.isPlayer ? beatPitch() : 1); // pitch by timing (Kyle, Dec 24)
             if (cat.isPlayer) trainingTick('scratch');
             continue;
@@ -11890,7 +11889,7 @@ function updateHealthBars() {
     for (const c of Match.fighters) {
       const d = document.createElement('div');
       d.className = 'hb'; d.id = `hb-${c.index}`;
-      d.innerHTML = '<div class="hb-chip"></div><div class="hb-main"><div class="hb-name"><span></span><span class="hb-hp"></span></div><div class="hb-bar"><div class="hb-ghost"></div><div class="hb-fill"></div></div></div>';
+      d.innerHTML = '<div class="hb-chip"></div><div class="hb-main"><div class="hb-name"><span></span></div><div class="hb-bar"><div class="hb-ghost"></div><div class="hb-fill"></div></div></div>';
       d.querySelector('.hb-name span').textContent = c.name;
       const chip = d.querySelector('.hb-chip');
       const portrait = captureCatPortrait(c);
@@ -11906,7 +11905,6 @@ function updateHealthBars() {
     d.style.setProperty('--hb-color', '#' + c.barColor.toString(16).padStart(6, '0'));
     d.querySelector('.hb-fill').style.width = `${pct}%`;
     d.querySelector('.hb-ghost').style.width = `${pct}%`;
-    d.querySelector('.hb-hp').textContent = `${Math.ceil(c.hp)}`;
     d.classList.toggle('ko', c.state === 'ko' || c.hp <= 0);
     d.classList.toggle('low', c.state !== 'ko' && c.hp > 0 && c.hp <= 0.3 * c.maxHp);
   }
@@ -12926,9 +12924,36 @@ function segPoseActors(seg, t) {
     }
   }
 }
+// Readable caption pacing (Kyle, Jan 1: dialogue was too fast to read).
+// Each caption holds max(3.5s, words/2.7 + 1s); later beats and actor
+// keys shift by the extra time so action stays in sync with the words.
+function captionHold(text) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(3.5, words / 2.7 + 1);
+}
+function retimeSegment(script) {
+  if (!script || !script.beats) return script;
+  const caps = script.beats.filter((b) => b.who && b.text)
+    .map((b) => ({ beat: b, orig: b.at })).sort((a, b) => a.orig - b.orig);
+  const breaks = []; // {afterOrig, shift} cumulative extra after that caption
+  let shift = 0;
+  for (let i = 0; i < caps.length; i++) {
+    const { beat, orig } = caps[i];
+    beat.hold = captionHold(beat.text);
+    const nextOrig = i + 1 < caps.length ? caps[i + 1].orig : script.dur;
+    const extra = Math.max(0, orig + shift + beat.hold - (nextOrig + shift));
+    if (extra > 0) { shift += extra; breaks.push({ afterOrig: orig, shift }); }
+  }
+  const shiftAt = (t) => { let v = 0; for (const b of breaks) if (t > b.afterOrig) v = b.shift; return v; };
+  for (const b of script.beats) b.at += shiftAt(b.at);
+  for (const actor of script.actors) for (const k of actor.keys) k.t += shiftAt(k.t);
+  script.dur += shift;
+  script.beats.sort((a, b) => a.at - b.at);
+  return script;
+}
 function runSegment(kind, ctx = {}, onDone = null) {
   if (Segment.active) { if (onDone) onDone(); return false; }
-  const script = buildSegmentScript(kind, ctx);
+  const script = retimeSegment(buildSegmentScript(kind, ctx) || {});
   if (!script) { if (onDone) onDone(); return false; }
   Segment.active = true; Segment.kind = kind; Segment.t = 0;
   Segment.dur = script.dur; Segment.beats = script.beats; Segment.actors = script.actors;
@@ -13035,6 +13060,13 @@ function segmentUpdate(dt) {
   if (t >= Segment.dur) endSegment();
 }
 document.getElementById('skipSegmentBtn').addEventListener('click', () => endSegment());
+// Tap anywhere else in a segment: jump to the next caption (fast readers
+// are never stuck waiting); on the last caption, tap ends the segment.
+document.getElementById('segmentUi').addEventListener('pointerdown', (e) => {
+  if (!Segment.active || e.target.id === 'skipSegmentBtn') return;
+  const next = Segment.beats.find((b) => b.who && b.at > Segment.t + 0.05);
+  Segment.t = next ? next.at : Segment.dur;
+});
 
 function interviewScript(cat, opp, kind, title) {
   const qa1 = nextQA(kind), qa2 = nextQA(kind);
@@ -13711,7 +13743,7 @@ const _propById = (id) => DESTRUCTIBLES.find((p) => p.id === id);
   meshifyProp(_propById('hub-kitchen-chair'), 'wooden-chair', [0.95, 1.7, 1.0]);
 }
 
-{ // ---- Garden (match + hub): birdbath, fence, stones, table, tray ----
+{ // ---- Garden (match + hub): birdbath, fence, table, tray ----
   const hubGarden = hubGroup.children.find((c) => Math.abs(c.position.x + 112) < 1 && Math.abs(c.position.z) < 1);
   const gardens = [
     { group: gardenGroup, origin: new THREE.Vector3(0, 0, 0), tag: 'garden', envOnly: 'garden', gate: 'west' },
@@ -13730,11 +13762,6 @@ const _propById = (id) => DESTRUCTIBLES.find((p) => p.id === id);
       mp('fence-' + (fi++), 'Picket fence', 'fence', [3.1, 2.4, 0.35], x, 0, zz, zz < 0 ? 0 : Math.PI,
         { threshold: 5, hard: 9 });
     }
-    const dir = G.gate === 'west' ? 1 : -1, gx = G.gate === 'west' ? -8.8 : 8.8;
-    for (let i = 0; i < 5; i++)
-      mp('stone-' + i, 'Stepping stone', 'stepping-stone', [1.25, 0.28, 1.25],
-        gx + dir * (1.2 + i * 1.5), 0, (i % 2 ? 0.35 : -0.35), i * 0.7,
-        { sound: 'break-ceramic', burst: 0x9aa0a8, threshold: 4, hard: 8 });
     mp('table', 'Garden table', 'slat-table', [2.9, 1.45, 1.75], -5.6, 0, 3.1, 0.25,
       { threshold: 4.5, hard: 8.5 });
     mp('tray', 'Planter tray', 'tray-bed', [2.3, 0.42, 1.6], 6.9, 0, 4.6, -0.2,
@@ -13812,7 +13839,8 @@ window.__fwfArena = {
     segment: (kind) => runSegment(kind, {}, () => { restoreGameCamera(); }),
     skipSegment: () => { endSegment(); return true; },
     segmentState: () => ({ active: Segment.active, kind: Segment.kind, t: Segment.t, dur: Segment.dur,
-      caption: document.getElementById('segmentCaption').textContent }),
+      caption: document.getElementById('segmentCaption').textContent, dur: Segment.dur,
+      beats: Segment.beats.filter((b) => b.who).map((b) => ({ at: Math.round(b.at * 10) / 10, hold: b.hold ? Math.round(b.hold * 10) / 10 : null, text: b.text })) }),
     segmentSets: () => Object.keys(SEGMENT_SETS),
     hub: (action, a, b) => {
       if (action === 'start') return startHub();
@@ -13936,6 +13964,8 @@ window.__fwfArena = {
       const steps = Math.max(1, Math.round(seconds * 60));
       for (let i = 0; i < steps; i++) {
         const dt = 1 / 60;
+        if (typeof Segment !== 'undefined' && Segment.active) { segmentUpdate(dt);
+          for (const cat of cats) syncCatVisual(cat); updateCatClips(); updateHUD(); continue; }
         if (PreShow.active) { preShowUpdate(dt); world.step(1/60, dt, 3);
           for (const cat of cats) syncCatVisual(cat); updatePyro(dt); updateShowFx(dt); continue; }
         if (Entrance.active) {
@@ -14143,7 +14173,7 @@ window.__fwfArena = {
       };
     },
     postScreen: () => { const v = new THREE.Vector3(POST_OFFSET, POST_TOP, POST_OFFSET).project(camera); return { x: (v.x + 1) / 2 * window.innerWidth, y: (1 - v.y) / 2 * window.innerHeight, behind: v.z > 1 }; },
-    healthBars: () => [...document.querySelectorAll('#healthBars .hb')].map((d) => ({ name: d.querySelector('.hb-name span').textContent, hp: d.querySelector('.hb-hp').textContent, width: d.querySelector('.hb-fill').style.width })),
+    healthBars: () => [...document.querySelectorAll('#healthBars .hb')].map((d) => ({ name: d.querySelector('.hb-name span').textContent, hp: null, width: d.querySelector('.hb-fill').style.width })),
     surfaceY: (x, z) => surfaceYAt(x, z),
     teleport: (name, x, y, z) => { const c = findCat(name); if (c) poseCat(c, x, y, z); },
     setTorsoQuat: (name, x, y, z, w) => { const c = findCat(name); if (c) poseCat(c, c.bodies.torso.position.x, c.bodies.torso.position.y, c.bodies.torso.position.z, new CANNON.Quaternion(x, y, z, w)); },
