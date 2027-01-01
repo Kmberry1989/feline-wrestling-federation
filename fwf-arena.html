@@ -230,11 +230,6 @@
     background-image:url('assets/textures/icons/menu-icons.webp');
     background-size:400% 400%; background-position:0% 100%; background-repeat:no-repeat; }
   #dynCamBtn.off { opacity:0.35; }
-  #seasonBtn { margin-left:8px; width:42px; height:42px; flex:none; border-radius:10px;
-    border:1px solid #3a3f4a; cursor:pointer; padding:0; background:#232733;
-    display:flex; align-items:center; justify-content:center; }
-  #seasonBtn svg { width:22px; height:22px; stroke:#cfe8ff; fill:none; stroke-width:1.8; stroke-linecap:round; }
-  #seasonBtn.off { opacity:0.35; }
   #menuMuteBtn { margin-left:8px; }
   .wiz-opt-row { display:flex; gap:8px; margin:0 0 12px; }
   .wiz-opt-row .type-btn { padding:12px 4px; font-size:14px; }
@@ -651,7 +646,6 @@
     <img class="select-logo" src="assets/textures/fwf-logo.png" alt="Feline Wrestling Federation" onerror="this.style.display='none'">
     <h2 id="wizTitle">Feline Wrestling Federation</h2>
     <button id="dynCamBtn" aria-label="Toggle dynamic camera" title="Dynamic camera on/off"></button>
-    <button id="seasonBtn" aria-label="Toggle seasonal decorations" title="Seasonal decorations on/off"><svg viewBox="0 0 24 24"><path d="M12 2v20M4 6l16 12M20 6L4 18M12 2l-2.5 2.5M12 2l2.5 2.5M12 22l-2.5-2.5M12 22l2.5-2.5"/></svg></button>
     <button id="menuMuteBtn" aria-label="Toggle sound" title="Sound on/off"></button>
   </div>
   <div id="wizStep1">
@@ -1505,6 +1499,14 @@ function updateCornerClimb(dt) {
 const barricadesGroup = new THREE.Group();
 barricadesGroup.name = 'barricades';
 scene.add(barricadesGroup);
+// Barricade geometry (Kyle, Dec 31): sections connect with no gaps
+// around the ring; the west lines lead up to the ramp and stop — the
+// ramp/entrance opening itself stays open, no gate section across it.
+// N/E/S are fully connected; west flanks run from the corners to the
+// ramp edges, then aisle lines run west alongside the ramp approach
+// and end partway up it. That opening is the only way out in a match.
+const BARRICADE_GATE_PROPS = []; // no gate: kept for the test hook shape
+function updateBarricadeGates(dt = 0) { return false; }
 
 function makeBarricade(length) {
   const g = new THREE.Group();
@@ -1559,11 +1561,11 @@ scene.add(ledGroup);
 {
   const D = BARRICADE_DIST + 0.52, H = 0.78, Y = 1.68; // outside the mesh barricade depth (0.85 centred on BARRICADE_DIST) so panels are not embedded in the sections
   const backingMat = new THREE.MeshStandardMaterial({ color: 0x0b0b10, roughness: 0.7, metalness: 0.3 });
-  const panel = (len, x, z, ry) => {
+  const panel = (len, x, z, ry, repeatOverride) => {
     const tex = new THREE.CanvasTexture(ledCanvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    const repeat = Math.max(1, Math.round(len / 11)); // one canvas tile (2 phrases) per ~11 m
+    const repeat = repeatOverride || Math.max(1, Math.round(len / 11)); // one canvas tile (2 phrases) per ~11 m
     tex.repeat.set(repeat, 1);
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     ledTextures.push({ tex, repeat });
@@ -1585,8 +1587,13 @@ scene.add(ledGroup);
     panel(segZ, sgn * (gapHalf + segZ / 2), D, 0);
     panel(segZ, sgn * (gapHalf + segZ / 2), -D, Math.PI);
     panel(segX, D, sgn * (gapHalf + segX / 2), Math.PI / 2);
-    // no LED panel on the open ramp side (Kyle, Dec 26)
+    // no LED panel on the ramp side: the entrance opening stays plain
   }
+  // Gate spans are filled now (Kyle, Dec 31), so the LED ribbon runs
+  // across the N/E/S gates too, at the same phrase scale as the sides.
+  panel(gapHalf * 2, 0, D, 0, (gapHalf * 2) / 11);
+  panel(gapHalf * 2, 0, -D, Math.PI, (gapHalf * 2) / 11);
+  panel(gapHalf * 2, D, 0, Math.PI / 2, (gapHalf * 2) / 11);
   drawLedRibbon();
 }
 
@@ -2847,6 +2854,7 @@ function spawnDebrisBurst(pos, color, count = 22) {
 }
 
 function updateDestructibles(dt) {
+  updateBarricadeGates(dt);
   const now = performance.now() / 1000;
   const backstageLive = (typeof Hub !== 'undefined' && Hub.active) ||
     (typeof Segment !== 'undefined' && Segment.active);
@@ -2973,6 +2981,7 @@ function resetDestructibles() {
       if (prop.onReset) prop.onReset();
     }
   }
+  updateBarricadeGates(0); // restored gate sections obey the current state
 }
 buildDestructibles();
 
@@ -2996,6 +3005,7 @@ let currentEnv = 'arena'; // 'arena' | 'kitchen' | 'garden'
 // every set has lowered sides, so no set is sealed. Visual height and
 // physics height match on every lowered wall (no invisible tall wall).
 const HUB_WALL_H = 1.8; // m — 5 ft 11 in, just above the cat's head
+const CORRIDOR_WALL_H = 5.2; // hallway walls full height again (Kyle, Dec 31: "Make the hallway walls taller") — corridor + halls only, other lowered access walls unchanged
 const ENV_BOUNDS = { arena: { x: RING_HALF, z: RING_HALF }, kitchen: { x: 7.4, z: 5.2 }, garden: { x: 8.0, z: 5.7 } };
 const ENV_SPAWNS = [
   { x: -2.7, z: -2.0 }, { x: 2.7, z: 2.0 }, { x: 2.7, z: -2.0 }, { x: -2.7, z: 2.0 },
@@ -3269,26 +3279,12 @@ function _envBody(bodies, hx, hy, hz, cx, cy, cz) {
 // Kitchen + garden atmosphere (Kyle, Dec 14, 2026 — visual upgrades plan).
 // Decorative only, no physics. Each builder registers an entry in ATMOS;
 // updateAtmosphere() animates whichever copy is visible (match env at the
-// origin, or the hub copy). Seasonal variant is automatic in December
-// (snow garden + holiday kitchen) with a menu toggle to force it off/on.
-// Particle caps: steam 70, kitchen dust 90, pollen 140, snow 420, grass
+// origin, or the hub copy). No seasonal snow/holiday dressing (Kyle,
+// Dec 31: "remove the snow").
+// Particle caps: steam 70, kitchen dust 90, pollen 140, grass
 // tufts 160 instanced — one Points/InstancedMesh draw each.
 // ============================================================================
 const ATMOS = [];
-let seasonalOverride = null; // null = auto (December), true/false = forced
-let seasonalOff = false;
-try { seasonalOff = localStorage.getItem('fwf-seasonal-off') === '1'; } catch (e) {}
-function seasonalOn() {
-  if (seasonalOverride !== null) return seasonalOverride;
-  return new Date().getMonth() === 11 && !seasonalOff; // December
-}
-function applySeasonal() {
-  const on = seasonalOn();
-  for (const a of ATMOS) if (a.seasonal) a.seasonal.visible = on;
-  const b = document.getElementById('seasonBtn');
-  if (b) b.classList.toggle('off', !on);
-  return on;
-}
 const ATMOS_SOFT = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const ctx = c.getContext('2d');
@@ -3400,61 +3396,7 @@ function addKitchenAtmosphere(g, HX, HZ) {
   };
   a.clockHands = { hour: hand(0.3, 0.055, 0x22242c, 0.075), min: hand(0.44, 0.04, 0x22242c, 0.085), sec: hand(0.48, 0.016, 0xd94f3d, 0.095) };
   g.add(clockG);
-  // Seasonal: wreath on the fridge, string lights under the upper
-  // cabinets, mini tree on the island.
-  const seas = new THREE.Group(); seas.name = 'kitchenSeasonal';
-  const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.17, 10, 24),
-    new THREE.MeshStandardMaterial({ color: 0x2e6b34, roughness: 0.95 }));
-  wreath.position.set(HX - 1.35, 3.55, -HZ + 2.18); seas.add(wreath);
-  const berryMat = new THREE.MeshStandardMaterial({ color: 0xc22e2e, roughness: 0.5 });
-  for (let i = 0; i < 14; i++) {
-    const ang = i / 14 * Math.PI * 2;
-    const berry = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), berryMat);
-    berry.position.set(HX - 1.35 + Math.cos(ang) * 0.52, 3.55 + Math.sin(ang) * 0.52, -HZ + 2.34);
-    seas.add(berry);
-  }
-  for (const sgn of [-1, 1]) {
-    const bow = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 8), berryMat);
-    bow.position.set(HX - 1.35 + sgn * 0.16, 2.88, -HZ + 2.3); bow.rotation.z = sgn * 0.7; seas.add(bow);
-  }
-  const lightPts = [], lightCols = [];
-  const bulbCols = [new THREE.Color(0xff5a4e), new THREE.Color(0xffd166), new THREE.Color(0x6be07a), new THREE.Color(0x5ab0ff)];
-  const spanLights = (ax, az, bx, bz, y) => {
-    const n = 16;
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      lightPts.push(ax + (bx - ax) * t, y - Math.sin(t * Math.PI) * 0.3, az + (bz - az) * t);
-      const c = bulbCols[(lightPts.length / 3 | 0) % 4];
-      lightCols.push(c.r, c.g, c.b);
-    }
-  };
-  spanLights(0.4, -HZ + 0.9, 3.8, -HZ + 0.9, 3.86);
-  spanLights(3.8, -HZ + 0.9, 7.2, -HZ + 0.9, 3.86);
-  spanLights(-HX + 0.9, -5.2, -HX + 0.9, -1.5, 3.86);
-  spanLights(-HX + 0.9, -1.5, -HX + 0.9, 2.2, 3.86);
-  const lg = new THREE.BufferGeometry();
-  lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(lightPts), 3));
-  lg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(lightCols), 3));
-  a.seasonLights = new THREE.Points(lg, new THREE.PointsMaterial({
-    size: 0.16, map: ATMOS_SOFT, vertexColors: true, transparent: true, opacity: 0.95,
-    blending: THREE.AdditiveBlending, depthWrite: false,
-  }));
-  a.seasonLights.frustumCulled = false; seas.add(a.seasonLights);
-  const miniTree = new THREE.Group(); miniTree.position.set(-1.95, 1.57, 0.82);
-  const trunkM = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.22, 8), ENV_MATS.trunk);
-  trunkM.position.y = 0.11; miniTree.add(trunkM);
-  const greenM = new THREE.MeshStandardMaterial({ color: 0x1f5c2a, roughness: 0.95 });
-  for (const [r, y, h] of [[0.42, 0.5, 0.62], [0.32, 0.82, 0.55], [0.21, 1.1, 0.48]]) {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 14), greenM);
-    cone.position.y = y; cone.castShadow = true; miniTree.add(cone);
-  }
-  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.11),
-    new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xffb703, emissiveIntensity: 0.9 }));
-  star.position.y = 1.42; miniTree.add(star);
-  seas.add(miniTree);
-  a.seasonal = seas; g.add(seas);
   ATMOS.push(a);
-  applySeasonal();
   return a;
 }
 
@@ -3538,27 +3480,7 @@ function addGardenAtmosphere(g, HX, HZ, gate, blooms) {
     bf.userData = { wings, cx, cz, ph: Math.random() * 9 };
     g.add(bf); a.butterflies.push(bf);
   }
-  // Seasonal: falling snow, snow blanket, caps on tree/fence.
-  const seas = new THREE.Group(); seas.name = 'gardenSeasonal';
-  const blanket = new THREE.Mesh(new THREE.PlaneGeometry(31.6, 25.2),
-    new THREE.MeshStandardMaterial({ color: 0xf4f8fc, roughness: 0.9, transparent: true, opacity: 0.88 }));
-  blanket.rotation.x = -Math.PI / 2; blanket.position.y = 0.035; blanket.receiveShadow = true; seas.add(blanket);
-  const capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
-  for (const [ox, oy, oz, r] of [[0, 7.15, 0, 1.55], [-1.3, 6.15, 0.4, 1.1], [1.3, 6.25, -0.4, 1.15], [0.2, 7.85, 0.3, 1.0]]) {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), capMat);
-    cap.scale.y = 0.42; cap.position.set(-6.8 + ox, oy, -4.4 + oz); seas.add(cap);
-  }
-  const rail = (w, x, z, ry) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, 0.3), capMat);
-    m.position.set(x, 2.56, z); m.rotation.y = ry; seas.add(m);
-  };
-  rail(17.6, 0, -HZ, 0); rail(17.6, 0, HZ, 0);
-  rail(13.2, -HX, 0, Math.PI / 2); rail(13.2, HX, 0, Math.PI / 2);
-  a.snow = _atmosPoints(420, 0xffffff, 0.11, 0.9, false);
-  seas.add(a.snow.points);
-  a.seasonal = seas; g.add(seas);
   ATMOS.push(a);
-  applySeasonal();
   return a;
 }
 
@@ -3595,8 +3517,6 @@ function updateAtmosphere(elapsed, dt) {
       a.clockHands.sec.rotation.z = -sec / 60 * Math.PI * 2;
       a.clockHands.min.rotation.z = -(now.getMinutes() + sec / 60) / 60 * Math.PI * 2;
       a.clockHands.hour.rotation.z = -((now.getHours() % 12) + now.getMinutes() / 60) / 12 * Math.PI * 2;
-      if (a.seasonal.visible && a.seasonLights)
-        a.seasonLights.material.size = 0.2 + Math.sin(t * 3.1) * 0.03;
     } else {
       const pos = a.pollen.pos;
       for (let i = 0; i < 140; i++) {
@@ -3636,16 +3556,6 @@ function updateAtmosphere(elapsed, dt) {
         const flap = Math.sin(elapsed * 16 + u.ph) * 0.95;
         u.wings[0].rotation.z = flap;
         u.wings[1].rotation.z = -flap;
-      }
-      if (a.seasonal.visible) {
-        const spos = a.snow.pos;
-        for (let i = 0; i < 420; i++) {
-          const fall = (_atmosSeed(i, 31) * 9 + elapsed * (0.5 + _atmosSeed(i, 32) * 0.45)) % 9;
-          spos[i * 3] = -10 + _atmosSeed(i, 33) * 20 + Math.sin(t * 0.8 + i) * 0.35;
-          spos[i * 3 + 1] = 9 - fall;
-          spos[i * 3 + 2] = -8 + _atmosSeed(i, 34) * 16;
-        }
-        a.snow.geo.attributes.position.needsUpdate = true;
       }
     }
   }
@@ -3938,12 +3848,12 @@ function buildKitchen(cx, cz, door, bodies) {
   }
   if (door === 'south') {
     // Gap at the SW corner where the hub hall arrives (local x -HX..-6.4).
-    _envBox(g, W - 2.4, cutH, 0.4, 1.2, cutH / 2, HZ + 0.2, ENV_MATS.wallLow);
+    _envBox(g, W - 3.1, cutH, 0.4, 1.55, cutH / 2, HZ + 0.2, ENV_MATS.wallLow);
   } else {
     _envBox(g, W, cutH, 0.4, 0, cutH / 2, HZ + 0.2, ENV_MATS.wallLow);
   }
   _envBox(g, 0.4, cutH, D, HX + 0.2, cutH / 2, 0, ENV_MATS.wallLow);
-  if (door === 'south') _envBox(g, W - 2.4, 0.14, 0.56, 1.2, cutH + 0.04, HZ + 0.2, ENV_MATS.butcher); // hop-over cap trim
+  if (door === 'south') _envBox(g, W - 3.1, 0.14, 0.56, 1.55, cutH + 0.04, HZ + 0.2, ENV_MATS.butcher); // hop-over cap trim
   else _envBox(g, W, 0.14, 0.56, 0, cutH + 0.04, HZ + 0.2, ENV_MATS.butcher);
   _envBox(g, 0.56, 0.14, D, HX + 0.2, cutH + 0.04, 0, ENV_MATS.butcher);
   // Window on the north wall (daylight panel + frame + muntins).
@@ -4075,21 +3985,22 @@ function buildGarden(cx, cz, gate, bodies) {
   };
   fenceSide(W, 0, -HZ, 0);
   fenceSide(W, 0, HZ, Math.PI);
-  const segD = (D - 3.0) / 2;
+  const gateHalf = gate === 'west' ? 1.5 : 2.3; // hub garden gate wider (Kyle, Dec 31)
+  const segD = (D - gateHalf * 2) / 2;
   if (gate === 'west') {
-    fenceSide(segD, -HX, -(1.5 + segD / 2), Math.PI / 2);
-    fenceSide(segD, -HX, (1.5 + segD / 2), Math.PI / 2);
+    fenceSide(segD, -HX, -(gateHalf + segD / 2), Math.PI / 2);
+    fenceSide(segD, -HX, (gateHalf + segD / 2), Math.PI / 2);
     fenceSide(D, HX, 0, -Math.PI / 2);
   } else {
     fenceSide(D, -HX, 0, Math.PI / 2);
-    fenceSide(segD, HX, -(1.5 + segD / 2), -Math.PI / 2);
-    fenceSide(segD, HX, (1.5 + segD / 2), -Math.PI / 2);
+    fenceSide(segD, HX, -(gateHalf + segD / 2), -Math.PI / 2);
+    fenceSide(segD, HX, (gateHalf + segD / 2), -Math.PI / 2);
   }
   // Gate posts + arch sign board (blank wood — no invented text).
   const gx = gate === 'west' ? -HX : HX;
-  _envBox(g, 0.28, 3.1, 0.28, gx, 1.55, -1.65, ENV_MATS.trunk);
-  _envBox(g, 0.28, 3.1, 0.28, gx, 1.55, 1.65, ENV_MATS.trunk);
-  _envBox(g, 0.24, 0.3, 3.6, gx, 3.15, 0, ENV_MATS.trunk);
+  _envBox(g, 0.28, 3.1, 0.28, gx, 1.55, -(gateHalf + 0.15), ENV_MATS.trunk);
+  _envBox(g, 0.28, 3.1, 0.28, gx, 1.55, (gateHalf + 0.15), ENV_MATS.trunk);
+  _envBox(g, 0.24, 0.3, gateHalf * 2 + 0.6, gx, 3.15, 0, ENV_MATS.trunk);
   // 3D plants (Kyle Dec 14): breakable flower-bed segments, rose bushes,
   // hedge, sunflowers, hanging baskets, grass clumps; tree shake-only.
   // Match garden plants are envOnly; hub copies always live in hub group.
@@ -4299,7 +4210,7 @@ function setEnvironment(env) {
   const alt = env !== 'arena';
   kitchenGroup.visible = env === 'kitchen';
   gardenGroup.visible = env === 'garden';
-  for (const grp of [ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, beltStandGroup, ledGroup]) grp.visible = !alt;
+  for (const grp of [ringGroup, postsGroup, ropesGroup, barricadesGroup, stageGroup, tableGroup, beltStandGroup, ledGroup, rampLightsGroup]) grp.visible = !alt;
   floor.visible = !alt;
   for (const t of arenaTiers) t.visible = !alt;
   for (const b of ARENA_BODIES) b.collisionFilterGroup = alt ? 0 : 1;
@@ -4328,6 +4239,7 @@ function setEnvironment(env) {
     ambLight.intensity = 0.16;
   }
   layoutEnvProps(env);
+  updateBarricadeGates(0); // (no west gate: ramp opening stays open)
   layoutEnvCrowd(env);
   for (const c of cats) for (const b of Object.values(c.bodies)) b.wakeUp();
   return env;
@@ -5126,9 +5038,14 @@ function catMove(cat, dirX, dirZ, speedMul = 1) {
   // Once above the apron, drive inward on the hop's own direction so the
   // cat lands inside even if the AI stopped steering (e.g. it toppled).
   if (cat.hopUntil && now < cat.hopUntil) {
-    if (b.position.y > MAT_TOP + 0.3 && cat.hopDirX !== undefined) {
-      b.velocity.x = cat.hopDirX * 3.3 * S;
-      b.velocity.z = cat.hopDirZ * 3.3 * S;
+    if (b.position.y > (cat.hopDrive ? 1.9 : MAT_TOP + 0.3) && cat.hopDirX !== undefined) {
+      const drive = cat.hopDrive || 3.3 * S;
+      // Whole cat drives over: torso-only drive leaves legs draped on
+      // the rail top and the cat slides back the way it came.
+      for (const part of Object.values(cat.bodies)) {
+        part.velocity.x = cat.hopDirX * drive;
+        part.velocity.z = cat.hopDirZ * drive;
+      }
     } else {
       b.velocity.x *= 0.3; b.velocity.z *= 0.3;
     }
@@ -5566,6 +5483,35 @@ function updateAI(cat, dt) {
   if (cat.grabbedBy) return;
   const now = performance.now() / 1000;
   if (now < cat.staggerUntil) return;
+  // Barricade hop (Kyle, Dec 31: barricade surrounds the ring): an AI cat
+  // running at the rail hops it like the player, so a cat thrown outside
+  // comes back in and a chase out of the ring does not grind the rail.
+  if (currentEnv === 'arena' && !cat.grabbing && cat.ai.moveUntil > now &&
+      now > (cat._barHopCd || 0)) {
+    const bp = cat.bodies.torso.position, D = BARRICADE_DIST;
+    const nearRail = Math.abs(Math.abs(bp.x) - D) < 1.6 || Math.abs(Math.abs(bp.z) - D) < 1.6;
+    if (nearRail && bp.y < 1.7) {
+      const across = Math.abs(bp.x) > Math.abs(bp.z)
+        ? cat.ai.moveDir.x * Math.sign(bp.x) : cat.ai.moveDir.z * Math.sign(bp.z);
+      if (Math.abs(across) > 0.55) {
+        cat._barHopCd = now + 1.0;
+        // Apron-hop assist: rise clear of the rail, then catMove drives
+        // the cat over on this heading (a plain impulse perches/drapes
+        // on the rail top and can solver-explode straddling it).
+        cat.hopDirX = cat.ai.moveDir.x; cat.hopDirZ = cat.ai.moveDir.z;
+        cat.hopUntil = now + 0.9;
+        cat.hopDrive = 5.6;
+        for (const part of Object.values(cat.bodies)) {
+          part.wakeUp();
+          // Step off the rail face first: pressed into it, contact
+          // friction eats the hop's vertical velocity in one step.
+          part.position.x -= cat.hopDirX * 0.4;
+          part.position.z -= cat.hopDirZ * 0.4;
+          part.velocity.y = Math.max(part.velocity.y, 7.0);
+        }
+      }
+    }
+  }
   if (now < cat.ai.nextThink) {
     if (cat.ai.moveUntil > now) catMove(cat, cat.ai.moveDir.x, cat.ai.moveDir.z, cat.ai.speedMul || 1);
     return;
@@ -7324,6 +7270,18 @@ function isOutsideRing(cat) {
   return (r > RING_HALF + 0.35 && p.y < MAT_TOP + 0.15) || r > RING_HALF + 0.6;
 }
 
+// Solver-explosion guard (same caps the hub uses, looser for throws):
+// a ragdoll straddling a rail top can gain absurd velocity in one step.
+function capCatVelocities() {
+  for (const cat of cats) {
+    if (cat.state !== 'in') continue;
+    for (const part of Object.values(cat.bodies)) {
+      if (part.velocity.y > 11) part.velocity.y = 11;
+      const hs = Math.hypot(part.velocity.x, part.velocity.z);
+      if (hs > 18) { part.velocity.x *= 18 / hs; part.velocity.z *= 18 / hs; }
+    }
+  }
+}
 function updateMatch(dt) {
   if (Match.type === 'training') { updateTraining(dt); return; } // no KO, pin or win here
   if (Match.state !== 'fighting') return;
@@ -7388,7 +7346,7 @@ function updateReentry(cat) {
   b.velocity.y = Math.max(b.velocity.y, 5 * S);
   // Remember the inward direction: once above the apron, the hop drives
   // the cat inside on this heading (see catMove's hop lockout).
-  cat.hopDirX = -p.x / (r || 1); cat.hopDirZ = -p.z / (r || 1);
+  cat.hopDirX = -p.x / (r || 1); cat.hopDirZ = -p.z / (r || 1); cat.hopDrive = 0;
   cat.hopUntil = now + 0.35;
   playLab2('soft-landing', 0.8); // Round 2 Soft landing C — apron hop
   cat.reentryHops = (cat.reentryHops || 0) + 1;
@@ -7883,6 +7841,64 @@ for (const m of movingSpots) {
   beam.frustumCulled = false;
   scene.add(beam);
   m.beam = beam;
+}
+
+// Ramp effects spotlights (Kyle, Dec 31): little coloured fixtures
+// lining both sides of the ramp/aisle, outside the barricade lines.
+// Fake cones + emissive lenses only — no real dynamic lights, no
+// physics, nothing in the aisle for cats to clip.
+const rampLightsGroup = new THREE.Group();
+rampLightsGroup.name = 'rampSpotlights';
+scene.add(rampLightsGroup);
+const RAMP_LIGHT_COLORS = [0xff2a2a, 0x2a7fff, 0x2aff7a, 0xb44dff, 0xf5b301];
+const rampLights = [];
+{
+  const fixtureM = new THREE.MeshStandardMaterial({ color: 0x14141c, roughness: 0.5, metalness: 0.6 });
+  let idx = 0;
+  for (const side of [1, -1]) {
+    for (let i = 0; i < 5; i++) {
+      const x = -12.5 - i * 3.0;
+      const z = side * 4.6; // outside the aisle barricade line (outer face 4.15)
+      const color = RAMP_LIGHT_COLORS[(idx + (side < 0 ? 2 : 0)) % RAMP_LIGHT_COLORS.length];
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.5, 10), fixtureM);
+      base.position.set(x, 0.25, z); base.castShadow = true;
+      rampLightsGroup.add(base);
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.42, 10), fixtureM);
+      head.position.set(x, 0.68, z);
+      rampLightsGroup.add(head);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.17, 12),
+        new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+      lens.position.set(x, 0.9, z);
+      rampLightsGroup.add(lens);
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(0.85, 1, 18, 1, true),
+        makeBeamMaterial(color, 0.5)
+      );
+      cone.frustumCulled = false;
+      rampLightsGroup.add(cone);
+      rampLights.push({ x, z, side, i, head, lens, cone, phase: idx * 1.37 });
+      idx++;
+    }
+  }
+}
+function updateRampLights() {
+  const show = (typeof Entrance !== 'undefined' && Entrance.active) ||
+    (typeof PreShow !== 'undefined' && PreShow.active);
+  const fighting = Match.state === 'fighting';
+  const baseOpacity = show ? 0.55 : fighting ? 0.13 : 0.3;
+  for (const L of rampLights) {
+    const sweep = show ? Math.sin(showTime * 1.6 + L.phase) : Math.sin(showTime * 0.35 + L.phase) * 0.35;
+    const pulse = show ? 0.75 + 0.25 * Math.sin(showTime * 4 + L.phase * 2) : 1;
+    const origin = new THREE.Vector3(L.x, 0.92, L.z);
+    const target = new THREE.Vector3(
+      L.x + sweep * 2.2, 4.6 + (show ? Math.cos(showTime * 1.3 + L.phase) * 0.8 : 0), -L.side * 1.2);
+    aimCone(L.cone, origin, target);
+    L.cone.material.uniforms.uOpacity.value = baseOpacity * pulse;
+    L.head.lookAt(target); L.head.rotateX(Math.PI / 2);
+    L.lens.position.copy(origin).addScaledVector(
+      new THREE.Vector3().subVectors(target, origin).normalize(), 0.06);
+    L.lens.lookAt(target);
+  }
 }
 
 // Lighting pass (Dec 14): visible shaft under the main ring spot + dust
@@ -8525,6 +8541,7 @@ function updateShowFx(dt) {
   for (const e of ledTextures) e.tex.offset.x = (e.tex.offset.x - dt * 0.055 * e.repeat) % 1;
   updatePyroColumns(dt);
   updateConfetti(dt);
+  if (typeof rampLightsGroup !== 'undefined') updateRampLights();
 }
 
 // Win celebration: one big pyro burst at ring centre + all 4 posts, in
@@ -9486,13 +9503,6 @@ function setMenuMuted(m) {
 document.getElementById('menuMuteBtn').addEventListener('click', () => setMenuMuted(!menuMuted));
 if (menuMuted) document.getElementById('menuMuteBtn').classList.add('muted');
 document.getElementById('dynCamBtn').classList.toggle('off', !DynCam.enabled);
-applySeasonal();
-document.getElementById('seasonBtn').addEventListener('click', () => {
-  if (seasonalOn()) { seasonalOverride = false; seasonalOff = true; }
-  else { seasonalOverride = true; seasonalOff = false; }
-  try { localStorage.setItem('fwf-seasonal-off', seasonalOff ? '1' : '0'); } catch (e) {}
-  applySeasonal();
-});
 document.getElementById('dynCamBtn').addEventListener('click', () => {
   DynCam.enabled = !DynCam.enabled;
   try { localStorage.setItem('fwf-dyncam', DynCam.enabled ? '1' : '0'); } catch (e) {}
@@ -10384,10 +10394,16 @@ function updateContextActions(dt) {
   const b = cat.bodies.torso, pos = b.position;
   const mx = cat.lastMoveX || 0, mz = cat.lastMoveZ || 0;
   const speed = Math.hypot(b.velocity.x, b.velocity.z);
-  if (speed < 2.2 || b.velocity.y > 1.5) return;
-  const grounded = pos.y <= surfaceYAt(pos.x, pos.z) + 0.575 * CAT_H + 0.65;
+  // Barricade hop also triggers from a pressed-against-the-rail walk
+  // (speed ~0 at the rail face), not only at a run.
+  const nearBarricade = currentEnv === 'arena' &&
+    (Math.abs(Math.abs(pos.x) - BARRICADE_DIST) < 1.6 ||
+     Math.abs(Math.abs(pos.z) - BARRICADE_DIST) < 1.6);
+  if ((speed < 2.2 && !nearBarricade) || b.velocity.y > 1.5) return;
+  const grounded = pos.y <= surfaceYAt(pos.x, pos.z) + 0.575 * CAT_H + 0.65 ||
+    (nearBarricade && pos.y < 2.6); // perched on the rail: hop again, never stuck
   if (!grounded) return;
-  if (currentEnv === 'arena' && !Hub.active) {
+  if (currentEnv === 'arena') {
     const edge = Math.max(Math.abs(pos.x), Math.abs(pos.z));
     const outside = edge > RING_HALF + 0.15 && edge < RING_HALF + 1.9;
     // Inward direction = toward ring centre along the dominant axis.
@@ -10395,7 +10411,7 @@ function updateContextActions(dt) {
     if (Math.abs(pos.x) > Math.abs(pos.z)) ix = -Math.sign(pos.x); else iz = -Math.sign(pos.z);
     const inward = mx * ix + mz * iz;
     const alongside = Math.abs(inward) < 0.45; // running alongside the apron
-    if (outside && pos.y < MAT_TOP + 0.5 && (inward > 0.25 || alongside)) {
+    if (!Hub.active && outside && pos.y < MAT_TOP + 0.5 && (inward > 0.25 || alongside)) {
       // Dive under/through the ropes into the ring.
       cat._ctxCd = now + 1.2;
       const dx = ix * 0.85 + mx * 0.45, dz = iz * 0.85 + mz * 0.45;
@@ -10412,16 +10428,24 @@ function updateContextActions(dt) {
       Match.message = `${cat.name} dives through the ropes!`;
       return;
     }
-    // Barricade hop: running at a remaining rail section (not the open
-    // ramp side) hops clean over it.
+    // Barricade hop: running at any rail section (the barricade now
+    // surrounds the ring) hops clean over it, in a
+    // match or in the hub, so nobody is trapped on either side.
     const D = BARRICADE_DIST;
-    const nearRail = (Math.abs(Math.abs(pos.x) - D) < 1.1 && pos.x > 0) || Math.abs(Math.abs(pos.z) - D) < 1.1;
+    const nearRail = Math.abs(Math.abs(pos.x) - D) < 1.6 || Math.abs(Math.abs(pos.z) - D) < 1.6;
     if (nearRail && edge > RING_HALF + 2.5) {
       const across = Math.abs(pos.x) > Math.abs(pos.z) ? mx * Math.sign(pos.x) : mz * Math.sign(pos.z);
       if (Math.abs(across) > 0.55) {
         cat._ctxCd = now + 1.0;
+        // Apron-hop assist (see AI hop): rise, then drive over the rail.
+        cat.hopDirX = mx; cat.hopDirZ = mz;
+        cat.hopUntil = now + 0.9;
+        cat.hopDrive = 5.6;
         for (const part of Object.values(cat.bodies)) {
-          part.wakeUp(); part.velocity.y = Math.max(part.velocity.y, 5.6);
+          part.wakeUp();
+          part.position.x -= mx * 0.4; // off the rail face (see AI hop)
+          part.position.z -= mz * 0.4;
+          part.velocity.y = Math.max(part.velocity.y, 7.0);
         }
         playMove('pounce', 0.7, beatPitch());
         return;
@@ -11985,64 +12009,65 @@ function buildInterviewSet() {
 function buildCorridorSet() {
   const g = new THREE.Group(); g.position.set(-58, 0, 0); // hub layout: corridor west of stage
   const wall = segMat(0x3d4148), wallLow = segMat(0x274b63), floorM = segMat(0x2b2b31);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 8), floorM);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 10), floorM);
   g.userData.floorMat = floorM;
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; g.add(floor);
   g.userData.wallMat = wall;
   // North wall with INTERVIEW doorway gap at x=-6; south wall with
   // LOCKER ROOM doorway gap at x=0; end walls with PARKING (west) and
   // ARENA (east) doorway gaps at z=0. (Walkable hub, Kyle Dec 13.)
-  // Walls lowered to cutaway height (Kyle, Dec 31): the cat can hop any
-  // of them if a doorway is missed; doorway gaps stay open, no lintels.
-  segBox(g, 4.4, HUB_WALL_H, 0.5, -9.8, HUB_WALL_H / 2, -3.6, wall);
-  segBox(g, 16.4, HUB_WALL_H, 0.5, 3.8, HUB_WALL_H / 2, -3.6, wall);
-  segBox(g, 4.4, 1.3, 0.54, -9.8, 0.65, -3.6, wallLow);
-  segBox(g, 16.4, 1.3, 0.54, 3.8, 0.65, -3.6, wallLow);
-  segBox(g, 10.4, HUB_WALL_H, 0.5, -6.8, HUB_WALL_H / 2, 3.6, wall);
-  segBox(g, 10.4, HUB_WALL_H, 0.5, 6.8, HUB_WALL_H / 2, 3.6, wall);
-  segBox(g, 10.4, 1.3, 0.54, -6.8, 0.65, 3.6, wallLow);
-  segBox(g, 10.4, 1.3, 0.54, 6.8, 0.65, 3.6, wallLow);
+  // Hallway walls full height (Kyle, Dec 31); doorway gaps stay open,
+  // no lintels, so every set is still reached through its doorway.
+  // Hallways wider (Kyle, Dec 31): corridor z +-4.6, doorways 4.6 wide.
+  segBox(g, 3.7, CORRIDOR_WALL_H, 0.5, -10.15, CORRIDOR_WALL_H / 2, -4.6, wall);
+  segBox(g, 15.7, CORRIDOR_WALL_H, 0.5, 4.15, CORRIDOR_WALL_H / 2, -4.6, wall);
+  segBox(g, 3.7, 1.3, 0.54, -10.15, 0.65, -4.6, wallLow);
+  segBox(g, 15.7, 1.3, 0.54, 4.15, 0.65, -4.6, wallLow);
+  segBox(g, 9.7, CORRIDOR_WALL_H, 0.5, -7.15, CORRIDOR_WALL_H / 2, 4.6, wall);
+  segBox(g, 9.7, CORRIDOR_WALL_H, 0.5, 7.15, CORRIDOR_WALL_H / 2, 4.6, wall);
+  segBox(g, 9.7, 1.3, 0.54, -7.15, 0.65, 4.6, wallLow);
+  segBox(g, 9.7, 1.3, 0.54, 7.15, 0.65, 4.6, wallLow);
   for (const ex of [-11, 11]) {
-    segBox(g, 0.5, HUB_WALL_H, 2.4, ex, HUB_WALL_H / 2, -2.8, wall);
-    segBox(g, 0.5, HUB_WALL_H, 2.4, ex, HUB_WALL_H / 2, 2.8, wall);
+    segBox(g, 0.5, CORRIDOR_WALL_H, 2.3, ex, CORRIDOR_WALL_H / 2, -3.45, wall);
+    segBox(g, 0.5, CORRIDOR_WALL_H, 2.3, ex, CORRIDOR_WALL_H / 2, 3.45, wall);
   }
   const doorM = segMat(0x5a4632);
   g.userData.doorMat = doorM;
   for (const dx of [-2.5, 6.5]) {
-    segBox(g, 1.7, 1.66, 0.14, dx, 0.83, -3.4, doorM);
-    segBox(g, 0.5, 0.55, 0.16, dx, 1.22, -3.4, segMat(0xbfd9e8, { emissive: 0x223a44 }));
-    segBox(g, 0.28, 0.07, 0.2, dx + 0.55, 0.92, -3.36, segMat(0xc9a227, { metalness: 0.7, roughness: 0.3 }));
+    segBox(g, 1.7, 3.6, 0.14, dx, 1.8, -4.4, doorM);
+    segBox(g, 0.5, 0.7, 0.16, dx, 2.7, -4.4, segMat(0xbfd9e8, { emissive: 0x223a44 }));
+    segBox(g, 0.28, 0.07, 0.2, dx + 0.55, 1.7, -4.36, segMat(0xc9a227, { metalness: 0.7, roughness: 0.3 }));
   }
   const exitTex = segCanvasTex(256, 80, (x) => {
     x.fillStyle = '#0a2a12'; x.fillRect(0, 0, 256, 80);
     x.fillStyle = '#51ff7a'; x.textAlign = 'center'; fitFill(x, 'EXIT', 128, 58, 232, 52);
   });
   const exit = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.47), new THREE.MeshBasicMaterial({ map: exitTex }));
-  exit.position.set(9.2, 1.42, -3.42); g.add(exit);
+  exit.position.set(9.2, 4.3, -4.42); g.add(exit);
   const signTex = segCanvasTex(512, 128, (x) => {
     x.fillStyle = '#14141c'; x.fillRect(0, 0, 512, 128);
     x.fillStyle = '#f5b301'; x.textAlign = 'center';
     fitFill(x, 'CATS ONLY BEYOND THIS POINT', 256, 80, 480, 38);
   });
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), new THREE.MeshBasicMaterial({ map: signTex }));
-  sign.position.set(-9.8, 1.3, -3.42); g.add(sign); // fits the lowered west wall segment
+  sign.position.set(-10.15, 3.9, -4.42); g.add(sign);
   // Crate stack to hide behind + cardboard boxes (destructible look).
   const crateM = segMat(0x8a6b42), boxM = segMat(0xb08d5a);
-  segBox(g, 1.8, 1.8, 1.8, 2.6, 0.9, -2.3, crateM);
-  segBox(g, 1.5, 1.5, 1.5, 2.5, 2.55, -2.4, crateM, 0.3);
-  segBox(g, 1.6, 1.0, 1.0, 8.2, 0.5, -2.7, crateM);
+  segBox(g, 1.8, 1.8, 1.8, 2.6, 0.9, -3.4, crateM);
+  segBox(g, 1.5, 1.5, 1.5, 2.5, 2.55, -3.5, crateM, 0.3);
+  segBox(g, 1.6, 1.0, 1.0, 8.2, 0.5, -3.8, crateM);
   for (const lx of [-6, 0, 6]) { // hanging lights
-    segBox(g, 0.05, 1.0, 0.05, lx, 3.9, 0, segMat(0x22222c));
+    segBox(g, 0.05, 1.0, 0.05, lx, 5.4, 0, segMat(0x22222c));
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10),
       new THREE.MeshBasicMaterial({ color: 0xffe9b8 }));
-    bulb.position.set(lx, 3.18, 0); g.add(bulb);
+    bulb.position.set(lx, 4.85, 0); g.add(bulb);
     const shade = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.4, 16, 1, true), segMat(0x274b63));
-    shade.position.set(lx, 3.38, 0); g.add(shade);
+    shade.position.set(lx, 5.05, 0); g.add(shade);
   }
-  const key = new THREE.PointLight(0xffe2b0, 220, 34, 1.8); key.position.set(0, 4.6, 2.5); g.add(key);
+  const key = new THREE.PointLight(0xffe2b0, 220, 34, 1.8); key.position.set(0, 5.6, 2.5); g.add(key);
   g.visible = false; scene.add(g);
   return { group: g, origin: new THREE.Vector3(-58, 0, 0),
-    cam: new THREE.Vector3(-9.5, 4.7, 6.4), look: new THREE.Vector3(0.5, 1.0, -0.6), fov: 50 };
+    cam: new THREE.Vector3(-10.5, 10.5, 8.5), look: new THREE.Vector3(0.5, 1.0, -0.6), fov: 50 }; // above the tall hallway wall
 }
 function buildLockerSet() {
   const g = new THREE.Group(); g.position.set(-64, 0, 14); // hub layout: locker south branch
@@ -12050,11 +12075,11 @@ function buildLockerSet() {
   g.userData.floorMat = floor.material;
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; g.add(floor);
   g.userData.wallMat = segMat(0x444a54);
-  segBox(g, 14.4, 6, 0.3, -2.8, 3, -4.2, g.userData.wallMat); // doorway gap x=+6 (hub)
-  segBox(g, 2.4, 6, 0.3, 8.8, 3, -4.2, g.userData.wallMat);
-  segBox(g, 3.2, 2.2, 0.3, 6, 4.9, -4.2, g.userData.wallMat);
-  segBox(g, 14.4, 1.2, 0.34, -2.8, 0.6, -4.2, segMat(0x8c1220));
-  segBox(g, 2.4, 1.2, 0.34, 8.8, 0.6, -4.2, segMat(0x8c1220));
+  segBox(g, 13.7, 6, 0.3, -3.15, 3, -4.2, g.userData.wallMat); // doorway gap x=+6, 4.6 wide (hub)
+  segBox(g, 1.7, 6, 0.3, 9.15, 3, -4.2, g.userData.wallMat);
+  segBox(g, 4.6, 2.2, 0.3, 6, 4.9, -4.2, g.userData.wallMat);
+  segBox(g, 13.7, 1.2, 0.34, -3.15, 0.6, -4.2, segMat(0x8c1220));
+  segBox(g, 1.7, 1.2, 0.34, 9.15, 0.6, -4.2, segMat(0x8c1220));
   const lockerTex = segCanvasTex(128, 320, (x, w, h) => {
     x.fillStyle = '#2e5f7a'; x.fillRect(0, 0, w, h);
     x.strokeStyle = 'rgba(0,0,0,0.45)'; x.lineWidth = 5; x.strokeRect(7, 7, w - 14, h - 14);
@@ -12063,7 +12088,7 @@ function buildLockerSet() {
     x.fillStyle = '#d7dde3'; x.fillRect(96, 150, 14, 42);
   });
   for (let i = 0; i < 8; i++) { // row ends at x=4.4, clear of the doorway
-    const lx = -7.975 + i * 1.65;
+    const lx = -8.6 + i * 1.65; // row ends clear of the wider doorway
     segBox(g, 1.5, 4.4, 0.9, lx, 2.2, -3.6, segMat(0x27536b));
     const door = new THREE.Mesh(new THREE.PlaneGeometry(1.34, 4.2),
       new THREE.MeshBasicMaterial({ map: lockerTex }));
@@ -12083,7 +12108,7 @@ function buildLockerSet() {
     x.fillStyle = '#f5b301'; fitFill(x, '— FWF —', 192, 478, 344, 44);
   });
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.95), new THREE.MeshBasicMaterial({ map: posterTex }));
-  poster.position.set(8.8, 3.2, -4.02); // east wall segment, clear of lockers/doorway poster.rotation.z = 0.03; g.add(poster);
+  poster.scale.set(0.68, 0.68, 1); poster.position.set(9.15, 3.2, -4.02); // east wall segment, clear of lockers/doorway poster.rotation.z = 0.03; g.add(poster);
   segBox(g, 0.14, 1.5, 0.14, 0, 0.75, -2.9, segMat(0x22222c)); // belt stand post
   const beltCv = document.createElement('canvas'); beltCv.width = 440; beltCv.height = 140;
   const beltTex = new THREE.CanvasTexture(beltCv); beltTex.colorSpace = THREE.SRGBColorSpace;
@@ -12335,9 +12360,9 @@ const hubGroup = new THREE.Group();
 hubGroup.name = 'walkableHub';
 hubGroup.visible = false;
 scene.add(hubGroup);
-function hubWall(x1, z1, x2, z2, h = HUB_WALL_H, mat = null, visual = true) {
+function hubWall(x1, z1, x2, z2, h = HUB_WALL_H, mat = null, visual = true, tOverride = 0) {
   const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
-  const t = h <= HUB_WALL_H + 0.01 ? 0.5 : 0.3; // lowered walls get a hop-over cap width
+  const t = tOverride || (h <= HUB_WALL_H + 0.01 ? 0.5 : 0.3); // lowered walls get a hop-over cap width
   const w = Math.max(t, Math.abs(x2 - x1)), d = Math.max(t, Math.abs(z2 - z1));
   if (visual) segBox(hubGroup, w, h, d, cx, h / 2, cz, mat || segMat(0x3d4148));
   staticBox(w / 2, h / 2, d / 2, cx, h / 2, cz);
@@ -12358,9 +12383,9 @@ function hubSign(text, x, y, z, ry, w = 4.2) {
 function hubDoorFrame(x, z, ry) {
   const frameM = segMat(0xe11d2e, { emissive: 0x330000 });
   const grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = ry;
-  segBox(grp, 0.28, 2.05, 0.42, -1.75, 1.025, 0, frameM);
-  segBox(grp, 0.28, 2.05, 0.42, 1.75, 1.025, 0, frameM);
-  segBox(grp, 3.8, 0.32, 0.42, 0, 2.12, 0, frameM);
+  segBox(grp, 0.28, 3.4, 0.42, -2.45, 1.7, 0, frameM);
+  segBox(grp, 0.28, 3.4, 0.42, 2.45, 1.7, 0, frameM);
+  segBox(grp, 5.2, 0.32, 0.42, 0, 3.55, 0, frameM);
   hubGroup.add(grp);
 }
 const hubFloorMats = []; // {mat, w, d} — corridor-floor texture upgrade
@@ -12375,49 +12400,50 @@ function hubFloor(x1, z1, x2, z2, color = 0x23232c) {
 function buildHub() {
   const wallM = segMat(0x3d4148), darkM = segMat(0x2a2d34);
   // --- Corridor perimeter physics (visual walls are in the set) ---
-  hubWall(-70, -3.6, -65.6, -3.6, HUB_WALL_H, wallM, false);
-  hubWall(-62.4, -3.6, -53.6, -3.6, HUB_WALL_H, wallM, false);
-  hubWall(-50.4, -3.6, -46, -3.6, HUB_WALL_H, wallM, false); // kitchen door gap x -53.6..-50.4
-  hubWall(-70, 3.6, -59.6, 3.6, HUB_WALL_H, wallM, false);
-  hubWall(-56.4, 3.6, -46, 3.6, HUB_WALL_H, wallM, false);
-  hubWall(-69, -4, -69, -1.6, HUB_WALL_H, wallM, false);
-  hubWall(-69, 1.6, -69, 4, HUB_WALL_H, wallM, false);
-  hubWall(-47, -4, -47, -1.6, HUB_WALL_H, wallM, false);
-  hubWall(-47, 1.6, -47, 4, HUB_WALL_H, wallM, false);
+  // Hallways wider (Kyle, Dec 31): corridor z +-4.6, doorways 4.6.
+  hubWall(-70, -4.6, -66.3, -4.6, CORRIDOR_WALL_H, wallM, false, 0.5);
+  hubWall(-61.7, -4.6, -54.3, -4.6, CORRIDOR_WALL_H, wallM, false, 0.5);
+  hubWall(-49.7, -4.6, -46, -4.6, CORRIDOR_WALL_H, wallM, false, 0.5); // kitchen door gap x -54.3..-49.7
+  hubWall(-70, 4.6, -60.3, 4.6, CORRIDOR_WALL_H, wallM, false, 0.5);
+  hubWall(-55.7, 4.6, -46, 4.6, CORRIDOR_WALL_H, wallM, false, 0.5);
+  hubWall(-69, -4.6, -69, -2.3, CORRIDOR_WALL_H, wallM, false, 0.5);
+  hubWall(-69, 2.3, -69, 4.6, CORRIDOR_WALL_H, wallM, false, 0.5);
+  hubWall(-47, -4.6, -47, -2.3, CORRIDOR_WALL_H, wallM, false, 0.5);
+  hubWall(-47, 2.3, -47, 4.6, CORRIDOR_WALL_H, wallM, false, 0.5);
   // Corridor crate stacks (visual in set) are solid.
-  hubWall(-56.3, -3.2, -54.5, -1.4, 3.4, darkM, false);
-  hubWall(-50.6, -3.2, -49.0, -2.2, 1.2, darkM, false);
+  hubWall(-56.3, -4.3, -54.5, -2.5, 3.4, darkM, false);
+  hubWall(-50.6, -4.3, -49.0, -3.3, 1.2, darkM, false);
   // --- Interview room + hall ---
-  hubFloor(-65.6, -8, -62.4, -3.6);
-  hubWall(-65.6, -8, -65.6, -3.6); hubWall(-62.4, -8, -62.4, -3.6);
+  hubFloor(-66.3, -8, -61.7, -4.6);
+  hubWall(-66.3, -8, -66.3, -4.6, CORRIDOR_WALL_H); hubWall(-61.7, -8, -61.7, -4.6, CORRIDOR_WALL_H);
   hubWall(-74, -17.2, -54, -17.2, 6, darkM); // backdrop feature wall stays tall
   hubWall(-74, -17.2, -74, -8, HUB_WALL_H, darkM);
   hubWall(-54, -17.2, -54, -8, HUB_WALL_H, darkM);
-  hubWall(-74, -8, -65.6, -8, HUB_WALL_H, darkM);
-  hubWall(-62.4, -8, -54, -8, HUB_WALL_H, darkM);
+  hubWall(-74, -8, -66.3, -8, HUB_WALL_H, darkM);
+  hubWall(-61.7, -8, -54, -8, HUB_WALL_H, darkM);
   hubWall(-66.3, -16.3, -61.7, -11.7, 0.45, darkM, false); // platform
   // --- Locker room + hall ---
-  hubFloor(-59.6, 3.6, -56.4, 9.8);
-  hubWall(-59.6, 3.6, -59.6, 9.8); hubWall(-56.4, 3.6, -56.4, 9.8);
-  hubWall(-74, 7.5, -59.6, 7.5, HUB_WALL_H, darkM);
-  hubWall(-56.4, 7.5, -54, 7.5, HUB_WALL_H, darkM);
+  hubFloor(-60.3, 4.6, -55.7, 9.8);
+  hubWall(-60.3, 4.6, -60.3, 9.8, CORRIDOR_WALL_H); hubWall(-55.7, 4.6, -55.7, 9.8, CORRIDOR_WALL_H);
+  hubWall(-74, 7.5, -60.3, 7.5, HUB_WALL_H, darkM);
+  hubWall(-55.7, 7.5, -54, 7.5, HUB_WALL_H, darkM);
   hubWall(-74, 20.5, -54, 20.5, HUB_WALL_H, darkM);
   hubWall(-74, 7.5, -74, 20.5, HUB_WALL_H, darkM);
   hubWall(-54, 7.5, -54, 20.5, HUB_WALL_H, darkM);
-  hubWall(-74, 9.8, -59.6, 9.8, 6, darkM, false); // locker wall (visual in set)
-  hubWall(-56.4, 9.8, -54, 9.8, 6, darkM, false);
+  hubWall(-74, 9.8, -60.3, 9.8, 6, darkM, false); // locker wall (visual in set)
+  hubWall(-55.7, 9.8, -54, 9.8, 6, darkM, false);
   hubWall(-67.5, 11.8, -60.5, 12.8, 1.0, darkM, false); // bench
   // --- Parking perimeter + dumpster/crates ---
   hubWall(-99, -8.6, -69, -8.6, 5.5, darkM, false); // sign feature wall stays tall
-  hubWall(-99, -9.5, -99, -1.6, HUB_WALL_H, darkM);
-  hubWall(-99, 1.6, -99, 9.5, HUB_WALL_H, darkM); // garden gate gap z -1.6..1.6
+  hubWall(-99, -9.5, -99, -2.3, HUB_WALL_H, darkM);
+  hubWall(-99, 2.3, -99, 9.5, HUB_WALL_H, darkM); // garden gate gap z -2.3..2.3
   hubWall(-99, 9.5, -69, 9.5, HUB_WALL_H, darkM);
   hubWall(-82.1, -4.6, -77.5, -2.2, 2.5, darkM, false); // dumpster
   hubWall(-88.3, -4.1, -86.5, -2.3, 3.0, darkM, false); // crate stack
   // --- Arena hall: ramp from corridor floor up to the stage top ---
-  hubFloor(-47, -3.2, -39, 3.2);
-  hubWall(-47, -3.2, -38.6, -3.2, HUB_WALL_H);
-  hubWall(-47, 3.2, -38.6, 3.2, HUB_WALL_H);
+  hubFloor(-47, -4.2, -39, 4.2);
+  hubWall(-47, -4.2, -38.6, -4.2, CORRIDOR_WALL_H);
+  hubWall(-47, 4.2, -38.6, 4.2, CORRIDOR_WALL_H);
   const rampLen = Math.hypot(8, STAGE_H);
   const ramp = new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.35, 4.4), M.ramp);
   ramp.position.set(-43, STAGE_H / 2 - 0.12, 0);
@@ -12444,10 +12470,10 @@ function buildHub() {
     staticBox(0.9, 7, 4.25, STAGE_X - 2.85 * S, 7, sz * 6.25);
   }
   // --- Door frames + signs (correct spelling, canvas text) ---
-  hubDoorFrame(-64, -3.6, 0); hubSign('INTERVIEW', -64, 2.68, -3.35, 0);
-  hubDoorFrame(-58, 3.6, 0); hubSign('LOCKER ROOM', -58, 2.68, 3.35, Math.PI);
-  hubDoorFrame(-69, 0, Math.PI / 2); hubSign('PARKING', -68.7, 2.68, 0, Math.PI / 2);
-  hubDoorFrame(-47, 0, Math.PI / 2); hubSign('ARENA', -47.3, 2.68, 0, -Math.PI / 2);
+  hubDoorFrame(-64, -4.6, 0); hubSign('INTERVIEW', -64, 4.1, -4.29, 0);
+  hubDoorFrame(-58, 4.6, 0); hubSign('LOCKER ROOM', -58, 4.1, 4.29, Math.PI);
+  hubDoorFrame(-69, 0, Math.PI / 2); hubSign('PARKING', -68.64, 4.1, 0, Math.PI / 2);
+  hubDoorFrame(-47, 0, Math.PI / 2); hubSign('ARENA', -47.36, 4.1, 0, -Math.PI / 2);
   hubSign('BACKSTAGE', STAGE_X - 2.4 * S, STAGE_H + 4.6, 0, Math.PI / 2, 5.2);
   hubSign('INTERVIEW', -64, 5.2, -16.9, 0, 5.2);
   hubSign('LOCKER ROOM', -64, 5.2, 10.05, 0, 5.2);
@@ -12459,19 +12485,19 @@ function buildHub() {
   // --- Kitchen (Kyle, Dec 14): north off the corridor, hall from the
   // kitchen door (x -53.6..-50.4) to the kitchen's SW corner. Room centre
   // (-44,-20): east of the interview room, clear of the arena hall.
-  hubFloor(-53.6, -13.4, -50.4, -3.6);
-  hubWall(-53.6, -13.4, -53.6, -3.6);
-  hubWall(-50.4, -13.4, -50.4, -3.6);
+  hubFloor(-54.3, -13.4, -49.7, -4.6);
+  hubWall(-54.3, -13.4, -54.3, -4.6, CORRIDOR_WALL_H);
+  hubWall(-49.7, -13.4, -49.7, -4.6, CORRIDOR_WALL_H);
   const hubKitchen = buildKitchen(-44, -20, 'south', null);
   hubGroup.add(hubKitchen);
-  hubDoorFrame(-52, -3.6, 0); hubSign('KITCHEN', -52, 2.68, -3.35, 0);
+  hubDoorFrame(-52, -4.6, 0); hubSign('KITCHEN', -52, 4.1, -4.29, 0);
   hubSign('KITCHEN', -44, 5.6, -26.4, 0, 5.2);
   // --- Garden: west of the parking lot through the gate. Centre (-112,0).
-  const path = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.4), ENV_MATS.grass);
+  const path = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.8), ENV_MATS.grass);
   path.rotation.x = -Math.PI / 2; path.position.set(-101.2, 0.015, 0);
   path.receiveShadow = true; hubGroup.add(path);
-  hubWall(-103.2, -1.7, -99, -1.7, HUB_WALL_H, darkM);
-  hubWall(-103.2, 1.7, -99, 1.7, HUB_WALL_H, darkM);
+  hubWall(-103.2, -2.4, -99, -2.4, HUB_WALL_H, darkM);
+  hubWall(-103.2, 2.4, -99, 2.4, HUB_WALL_H, darkM);
   const hubGarden = buildGarden(-112, 0, 'east', null);
   hubGroup.add(hubGarden);
   hubDoorFrame(-99, 0, Math.PI / 2); hubSign('GARDEN', -98.55, 2.68, 0, Math.PI / 2);
@@ -12491,7 +12517,7 @@ function buildHub() {
 buildHub();
 function hubZoneAt(x, z) {
   if (z < -13 && x > -54 && x < -34) return 'Kitchen';
-  if (z < -3.6 && x >= -53.6 && x <= -50.4) return 'Kitchen Hall';
+  if (z < -4.6 && x >= -54.3 && x <= -49.7) return 'Kitchen Hall';
   if (x < -103) return 'Garden';
   if (x < -99) return 'Garden Gate';
   if (x > -38.6) return 'Arena';
@@ -12499,7 +12525,7 @@ function hubZoneAt(x, z) {
   if (z < -8 && x > -74 && x < -54) return 'Interview';
   if (z > 7.5 && x > -74 && x < -54) return 'Locker Room';
   if (x < -69) return 'Parking';
-  if (x >= -70 && x <= -46 && Math.abs(z) <= 4) return 'Backstage Corridor';
+  if (x >= -70 && x <= -46 && Math.abs(z) <= 5) return 'Backstage Corridor';
   return 'Backstage';
 }
 const HUB_SPOTS = [
@@ -13250,6 +13276,7 @@ function animate() {
     updatePyro(dt); // win bursts keep animating after entrances are over
   } else {
     for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat, dt); }
+    capCatVelocities();
     world.step(1 / 60, dt, 3);
     for (const cat of cats) syncCatVisual(cat);
     updateCatClips();
@@ -13472,9 +13499,13 @@ function meshDecor(parent, name, dims, x, y, z, rotY = 0, opts = {}) {
 const _propById = (id) => DESTRUCTIBLES.find((p) => p.id === id);
 
 { // ---- Ringside: barricade sections, truss, mixer, chairs, crate ----
-  // Barricade: mesh sections tile every segment (gates stay open). Each
-  // section is its own breakable prop; the old per-side bodies are replaced
-  // by per-section bodies so a smashed section is really open.
+  // Barricade: mesh sections connect around the ring (Kyle, Dec 31).
+  // N/E/S centre gates are filled permanently; west flanks run from
+  // the corners to the ramp edges and aisle lines lead west alongside
+  // the ramp, then stop — the ramp opening stays open for entrances
+  // and the hub, and is the only way out during a match. Each section
+  // is its own breakable prop; per-section bodies replace the old
+  // per-side bodies so a smashed section is really open.
   const D = BARRICADE_DIST, gapHalf = 0.75 * S;
   const segLen = (D * 2 - gapHalf * 2) / 2;
   for (const child of [...barricadesGroup.children]) {
@@ -13488,12 +13519,13 @@ const _propById = (id) => DESTRUCTIBLES.find((p) => p.id === id);
   }
   const arenaSet = { group: scene, origin: new THREE.Vector3(0, 0, 0) };
   let barIdx = 0;
-  const barSection = (x, z, rotY) => {
+  const barSection = (x, z, rotY, width = segLen / 3) => {
     const prop = meshProp(arenaSet, 'barricade-' + (barIdx++), 'Barricade', 'barricade',
-      [segLen / 3, 2.04, 0.85], x, 0, z, rotY,
+      [width, 2.04, 0.85], x, 0, z, rotY,
       { sound: 'break-metal', burst: 0x9aa0a8, threshold: 6.5, hard: 10,
         extra: { envOnly: 'arena' } });
     ARENA_BODIES.push(prop.body);
+    return prop;
   };
   for (const sgn of [1, -1]) {
     for (let i = 0; i < 3; i++) {
@@ -13501,11 +13533,28 @@ const _propById = (id) => DESTRUCTIBLES.find((p) => p.id === id);
       barSection(sgn * along, D, 0);
       barSection(sgn * along, -D, Math.PI);
       barSection(D, sgn * along, Math.PI / 2);
-      // west barricade sections removed with ramp guard rails (Kyle, Dec 26)
+    }
+    // N/E/S centre gates filled: two sections each across the 4.5 m span.
+    barSection(sgn * gapHalf / 2, D, 0, gapHalf);
+    barSection(sgn * gapHalf / 2, -D, Math.PI, gapHalf);
+    barSection(D, sgn * gapHalf / 2, Math.PI / 2, gapHalf);
+    // West flanks: sections from the ramp edge (1.1*S) to the corners,
+    // clear of the ramp slab, butt-connected to the N/S lines.
+    const rampHalf = 1.1 * S, flankW = (D - rampHalf) / 3;
+    for (let i = 0; i < 3; i++) {
+      barSection(-D, sgn * (rampHalf + flankW * (i + 0.5)), -Math.PI / 2, flankW);
+    }
+    // Aisle lines: from the west flanks, west alongside the ramp
+    // approach (inner face on the ramp edge), then stop partway up
+    // the ramp. The ramp opening itself stays open (Kyle, Dec 31).
+    const aisleZ = rampHalf + 0.425, aisleSeg = 2.8;
+    for (let i = 0; i < 3; i++) {
+      barSection(-D - 0.425 - aisleSeg * (i + 0.5), sgn * aisleZ, 0, aisleSeg);
     }
   }
   // Titantron truss frame + announcer mixer.
-  meshDecor(stageGroup, 'truss', [23.5, 13.5, 0.9], STAGE_X - 2.6 * S + 0.75, 0.4, 0, Math.PI / 2);
+  // Entrance curtain removed (Kyle, Dec 31): the truss mesh at the
+  // ramp top was a walk-through curtain. Titantron/stage stay.
   meshDecor(tableGroup, 'mixer', [3.4, 1.2, 2.3], 0, 1.0 * S, 0, Math.PI);
   // Ringside chairs (flatten + break kept), crate.
   meshifyProp(_propById('chair'), 'chair-black', [0.95, 1.55, 1.0]);
@@ -13519,19 +13568,19 @@ const _propById = (id) => DESTRUCTIBLES.find((p) => p.id === id);
         L = SEGMENT_SETS.locker, P = SEGMENT_SETS.parking;
   for (let i = 0; i < 3; i++)
     meshProp(L, 'mesh-lockers-' + i, 'Lockers', 'lockers', [4.4, 4.4, 1.15],
-      -6.6 + i * 4.4, 0, -3.55, 0, { sound: 'break-metal', burst: 0x2e5f7a, threshold: 6, hard: 10 }); // row spans x -8.8..4.4, doorway clear
+      -7.3 + i * 4.4, 0, -3.55, 0, { sound: 'break-metal', burst: 0x2e5f7a, threshold: 6, hard: 10 }); // row spans x -9.5..3.7, wider doorway clear
   meshProp(L, 'mesh-bench', 'Bench', 'bench', [7, 1.0, 0.95], 0, 0, -1.7, 0,
     { threshold: 4.5, hard: 8 });
   meshifyProp(_propById('set-locker-chair-l'), 'wooden-chair', [0.95, 1.7, 1.0]);
   meshifyProp(_propById('set-locker-chair-r'), 'wooden-chair', [0.95, 1.7, 1.0]);
   for (const [i, dx] of [[0, -2.5], [1, 6.5]])
-    meshProp(C, 'mesh-door-' + i, 'Door', 'door', [1.7, 1.66, 0.4], dx, 0, -3.32, 0, // fits lowered corridor wall
+    meshProp(C, 'mesh-door-' + i, 'Door', 'door', [1.7, 3.6, 0.4], dx, 0, -4.32, 0, // tall hallway wall
       { threshold: 5, hard: 9 });
   meshifyProp(_propById('set-corridor-chair'), 'chair-navy', [0.95, 1.55, 1.0]);
   meshifyProp(_propById('set-corridor-trash'), 'wheeled-bin', [1.15, 1.9, 1.15],
     { sound: 'break-metal', threshold: 4, hard: 7.5 });
-  meshDecor(C.group, 'crate', [1.8, 1.35, 1.8], 2.6, 0, -2.3, 0.1);
-  meshDecor(C.group, 'crate', [1.45, 1.1, 1.45], 2.55, 1.35, -2.35, 0.45);
+  meshDecor(C.group, 'crate', [1.8, 1.35, 1.8], 2.6, 0, -3.4, 0.1);
+  meshDecor(C.group, 'crate', [1.45, 1.1, 1.45], 2.55, 1.35, -3.5, 0.45);
   meshProp(I, 'mesh-studio-light', 'Studio light', 'studio-light', [1.7, 3.6, 1.7],
     -4.6, 0, 2.2, 0.5, { sound: 'break-metal', burst: 0xffe9b8, threshold: 3.5, hard: 7 });
   meshProp(I, 'mesh-softbox', 'Softbox', 'softbox', [1.5, 3.6, 1.5],
@@ -13760,6 +13809,16 @@ window.__fwfArena = {
       return breakProp(prop, new THREE.Vector3(prop.pos.x, 1, prop.pos.z), new CANNON.Vec3(1, 0, 0));
     },
     resetProps: () => { resetDestructibles(); return true; },
+    barricadeGates: () => ({
+      closed: Match.state === 'fighting' && currentEnv === 'arena',
+      gate: BARRICADE_GATE_PROPS.map((p) => ({ id: p.id, broken: p.broken,
+        visible: p.group.visible, y: Math.round(p.group.position.y * 100) / 100,
+        bodyLive: world.bodies.includes(p.body), pos: [p.pos.x, p.pos.z] })),
+      sections: DESTRUCTIBLES.filter((p) => p.id.startsWith('barricade-'))
+        .map((p) => ({ id: p.id, broken: p.broken, visible: p.group.visible,
+          bodyLive: world.bodies.includes(p.body),
+          pos: [Math.round(p.pos.x * 100) / 100, Math.round(p.pos.z * 100) / 100] })),
+    }),
     propLog: () => (window.__propLog || []).slice(),
     spawnDummy: (n) => spawnTestDummies(n),
     removeAllCats: () => [...cats].forEach(removeCat),
@@ -13824,6 +13883,7 @@ window.__fwfArena = {
           updateTouch(dt);
         } else {
           for (const cat of cats) { applyBalance(cat); applyStand(cat); updateFacing(cat, dt); }
+          capCatVelocities();
           world.step(1 / 60, dt, 3);
           for (const cat of cats) syncCatVisual(cat);
           updateCatClips();
@@ -13938,11 +13998,11 @@ window.__fwfArena = {
         env: currentEnv,
       };
     },
-    atmosphere: () => ({ seasonal: seasonalOn(), override: seasonalOverride,
+    atmosphere: () => ({ seasonal: false, override: null,
       entries: ATMOS.map((a) => ({ kind: a.kind, rootVisible: a.root.visible,
         parentVisible: a.root.parent ? a.root.parent.visible : null,
-        seasonalVisible: a.seasonal ? a.seasonal.visible : null })) }),
-    setSeasonal: (v) => { seasonalOverride = v === 'auto' ? null : !!v; return applySeasonal(); },
+        seasonalVisible: false })) }),
+    setSeasonal: () => false, // snow removed (Kyle, Dec 31)
     lighting: () => ({ toneMapping: renderer.toneMapping, exposure: renderer.toneMappingExposure,
       shadowType: renderer.shadowMap.type, canvasFilter: renderer.domElement.style.filter,
       fog: [scene.fog.near, scene.fog.far], env: currentEnv,

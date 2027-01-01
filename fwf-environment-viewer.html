@@ -588,8 +588,8 @@ function buildArena() {
   }
   const D = BARRICADE_DIST, t = 0.06 * S;
   const place = (b, x, z, r) => { b.position.set(x, 0, z); b.rotation.y = r; g.add(b); };
-  // Procedural rails removed: mesh barricade sections (decor below, gates
-  // open on every side, west ramp side open) are the barricades, as in game.
+  // Procedural rails removed: mesh barricade sections (decor below,
+  // surrounding the ring) are the barricades, as in game.
   // Keeping both drew double barricades and blocked the gates.
   // Ramp side: two segments with centre gap.
   const gapHalf = 1.5 * S, segLen = D - gapHalf;
@@ -1240,11 +1240,25 @@ for (const [id, env] of Object.entries(ENVS)) {
     });
   };
   const D = 11.1, gapHalf = 2.25, segLen = (D * 2 - gapHalf * 2) / 2;
-  for (const sgn of [1, -1]) for (let i = 0; i < 3; i++) {
-    const along = gapHalf + segLen * (i + 0.5) / 3;
-    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], sgn * along, 0, D, 0);
-    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], sgn * along, 0, -D, Math.PI);
-    decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], D, 0, sgn * along, Math.PI / 2);
+  // Barricade connects around the ring (Kyle, Dec 31): N/E/S filled,
+  // west flanks + aisle lines lead up to the ramp and stop; the ramp
+  // opening stays open.
+  for (const sgn of [1, -1]) {
+    for (let i = 0; i < 3; i++) {
+      const along = gapHalf + segLen * (i + 0.5) / 3;
+      decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], sgn * along, 0, D, 0);
+      decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], sgn * along, 0, -D, Math.PI);
+      decor('arena', 'barricade', [segLen / 3, 2.04, 0.85], D, 0, sgn * along, Math.PI / 2);
+    }
+    decor('arena', 'barricade', [gapHalf, 2.04, 0.85], sgn * gapHalf / 2, 0, D, 0);
+    decor('arena', 'barricade', [gapHalf, 2.04, 0.85], sgn * gapHalf / 2, 0, -D, Math.PI);
+    decor('arena', 'barricade', [gapHalf, 2.04, 0.85], D, 0, sgn * gapHalf / 2, Math.PI / 2);
+    const rampHalf = 3.3, flankW = (D - rampHalf) / 3;
+    for (let i = 0; i < 3; i++)
+      decor('arena', 'barricade', [flankW, 2.04, 0.85], -D, 0, sgn * (rampHalf + flankW * (i + 0.5)), -Math.PI / 2);
+    const aisleZ = rampHalf + 0.425, aisleSeg = 2.8;
+    for (let i = 0; i < 3; i++)
+      decor('arena', 'barricade', [aisleSeg, 2.04, 0.85], -D - 0.425 - aisleSeg * (i + 0.5), 0, sgn * aisleZ, 0);
   }
   decor('arena', 'truss', [23.5, 13.5, 0.9], -40.05, 0.4, 0, Math.PI / 2);
   decor('arena', 'mixer', [3.4, 1.2, 2.3], 0, 3.0, 16.5, Math.PI);
