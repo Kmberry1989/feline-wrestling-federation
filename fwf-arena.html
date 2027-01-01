@@ -5085,8 +5085,7 @@ const MOVE_SPEED = 2.0 * S; // m/s across the mat — scales with the ring (play
 const AUTO_STEP_MAX_RISE = 1.15 * CAT_H; // counters, fence, birdbath, table, chair (Kyle, Dec 26)
 const HUB_STEP_MAX_RISE = 1.45 * CAT_H; // hub only: clears the 1.8 m lowered backstage walls (Kyle, Dec 31)
 const AUTO_STEP_HOP_SPEED = 4.4; // m/s — enough to clear a low ledge with a short hop
-function stepSurfaceAhead(x, z, baseY, maxRise = AUTO_STEP_MAX_RISE) {
-  let topY = surfaceYAt(x, z);
+function stepSurfaceAhead(x, z, baseY, maxRise, topY) {
   // Also sample static collider tops so low tables, platforms, and other
   // authored props can be climbed even when they aren't in the floor map.
   const from = new CANNON.Vec3(x, baseY + maxRise + 0.08, z);
@@ -5139,26 +5138,29 @@ function catMove(cat, dirX, dirZ, speedMul = 1) {
     // ring aprons remain too high to auto-climb.
     const hereY = surfaceYAt(b.position.x, b.position.z);
     cat.autoStepProbeAt = now + 0.03;
-    const look = CAT_H * 0.55;
     const maxRise = inHub ? HUB_STEP_MAX_RISE : AUTO_STEP_MAX_RISE;
-    // Probe several distances: a thin (0.3 m) lowered wall falls between
-    // single-point probes at a run, and once the cat is pressed against
-    // it the far point is already past the wall on the floor beyond.
-    let nextY = stepSurfaceAhead(b.position.x + dirX * look, b.position.z + dirZ * look, hereY, maxRise);
+    // Keep the thin-wall probes in distance order. Check each interval
+    // against the steepest walkable grade (backstage rises 3.6 m in 8 m).
+    // A single midpoint cannot describe both the near and far probes.
     const probeFs = inHub
-      ? [0.24, 0.38, 0.68, 0.86, 1.05, 1.25] // hub: start the wall hop early enough to clear the top
-      : [0.24, 0.38, 0.68, 0.86];
+      ? [0.24, 0.38, 0.55, 0.68, 0.86, 1.05, 1.25]
+      : [0.24, 0.38, 0.55, 0.68, 0.86];
+    let nextY = hereY, prevY = hereY, prevDist = 0, smooth = true;
     for (const f of probeFs) {
-      nextY = Math.max(nextY, stepSurfaceAhead(
-        b.position.x + dirX * CAT_H * f, b.position.z + dirZ * CAT_H * f, hereY, maxRise));
+      const dist = CAT_H * f;
+      const x = b.position.x + dirX * dist, z = b.position.z + dirZ * dist;
+      const mappedY = surfaceYAt(x, z);
+      const topY = stepSurfaceAhead(x, z, hereY, maxRise, mappedY);
+      // Allow the small offset between the ramp mesh and its collider.
+      // A raised prop or a sharp change in the floor still needs a hop.
+      if (mappedY - prevY > (dist - prevDist) * 0.46 || topY > mappedY + 0.10) smooth = false;
+      nextY = Math.max(nextY, topY);
+      prevY = mappedY;
+      prevDist = dist;
     }
     const rise = nextY - hereY;
     const grounded = b.position.y <= hereY + 0.575 * CAT_H + (inHub ? 0.85 : 0.28);
-    // The backstage ramp rises 0.45 m per metre. Compare against the
-    // mapped incline so even small abrupt ledges still trigger a step.
-    const midY = surfaceYAt(b.position.x + dirX * look / 2, b.position.z + dirZ * look / 2);
-    const ramp = midY > hereY && midY - hereY <= look * 0.25 &&
-      Math.abs(nextY - midY - (midY - hereY)) < 0.10;
+    const ramp = smooth && prevY > hereY;
     if (grounded && !ramp && rise > 0.08 && rise <= maxRise) {
       // Hub hops are sized to the ledge (clear it, land just past it);
       // match hops keep the original stronger launch.

@@ -15,7 +15,7 @@ function fixture(){
   ctx.onFall=()=>ctx.events.push('fall');
   ctx.updateTraining=()=>ctx.events.push('training');
   vm.createContext(ctx);
-  vm.runInContext(['envEdgeRatio','inRing','isOutsideRing','updatePin','damageCat','updateReentry','updateMatch'].map(fn).join('\n'),ctx);
+  vm.runInContext(['envEdgeRatio','inRing','isOutsideRing','canKickOut','updatePin','damageCat','updateReentry','updateMatch'].map(fn).join('\n'),ctx);
   return ctx;
 }
 function cat(x=0,z=0,y=1.95){return{state:'in',name:'QA',hp:250,maxHp:250,downTimer:0,outTimer:0,lastMoveAt:10,lastMoveX:-1,lastMoveZ:0,reentryCooldownUntil:0,bodies:{torso:{position:{x,y,z},velocity:{x:0,y:0,z:0},wakeUp(){}}}};}
@@ -133,20 +133,27 @@ test('ground support removes roll and pitch without changing heading or travel',
   assert.equal(c.walkingOnGround(a,10),false);
 });
 
-test('walking up a continuous ramp skips the hop, a flower bed still triggers it',()=>{
+test('continuous ramps skip hops while flower beds and thin hub walls trigger them',()=>{
   const c=fixture();
-  Object.assign(c,{MOVE_SPEED:6,CAT_H:1.35,AUTO_STEP_MAX_RISE:0.74,AUTO_STEP_HOP_SPEED:4.4});
+  Object.assign(c,{MOVE_SPEED:6,CAT_H:1.35,AUTO_STEP_MAX_RISE:1.15*1.35,HUB_STEP_MAX_RISE:1.45*1.35,AUTO_STEP_HOP_SPEED:4.4});
   vm.runInContext(fn('catMove'),c);
-  function climb(surface,offset){
+  function climb(surface,offset,hub=false,prop=()=>0){
+    c.Hub={active:hub};
     const a=cat(0,0,0.78);
     a.isPlayer=true;
     c.surfaceYAt=surface;
-    c.stepSurfaceAhead=x=>surface(x)+offset;
+    c.stepSurfaceAhead=x=>Math.max(surface(x)+offset,prop(x));
     c.catMove(a,1,0);
     return a.bodies.torso.velocity.y;
   }
   assert.equal(climb(x=>x*0.45,0.07),0);
+  assert.equal(climb(x=>x*0.45,0.07,true),0);
+  assert.equal(climb(x=>Math.max(0,x-1)*0.45,0.07,true),0); // ramp starts beyond the near probes
+  assert.equal(climb(x=>Math.min(0.3,x*0.45),0.07,true),0); // crest
+  const wall=x=>x>1.3&&x<1.5?1.8:0;
+  assert.ok(climb(()=>0,0,true,wall)>0);
+  assert.ok(climb(x=>x*0.19,0,true,wall)>0);
   assert.equal(climb(x=>x*0.19,0),0);
-  assert.equal(climb(x=>x>0.3?0.42:0,0),4.4);
+  assert.equal(climb(x=>x>0.3?0.42:0,0),4.4+0.42*2.2);
   assert.equal(climb(x=>x>0.5?1.56:0,0),0);
 });
