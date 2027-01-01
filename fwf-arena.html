@@ -4033,8 +4033,23 @@ function buildGarden(cx, cz, gate, bodies) {
   const fenceH = hubCopy ? HUB_WALL_H : 2.4;
   const g = new THREE.Group(); g.position.set(cx, 0, cz);
   const W = 17.6, D = 13.2, HX = W / 2, HZ = D / 2;
-  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(W + 14, D + 12), ENV_MATS.grass);
-  lawn.rotation.x = -Math.PI / 2; lawn.position.y = 0.01; lawn.receiveShadow = true; g.add(lawn);
+  // Hub lawn east edge trims to butt the parking asphalt (world x -99)
+  // instead of overlapping it 2.8 m at the same height — that overlap
+  // z-fought and flashed grass/concrete (Kyle, Jan 1). Side strips keep
+  // grass east of the trim beyond the asphalt's z range (+-9.5).
+  const lawnW = hubCopy ? W + 11.2 : W + 14;
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(lawnW, D + 12), ENV_MATS.grass);
+  lawn.rotation.x = -Math.PI / 2; lawn.position.y = 0.01;
+  if (hubCopy) lawn.position.x = -1.4;
+  lawn.receiveShadow = true; g.add(lawn);
+  if (hubCopy) {
+    for (const sz of [-1, 1]) {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(2.8, (D + 12) / 2 - 9.5), ENV_MATS.grass);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(14.4, 0.01, sz * (9.5 + ((D + 12) / 2 - 9.5) / 2));
+      strip.receiveShadow = true; g.add(strip);
+    }
+  }
   // Ground skirt to horizon: lawn edge used to reveal sky-blue background
   // beneath/around the garden (Kyle Dec 14). Grass-green, fog fades it.
   const skirt = new THREE.Mesh(new THREE.CircleGeometry(90, 40),
@@ -12185,7 +12200,7 @@ function buildLockerSet() {
 }
 function buildParkingSet() {
   const g = new THREE.Group(); g.position.set(-84, 0, 0); // hub layout: parking far west
-  const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(30, 19), segMat(0x232329, { roughness: 1 }));
+  const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(30, 19), segMat(0x232329, { roughness: 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   g.userData.floorMat = asphalt.material;
   asphalt.rotation.x = -Math.PI / 2; asphalt.position.y = 0.01; g.add(asphalt);
   for (let i = 0; i < 6; i++) segBox(g, 0.28, 0.03, 7, -10 + i * 4, 0.03, -4.5, segMat(0xd8d8ce));
@@ -12556,7 +12571,7 @@ function buildHub() {
   hubSign('KITCHEN', -44, 5.6, -26.4, 0, 5.2);
   // --- Garden: west of the parking lot through the gate. Centre (-112,0).
   const path = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.8), ENV_MATS.grass);
-  path.rotation.x = -Math.PI / 2; path.position.set(-101.2, 0.015, 0);
+  path.rotation.x = -Math.PI / 2; path.position.set(-101.2, 0.025, 0); // clear of lawn depth at grazing angles
   path.receiveShadow = true; hubGroup.add(path);
   hubWall(-103.2, -2.4, -99, -2.4, HUB_WALL_H, darkM);
   hubWall(-103.2, 2.4, -99, 2.4, HUB_WALL_H, darkM);
