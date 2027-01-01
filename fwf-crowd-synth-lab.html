@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>FWF Crowd Synth Lab</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html,body { margin:0; padding:0; background:#0d0d10; color:#f2ead8;
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    user-select:none; -webkit-user-select:none; touch-action: manipulation; }
+  header { padding:14px 16px 6px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  h1 { font-size:22px; margin:0; letter-spacing:1px; }
+  h1 .red { color:#e63946; } h1 .gold { color:#f5b301; }
+  .tag { font-size:11px; letter-spacing:3px; color:#9a917e; }
+  .spacer { flex:1; }
+  button { font:inherit; cursor:pointer; border:0; border-radius:10px; }
+  #stopBtn { background:#e63946; color:#fff; font-weight:700; padding:10px 18px; font-size:15px; }
+  #copyBtn { background:#f5b301; color:#17130a; font-weight:700; padding:10px 14px; font-size:15px; }
+  .sliders { display:flex; gap:14px; flex-wrap:wrap; padding:8px 16px 4px; }
+  .slider { flex:1 1 140px; min-width:130px; }
+  .slider label { display:flex; justify-content:space-between; font-size:12px;
+    letter-spacing:1px; color:#cbbf9f; margin-bottom:2px; }
+  .slider input { width:100%; accent-color:#e63946; height:28px; margin:0; }
+  main { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr));
+    gap:12px; padding:12px 16px 28px; }
+  .card { background:#17171c; border:1px solid #2b2b33; border-radius:14px; padding:12px; }
+  .card h2 { font-size:16px; margin:0 0 10px; display:flex; align-items:center; gap:8px; }
+  .card h2 svg { flex:0 0 auto; }
+  .row { display:flex; gap:8px; }
+  .play { flex:1; background:#23232b; color:#f2ead8; padding:14px 4px; font-size:15px;
+    font-weight:700; border:1px solid #383843; }
+  .play:active, .play.playing { background:#e63946; border-color:#e63946; color:#fff; }
+  .play.picked { outline:2px solid #f5b301; outline-offset:-2px; }
+  .play small { display:block; font-weight:400; font-size:11px; color:#b8ae94; margin-top:2px; }
+  .play.playing small, .play:active small { color:#ffe9e9; }
+  @media (max-width:560px){ main{grid-template-columns:1fr 1fr;} .play{padding:12px 2px;font-size:14px;} }
+  @media (max-width:380px){ main{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1><span class="red">FWF</span> CROWD <span class="gold">SYNTH</span> LAB</h1>
+    <div class="tag">MEOW IS WAR</div>
+  </div>
+  <div class="spacer"></div>
+  <button id="copyBtn">Copy picks</button>
+  <button id="stopBtn">Stop</button>
+</header>
+<div class="sliders">
+  <div class="slider"><label><span>Crowd size</span><span id="sizeVal"></span></label>
+    <input id="size" type="range" min="20" max="300" value="120"></div>
+  <div class="slider"><label><span>Intensity</span><span id="intVal"></span></label>
+    <input id="intensity" type="range" min="10" max="100" value="70"></div>
+  <div class="slider"><label><span>Chant tempo</span><span id="tempoVal"></span></label>
+    <input id="tempo" type="range" min="70" max="160" value="112"></div>
+</div>
+<main id="grid"></main>
+
+<script>
+"use strict";
+/* ============ Procedural crowd synth engine ============
+   No samples. Voices = sawtooth glottis through two formant bandpasses.
+   Claps = clustered filtered-noise transients. Everything takes
+   (ctx, dest, t0, P) so the same code renders live or offline. */
+
+const rnd = (a,b)=>a+Math.random()*(b-a);
+const pick = arr=>arr[Math.floor(Math.random()*arr.length)];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+const noiseBufs = new WeakMap();
+function noiseBuf(ctx){
+  let b = noiseBufs.get(ctx);
+  if(!b){
+    b = ctx.createBuffer(1, ctx.sampleRate*2, ctx.sampleRate);
+    const d = b.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+    noiseBufs.set(ctx,b);
+  }
+  return b;
+}
+function env(ctx,t,a,peak,dur,rel){
+  const g=ctx.createGain(); const gp=g.gain;
+  gp.setValueAtTime(0.0001,t);
+  gp.exponentialRampToValueAtTime(Math.max(peak,0.0002), t+a);
+  gp.setValueAtTime(Math.max(peak,0.0002), t+Math.max(a,dur-rel));
+  gp.exponentialRampToValueAtTime(0.0001, t+dur);
+  return g;
+}
+function panNode(ctx,p){
+  if(ctx.createStereoPanner){ const n=ctx.createStereoPanner(); n.pan.value=clamp(p,-1,1); return n; }
+  return ctx.createGain();
+}
+/* Vowels: [F1,F2] formant pairs */
+const VOWEL = {
+  ah:[730,1090], eh:[530,1840], ee:[270,2290], oh:[570,840],
+  oo:[300,870], uh:[640,1190], aw:[570,840], ae:[660,1720], ih:[400,1920]
+};
+/* One crowd voice: saw glottis + breath noise through formants.
+   f0->f1 pitch glide, vowel a->b morph, vibrato wobble. */
+function voice(ctx,dest,t,o){
+  const dur=o.dur, vol=o.vol||0.05;
+  const osc=ctx.createOscillator(); osc.type='sawtooth';
+  osc.frequency.setValueAtTime(o.f0,t);
+  if(o.f1) osc.frequency.exponentialRampToValueAtTime(Math.max(40,o.f1), t+dur*(o.glideAt||0.85));
+  if(o.vib){ const lfo=ctx.createOscillator(); lfo.frequency.value=rnd(4,7);
+    const lg=ctx.createGain(); lg.gain.value=o.f0*o.vib;
+    lfo.connect(lg); lg.connect(osc.frequency); lfo.start(t); lfo.stop(t+dur+0.05); }
+  const va=VOWEL[o.vowel||'ah'], vb=VOWEL[o.vowel2||o.vowel||'ah'];
+  const g=env(ctx,t,o.attack||0.06,vol,dur,o.release||Math.min(0.25,dur*0.4));
+  const pan=panNode(ctx,o.pan!==undefined?o.pan:rnd(-0.8,0.8));
+  g.connect(pan); pan.connect(dest);
+  [0,1].forEach(i=>{
+    const bp=ctx.createBiquadFilter(); bp.type='bandpass';
+    bp.frequency.setValueAtTime(va[i]*rnd(0.92,1.08),t);
+    bp.frequency.exponentialRampToValueAtTime(vb[i]*rnd(0.92,1.08),t+dur*0.8);
+    bp.Q.value=i?7:5;
+    const bg=ctx.createGain(); bg.gain.value=i?0.55:1.0;
+    osc.connect(bp); bp.connect(bg); bg.connect(g);
+  });
+  const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=3200;
+  const lg2=ctx.createGain(); lg2.gain.value=0.25;
+  osc.connect(lp); lp.connect(lg2); lg2.connect(g);
+  /* breath */
+  const ns=ctx.createBufferSource(); ns.buffer=noiseBuf(ctx); ns.loop=true;
+  const nb=ctx.createBiquadFilter(); nb.type='bandpass'; nb.frequency.value=va[1]; nb.Q.value=1.2;
+  const ng=ctx.createGain(); ng.gain.value=0.10;
+  ns.connect(nb); nb.connect(ng); ng.connect(g);
+  osc.start(t); osc.stop(t+dur+0.05); ns.start(t); ns.stop(t+dur+0.05);
+}
+/* A crowd of voices: count scaled by P.size, pitch spread by sex mix. */
+function crowdVoices(ctx,dest,t,o){
+  const n=Math.max(2,Math.round(o.count*P.size/120));
+  const vol=(o.vol||0.05)*Math.sqrt(40/Math.max(8,n))*P.intensity/0.7;
+  for(let i=0;i<n;i++){
+    const female=Math.random()<0.45;
+    const base=female?rnd(190,300):rnd(95,165);
+    const f0=base*(o.pitchMul||1)*rnd(0.94,1.06);
+    voice(ctx,dest,t+rnd(0,o.spread||0.25),{
+      dur:o.dur*rnd(0.8,1.15), f0:f0,
+      f1:o.glide?f0*o.glide*rnd(0.95,1.05):null,
+      vowel:typeof o.vowel==='function'?o.vowel():pick(o.vowels||['ah']),
+      vowel2:o.vowel2, vol:vol*rnd(0.6,1.3),
+      attack:o.attack||0.08, release:o.release, vib:o.vib||0.012,
+      pan:rnd(-0.85,0.85)
+    });
+  }
+}
+/* One pair of hands: 3-4 micro-transients, bandpassed noise. */
+function clapHand(ctx,dest,t,vol,pan){
+  const hits=3+Math.floor(Math.random()*2);
+  for(let i=0;i<hits;i++){
+    const tt=t+i*rnd(0.006,0.014);
+    const ns=ctx.createBufferSource(); ns.buffer=noiseBuf(ctx);
+    ns.playbackRate.value=rnd(0.9,1.15);
+    const bp=ctx.createBiquadFilter(); bp.type='bandpass';
+    bp.frequency.value=rnd(1100,2400); bp.Q.value=rnd(0.8,1.6);
+    const g=env(ctx,tt,0.002,vol*(i?0.55:1),rnd(0.05,0.1),0.05);
+    const p=panNode(ctx,pan!==undefined?pan:rnd(-0.85,0.85));
+    ns.connect(bp); bp.connect(g); g.connect(p); p.connect(dest);
+    ns.start(tt,rnd(0,1.5)); ns.stop(tt+0.15);
+  }
+}
+function clapCrowd(ctx,dest,t,o){
+  const hands=Math.max(3,Math.round(o.hands*P.size/120));
+  const vol=(o.vol||0.16)*Math.sqrt(30/Math.max(6,hands))*P.intensity/0.7;
+  for(let i=0;i<hands;i++)
+    clapHand(ctx,dest,t+rnd(0,o.spread!==undefined?o.spread:0.045),vol*rnd(0.6,1.25));
+}
+function whoop(ctx,dest,t,vol){
+  const osc=ctx.createOscillator(); osc.type='sine';
+  const f=rnd(500,800);
+  osc.frequency.setValueAtTime(f,t);
+  osc.frequency.exponentialRampToValueAtTime(f*rnd(1.7,2.3),t+0.16);
+  osc.frequency.exponentialRampToValueAtTime(f*1.25,t+rnd(0.35,0.55));
+  const g=env(ctx,t,0.03,vol,0.55,0.3);
+  const p=panNode(ctx,rnd(-0.8,0.8));
+  osc.connect(g); g.connect(p); p.connect(dest);
+  osc.start(t); osc.stop(t+0.65);
+}
+function whistle(ctx,dest,t,vol){
+  const osc=ctx.createOscillator(); osc.type='sine';
+  const f=rnd(2100,2800);
+  osc.frequency.setValueAtTime(f,t);
+  osc.frequency.linearRampToValueAtTime(f*rnd(1.08,1.25),t+0.22);
+  osc.frequency.linearRampToValueAtTime(f*0.94,t+0.5);
+  const lfo=ctx.createOscillator(); lfo.frequency.value=28;
+  const lg=ctx.createGain(); lg.gain.value=90;
+  lfo.connect(lg); lg.connect(osc.frequency);
+  const g=env(ctx,t,0.04,vol,0.55,0.25);
+  const p=panNode(ctx,rnd(-0.8,0.8));
+  osc.connect(g); g.connect(p); p.connect(dest);
+  osc.start(t); osc.stop(t+0.65); lfo.start(t); lfo.stop(t+0.65);
+}
+function noiseSwell(ctx,dest,t,o){
+  const ns=ctx.createBufferSource(); ns.buffer=noiseBuf(ctx); ns.loop=true;
+  const bp=ctx.createBiquadFilter(); bp.type='bandpass';
+  bp.frequency.setValueAtTime(o.f0,t);
+  bp.frequency.exponentialRampToValueAtTime(o.f1,t+o.dur*0.7);
+  bp.Q.value=o.q||0.6;
+  const g=env(ctx,t,o.attack||o.dur*0.35,o.vol,o.dur,o.release||o.dur*0.4);
+  ns.connect(bp); bp.connect(g); g.connect(dest);
+  ns.start(t); ns.stop(t+o.dur+0.1);
+}
+
+/* ================= The sounds ================= */
+let P={size:120,intensity:0.7,tempo:112};
+
+const SOUNDS=[
+{ id:'bed', name:'Crowd bed', variants:[
+  {k:'A',label:'Murmur',dur:4.5,fn:(c,d,t)=>{
+    for(let s=0;s<4;s++) crowdVoices(c,d,t+s*1.05,{count:26,dur:1.5,spread:0.7,
+      vowels:['uh','oh','eh','ah'],vol:0.035,attack:0.35,release:0.6,pitchMul:0.92});
+    noiseSwell(c,d,t,{dur:4.5,f0:500,f1:650,vol:0.05*P.intensity,attack:0.8,release:1.2});
+  }},
+  {k:'B',label:'Excited buzz',dur:4.5,fn:(c,d,t)=>{
+    for(let s=0;s<5;s++) crowdVoices(c,d,t+s*0.85,{count:30,dur:1.2,spread:0.55,
+      vowels:['ah','eh','ae','oh'],vol:0.045,attack:0.2,release:0.5,pitchMul:1.12,glide:1.06});
+    for(let i=0;i<7;i++) whoop(c,d,t+rnd(0.3,3.8),0.05*P.intensity);
+  }},
+  {k:'C',label:'Hushed',dur:4.5,fn:(c,d,t)=>{
+    for(let s=0;s<3;s++) crowdVoices(c,d,t+s*1.4,{count:16,dur:1.8,spread:0.9,
+      vowels:['oo','uh','oh'],vol:0.026,attack:0.5,release:0.8,pitchMul:0.85});
+    noiseSwell(c,d,t,{dur:4.5,f0:380,f1:460,vol:0.03*P.intensity,attack:1,release:1.4});
+  }}
+]},
+{ id:'clap', name:'Clapping', variants:[
+  {k:'A',label:'Applause',dur:4,fn:(c,d,t)=>{
+    const beats=26;
+    for(let i=0;i<beats;i++){
+      const tt=t+i*0.145+rnd(-0.03,0.03);
+      const fade=i<3?0.5+i*0.25:(i>beats-5?1-(i-(beats-5))*0.18:1);
+      clapCrowd(c,d,tt,{hands:14,vol:0.13*fade,spread:0.07});
+    }
+    crowdVoices(c,d,t+0.2,{count:20,dur:3.2,spread:0.8,vowels:['ah','eh'],vol:0.03,attack:0.5,release:1});
+  }},
+  {k:'B',label:'Slow clap builds',dur:6,fn:(c,d,t)=>{
+    let tt=t, gap=0.85;
+    while(tt<t+5.4){ clapCrowd(c,d,tt,{hands:26,vol:0.17,spread:0.03});
+      tt+=gap; gap=Math.max(0.24,gap*0.88); }
+    crowdVoices(c,d,t+3.4,{count:34,dur:2.4,spread:0.5,vowels:['ah','ae'],vol:0.05,
+      attack:0.7,release:0.8,glide:1.18,pitchMul:1.1});
+  }},
+  {k:'C',label:'On the beat',dur:4.6,fn:(c,d,t)=>{
+    const beat=60/P.tempo;
+    for(let i=0;i<8;i++) clapCrowd(c,d,t+i*beat,{hands:34,vol:0.19,spread:0.022});
+  }}
+]},
+{ id:'cheer', name:'Cheering', variants:[
+  {k:'A',label:'Big swell',dur:4,fn:(c,d,t)=>{
+    crowdVoices(c,d,t,{count:55,dur:3.4,spread:0.45,vowels:['ah','ae','eh'],vol:0.06,
+      attack:0.55,release:1.1,glide:1.22,pitchMul:1.08});
+    for(let i=0;i<22;i++) clapCrowd(c,d,t+0.4+i*0.14+rnd(-0.03,0.03),{hands:10,vol:0.1,spread:0.06});
+    noiseSwell(c,d,t,{dur:3.8,f0:700,f1:1300,vol:0.07*P.intensity,attack:0.7,release:1.3});
+  }},
+  {k:'B',label:'Whoops',dur:3.6,fn:(c,d,t)=>{
+    crowdVoices(c,d,t,{count:40,dur:3,spread:0.4,vowels:['ah','ee','eh'],vol:0.05,
+      attack:0.4,release:1,glide:1.15,pitchMul:1.15});
+    for(let i=0;i<16;i++) whoop(c,d,t+rnd(0.1,2.6),rnd(0.04,0.09)*P.intensity);
+  }},
+  {k:'C',label:'Whistles',dur:3.6,fn:(c,d,t)=>{
+    crowdVoices(c,d,t,{count:44,dur:3,spread:0.4,vowels:['ah','ae'],vol:0.05,
+      attack:0.45,release:1,glide:1.18});
+    for(let i=0;i<9;i++) whistle(c,d,t+rnd(0.2,2.4),rnd(0.025,0.05)*P.intensity);
+    for(let i=0;i<18;i++) clapCrowd(c,d,t+0.3+i*0.15,{hands:9,vol:0.09,spread:0.06});
+  }}
+]},
+{ id:'roar', name:'Roaring', variants:[
+  {k:'A',label:'Full roar',dur:4.2,fn:(c,d,t)=>{
+    crowdVoices(c,d,t,{count:80,dur:3.6,spread:0.3,vowels:['ah','aw','ae'],vol:0.075,
+      attack:0.35,release:1.2,glide:1.1,pitchMul:0.98,vib:0.02});
+    noiseSwell(c,d,t,{dur:4,f0:420,f1:900,vol:0.13*P.intensity,attack:0.4,release:1.4,q:0.45});
+    for(let i=0;i<10;i++) whoop(c,d,t+rnd(0.3,2.8),0.06*P.intensity);
+  }},
+  {k:'B',label:'Sustained',dur:6,fn:(c,d,t)=>{
+    for(let s=0;s<3;s++) crowdVoices(c,d,t+s*1.7,{count:64,dur:2.6,spread:0.4,
+      vowels:['ah','aw'],vol:0.065,attack:0.6,release:1,glide:s?1.02:1.14});
+    noiseSwell(c,d,t,{dur:5.8,f0:480,f1:820,vol:0.1*P.intensity,attack:0.8,release:1.6,q:0.5});
+  }},
+  {k:'C',label:'Pop',dur:2,fn:(c,d,t)=>{
+    crowdVoices(c,d,t,{count:70,dur:1.5,spread:0.14,vowels:['ah','ae'],vol:0.08,
+      attack:0.12,release:0.7,glide:1.2,pitchMul:1.12});
+    noiseSwell(c,d,t,{dur:1.8,f0:600,f1:1200,vol:0.11*P.intensity,attack:0.15,release:0.8});
+  }}
+]},
+{ id:'boo', name:'Booing', variants:[
+  {k:'A',label:'Booo',dur:3.8,fn:(c,d,t)=>{
+    crowdVoices(c,d,t,{count:52,dur:3.2,spread:0.35,vowels:['oo'],vowel2:'oh',vol:0.065,
+      attack:0.3,release:1,glide:0.78,pitchMul:0.9,vib:0.02});
+    noiseSwell(c,d,t,{dur:3.6,f0:340,f1:260,vol:0.06*P.intensity,attack:0.5,release:1.2});
+  }},
+  {k:'B',label:'Groans',dur:3.6,fn:(c,d,t)=>{
+    for(let s=0;s<3;s++) crowdVoices(c,d,t+s*0.9,{count:36,dur:1.6,spread:0.45,
+      vowels:['uh','aw','oh'],vol:0.055,attack:0.25,release:0.7,glide:0.82,pitchMul:0.88});
+  }},
+  {k:'C',label:'Angry',dur:3.8,fn:(c,d,t)=>{
+    crowdVoices(c,d,t,{count:58,dur:3.2,spread:0.3,vowels:['oo','aw'],vol:0.07,
+      attack:0.22,release:1,glide:0.74,pitchMul:0.94,vib:0.03});
+    for(let i=0;i<12;i++) clapCrowd(c,d,t+0.5+i*0.24,{hands:7,vol:0.08,spread:0.09});
+    noiseSwell(c,d,t,{dur:3.6,f0:300,f1:220,vol:0.07*P.intensity,attack:0.4,release:1.2});
+  }}
+]},
+{ id:'chant', name:'Rhythmic chanting', variants:[
+  {k:'A',label:'MEOW! MEOW!',dur:5,fn:(c,d,t)=>chant(c,d,t,[0,1,2,3,4,5,6,7],['ae','aw'])},
+  {k:'B',label:'Three-beat',dur:5.4,fn:(c,d,t)=>chant(c,d,t,[0,1,2, 3.5,4.5,5.5, 7,8,9],['ah','eh'])},
+  {k:'C',label:'This is awesome',dur:5.6,fn:(c,d,t)=>{
+    /* THIS(0) IS(.5) AWE(1) SOME(1.5) rest, x3 — claps on every syllable */
+    const syl=[];
+    for(let r=0;r<3;r++) [0,0.5,1,1.5].forEach(x=>syl.push(r*2.6+x));
+    chant(c,d,t,syl,['ih','ah','aw','uh']);
+  }}
+]},
+{ id:'react', name:'Reactions', variants:[
+  {k:'A',label:'Gasp',dur:2,fn:(c,d,t)=>{
+    noiseSwell(c,d,t,{dur:0.7,f0:900,f1:2400,vol:0.24*P.intensity,attack:0.1,release:0.45,q:0.8});
+    crowdVoices(c,d,t+0.05,{count:34,dur:0.9,spread:0.18,vowels:['ah'],vowel2:'oh',vol:0.045,
+      attack:0.08,release:0.5,glide:1.3,pitchMul:1.25});
+    crowdVoices(c,d,t+0.75,{count:22,dur:1.1,spread:0.5,vowels:['uh','oh'],vol:0.03,
+      attack:0.3,release:0.6,glide:0.9});
+  }},
+  {k:'B',label:'Ooooh',dur:2.8,fn:(c,d,t)=>{
+    crowdVoices(c,d,t,{count:48,dur:2.3,spread:0.22,vowels:['oo'],vowel2:'oh',vol:0.06,
+      attack:0.35,release:0.9,glide:0.8,pitchMul:1.12,vib:0.015});
+  }},
+  {k:'C',label:'Laugh',dur:3,fn:(c,d,t)=>{
+    for(let i=0;i<Math.round(38*P.size/120);i++){
+      const tt=t+rnd(0,0.5), base=Math.random()<0.45?rnd(240,340):rnd(130,190);
+      for(let h=0;h<5;h++) voice(c,d,tt+h*rnd(0.13,0.18),{dur:0.11,f0:base*rnd(0.95,1.05),
+        f1:base*0.85,vowel:'ah',vowel2:'uh',vol:0.14*P.intensity,attack:0.02,release:0.06});
+    }
+  }}
+]},
+{ id:'pin', name:'Pin count', variants:[
+  {k:'A',label:'One! Two! Three!',dur:4.4,fn:(c,d,t)=>{
+    [0,1.15,2.3].forEach((off,i)=>{
+      crowdVoices(c,d,t+off,{count:44+i*16,dur:0.85,spread:0.1,
+        vowels:[['uh','ah','ee'][i]],vol:0.07+i*0.015,attack:0.05,release:0.45,
+        glide:1.08,pitchMul:1.02+i*0.09});
+      clapCrowd(c,d,t+off,{hands:30+i*10,vol:0.17,spread:0.03});
+    });
+    crowdVoices(c,d,t+3.0,{count:70,dur:1.3,spread:0.3,vowels:['ah','ae'],vol:0.07,
+      attack:0.25,release:0.7,glide:1.2,pitchMul:1.15});
+  }},
+  {k:'B',label:'Kick-out groan',dur:4.4,fn:(c,d,t)=>{
+    [0,1.15].forEach((off,i)=>{
+      crowdVoices(c,d,t+off,{count:44+i*14,dur:0.85,spread:0.1,vowels:['uh','ah'],vol:0.07,
+        attack:0.05,release:0.45,glide:1.08,pitchMul:1.02+i*0.09});
+      clapCrowd(c,d,t+off,{hands:30,vol:0.16,spread:0.03});
+    });
+    crowdVoices(c,d,t+2.3,{count:52,dur:1.8,spread:0.25,vowels:['aw','uh'],vowel2:'oh',vol:0.06,
+      attack:0.18,release:0.9,glide:0.76,pitchMul:1.05});
+  }},
+  {k:'C',label:'Near fall',dur:4.4,fn:(c,d,t)=>{
+    [0,1.0,2.0].forEach((off,i)=>{
+      crowdVoices(c,d,t+off,{count:40+i*18,dur:0.8,spread:0.09,vowels:['uh','ah','ee'],
+        vol:0.065+i*0.02,attack:0.04,release:0.4,glide:1.12,pitchMul:1.05+i*0.12});
+    });
+    noiseSwell(c,d,t+2.0,{dur:1.6,f0:800,f1:1800,vol:0.09*P.intensity,attack:0.2,release:0.9});
+    for(let i=0;i<8;i++) whoop(c,d,t+2.1+rnd(0,1.2),0.06*P.intensity);
+  }}
+]}
+];
+/* Chant: syllable pulses locked to the beat grid (positions in beats),
+   voices + claps together, slight human timing jitter, vowel alternates. */
+function chant(c,d,t,beats,vowels){
+  const beat=60/P.tempo;
+  beats.forEach((b,i)=>{
+    const tt=t+b*beat;
+    crowdVoices(c,d,tt,{count:46,dur:Math.min(0.42,beat*0.72),spread:0.035,
+      vowels:[vowels[i%vowels.length]],vowel2:'aw',vol:0.075,
+      attack:0.025,release:0.16,glide:0.94,pitchMul:1.06,vib:0.008});
+    clapCrowd(c,d,tt,{hands:36,vol:0.18,spread:0.02});
+  });
+  const total=(Math.max.apply(null,beats)+1)*beat;
+  crowdVoices(c,d,t,{count:18,dur:total,spread:0.6,vowels:['ah','eh'],vol:0.022,
+    attack:0.4,release:0.7});
+}
+
+/* ================= Lab UI ================= */
+let actx=null, master=null, buses=[];
+function ensureCtx(){
+  if(!actx){
+    actx=new (window.AudioContext||window.webkitAudioContext)();
+    const comp=actx.createDynamicsCompressor();
+    comp.threshold.value=-14; comp.ratio.value=6; comp.attack.value=0.004; comp.release.value=0.24;
+    master=actx.createGain(); master.gain.value=0.9;
+    master.connect(comp); comp.connect(actx.destination);
+  }
+  if(actx.state==='suspended') actx.resume();
+  return actx;
+}
+function stopAll(){
+  buses.forEach(b=>{ try{b.gain.cancelScheduledValues(actx.currentTime);
+    b.gain.setTargetAtTime(0.0001,actx.currentTime,0.03);
+    setTimeout(()=>{try{b.disconnect()}catch(e){}},250);}catch(e){} });
+  buses=[];
+  document.querySelectorAll('.play.playing').forEach(el=>el.classList.remove('playing'));
+}
+const picks={};
+function playVariant(sound,variant,btn){
+  ensureCtx(); stopAll();
+  const bus=actx.createGain(); bus.gain.value=1; bus.connect(master); buses.push(bus);
+  variant.fn(actx,bus,actx.currentTime+0.05);
+  picks[sound.id]=variant.k;
+  document.querySelectorAll('[data-sound="'+sound.id+'"] .play')
+    .forEach(el=>el.classList.toggle('picked',el.dataset.k===variant.k));
+  if(btn){ btn.classList.add('playing');
+    setTimeout(()=>btn.classList.remove('playing'),variant.dur*1000); }
+}
+const ICON='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f5b301" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>';
+const grid=document.getElementById('grid');
+SOUNDS.forEach(sound=>{
+  const card=document.createElement('section'); card.className='card'; card.dataset.sound=sound.id;
+  const h=document.createElement('h2'); h.innerHTML=ICON; h.appendChild(document.createTextNode(sound.name));
+  card.appendChild(h);
+  const row=document.createElement('div'); row.className='row';
+  sound.variants.forEach(v=>{
+    const b=document.createElement('button'); b.className='play'; b.dataset.k=v.k;
+    b.innerHTML=v.k+'<small>'+v.label+'</small>';
+    b.addEventListener('click',()=>playVariant(sound,v,b));
+    row.appendChild(b);
+  });
+  card.appendChild(row); grid.appendChild(card);
+});
+function readSliders(){
+  P.size=+document.getElementById('size').value;
+  P.intensity=+document.getElementById('intensity').value/100;
+  P.tempo=+document.getElementById('tempo').value;
+  document.getElementById('sizeVal').textContent=P.size;
+  document.getElementById('intVal').textContent=document.getElementById('intensity').value+'%';
+  document.getElementById('tempoVal').textContent=P.tempo+' bpm';
+}
+['size','intensity','tempo'].forEach(id=>document.getElementById(id).addEventListener('input',readSliders));
+readSliders();
+document.getElementById('stopBtn').addEventListener('click',()=>{ if(actx) stopAll(); });
+document.getElementById('copyBtn').addEventListener('click',async e=>{
+  const lines=SOUNDS.map(s=>s.name+': '+(picks[s.id]||'-')).join('\n');
+  const text='FWF crowd synth picks (size '+P.size+', intensity '+
+    Math.round(P.intensity*100)+'%, tempo '+P.tempo+' bpm)\n'+lines;
+  try{ await navigator.clipboard.writeText(text); e.target.textContent='Copied'; }
+  catch(err){ e.target.textContent='Copy failed'; }
+  setTimeout(()=>e.target.textContent='Copy picks',1600);
+});
+/* Headless/offline measurement hook: render one variant to a buffer. */
+window.__crowdLab={ SOUNDS:SOUNDS.map(s=>({id:s.id,name:s.name,
+    variants:s.variants.map(v=>({k:v.k,label:v.label,dur:v.dur}))})),
+  setParams:p=>{Object.assign(P,p);},
+  render:async(id,k,params)=>{
+    if(params) Object.assign(P,params);
+    const s=SOUNDS.find(x=>x.id===id), v=s.variants.find(x=>x.k===k);
+    const sr=22050, oc=new OfflineAudioContext(2,Math.ceil(sr*(v.dur+0.6)),sr);
+    const comp=oc.createDynamicsCompressor();
+    comp.threshold.value=-14; comp.ratio.value=6; comp.attack.value=0.004; comp.release.value=0.24;
+    const g=oc.createGain(); g.gain.value=0.9; g.connect(comp); comp.connect(oc.destination);
+    v.fn(oc,g,0.05);
+    const buf=await oc.startRendering();
+    let peak=0,sum=0,n=0,zc=0,prev=0;
+    const d0=buf.getChannelData(0), d1=buf.getChannelData(1);
+    for(let i=0;i<d0.length;i++){ const x=(d0[i]+d1[i])/2;
+      peak=Math.max(peak,Math.abs(d0[i]),Math.abs(d1[i])); sum+=x*x; n++;
+      if((x>=0)!==(prev>=0)) zc++; prev=x; }
+    /* crude band energy via Goertzel at a few centres */
+    const bands={};
+    [150,400,900,2000,4500].forEach(f=>{
+      const w=2*Math.PI*f/sr, cw=Math.cos(w), coeff=2*cw;
+      let s0=0,s1=0,s2=0;
+      for(let i=0;i<d0.length;i+=2){ s0=(d0[i]+d1[i])/2+coeff*s1-s2; s2=s1; s1=s0; }
+      bands[f]=Math.round(10*Math.log10((s1*s1+s2*s2-coeff*s1*s2)/ (n*n) +1e-12));
+    });
+    return {id,k,rms:+Math.sqrt(sum/n).toFixed(4),peak:+peak.toFixed(3),
+      zcr:Math.round(zc/(d0.length/sr)),bands};
+  }};
+</script>
+</body>
+</html>
