@@ -630,6 +630,16 @@ function buildArena() {
     std({ color: 0x3a3f4a, metalness: 0.7, roughness: 0.4 }));
   const screen = box(g, 0.4 * S, 4 * S, 7 * S, STAGE_X - 2.6 * S, 3.4 * S, 0, screenM);
   screen.castShadow = false;
+  // Guard rails (Kyle, Jan 1): ramp/stage side + back rails, centre gap open.
+  const railM = std({ color: 0x2a2d34, roughness: 0.6, metalness: 0.4 });
+  for (const rz of [-3.35, 3.35]) {
+    const rail = box(g, RAMP_LEN, 1.1, 0.18,
+      STAGE_X + STAGE_D / 2 + RAMP_LEN / 2 - 0.3 * S, STAGE_H / 2 + 0.5, rz, railM);
+    rail.rotation.z = Math.atan2(STAGE_H, RAMP_LEN);
+  }
+  for (const rz of [-7.55, 7.55]) box(g, STAGE_D, 1.1, 0.18, STAGE_X, STAGE_H + 0.55, rz, railM);
+  for (const rz of [-5.7, 5.7]) box(g, 0.18, 1.1, 3.6, STAGE_X - STAGE_D / 2, STAGE_H + 0.55, rz, railM);
+
   // Ramp edge lights.
   const edgeM = new THREE.MeshBasicMaterial({ color: 0xff3355 });
   for (let i = 0; i < 6; i++) {

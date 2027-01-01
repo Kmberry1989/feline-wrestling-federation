@@ -871,6 +871,24 @@ const STAGE_EDGE_X   = STAGE_X + STAGE_D / 2;          // stage edge at the ramp
 const RAMP_ANGLE     = Math.atan2(STAGE_H, RAMP_LEN);  // ramp slope
 const RAMP_FOOT_X    = STAGE_EDGE_X + RAMP_LEN * Math.cos(RAMP_ANGLE); // ramp meets the floor
 
+// Wall fade (Kyle, Jan 1): guard/hallway walls that block the camera's
+// view of the player cat fade out smoothly and restore when clear.
+// Floors, ring and barricades are never registered.
+const FADE_WALLS = [];
+function registerFadeWall(mesh) {
+  if (!mesh || !mesh.isMesh || mesh.userData.fadeWall) return mesh;
+  mesh.userData.fadeWall = true;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  mesh.userData.fadeSourceMats = mats; // texture upgrades land on sources later
+  mesh.material = Array.isArray(mesh.material) ? mats.map((m) => m.clone()) : mats[0].clone();
+  for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) {
+    m.transparent = true; m.opacity = 1;
+  }
+  mesh.userData.fadeOpacity = 1;
+  FADE_WALLS.push(mesh);
+  return mesh;
+}
+
 // ---------------------------------------------------------------------------
 // Renderer / scene / camera
 // ---------------------------------------------------------------------------
@@ -1701,6 +1719,30 @@ scene.add(stageGroup);
   stageGroup.add(truss);
 
 
+  registerFadeWall(screen); registerFadeWall(truss);
+  // Guard rails (Kyle, Jan 1): no dropping off the ramp/stage sides into
+  // the pockets beside them. Low rails, ramp foot + centre back gap open.
+  const railM = new THREE.MeshStandardMaterial({ color: 0x2a2d34, roughness: 0.6, metalness: 0.4 });
+  const railTopM = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xe11d2e, emissiveIntensity: 0.9 });
+  for (const rz of [-3.35, 3.35]) { // sloped ramp side rails
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(RAMP_LEN, 1.1, 0.18), railM);
+    rail.position.set(STAGE_X + stageD / 2 + RAMP_LEN / 2 - 0.3 * S, stageH / 2 + 0.5, rz);
+    rail.rotation.z = -rampAngle; rail.name = 'guardRail'; stageGroup.add(rail); registerFadeWall(rail);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(RAMP_LEN, 0.09, 0.24), railTopM);
+    cap.position.set(rail.position.x, rail.position.y + 0.58, rz);
+    cap.rotation.z = -rampAngle; cap.name = 'guardRailCap'; stageGroup.add(cap); registerFadeWall(cap);
+  }
+  for (const rz of [-7.55, 7.55]) { // stage side rails
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(stageD, 1.1, 0.18), railM);
+    rail.position.set(STAGE_X, stageH + 0.55, rz); rail.name = 'guardRail';
+    stageGroup.add(rail); registerFadeWall(rail);
+  }
+  for (const rz of [-5.7, 5.7]) { // stage back rails, centre gap to backstage ramp open
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.1, 3.6), railM);
+    rail.position.set(STAGE_X - stageD / 2, stageH + 0.55, rz); rail.name = 'guardRail';
+    stageGroup.add(rail); registerFadeWall(rail);
+  }
+
   // Ramp edge lights (small emissive posts along the ramp).
   const edgeMat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xf5b301, emissiveIntensity: 1.2 });
   for (const frac of [0.25, 0.75]) {
@@ -2322,6 +2364,14 @@ arenaStatic(2 * S, 0.6 * S, 2.5 * S, STAGE_X, 0.6 * S, 0);             // stage 
   const q = new CANNON.Quaternion();
   q.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), -rampAngle);
   arenaStatic(RAMP_LEN / 2, 0.09 * S, 1.1 * S, STAGE_X + 2 * S + RAMP_LEN / 2 - 0.3 * S, 0.55 * S, 0, q);
+}
+{ // guard rail bodies (visual in stage build): ramp sides, stage sides/back
+  const q = new CANNON.Quaternion();
+  q.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), -RAMP_ANGLE);
+  for (const rz of [-3.35, 3.35])
+    arenaStatic(RAMP_LEN / 2, 0.55, 0.09, STAGE_X + 2 * S + RAMP_LEN / 2 - 0.3 * S, STAGE_H / 2 + 0.5, rz, q);
+  for (const rz of [-7.55, 7.55]) arenaStatic(2 * S, 0.55, 0.09, STAGE_X, STAGE_H + 0.55, rz);
+  for (const rz of [-5.7, 5.7]) arenaStatic(0.09, 0.55, 1.8, STAGE_X - 2 * S, STAGE_H + 0.55, rz);
 }
 arenaStatic(1.2 * S, 0.5 * S, 0.45 * S, 0, 0.5 * S, TABLE_Z);         // commentator desk
 // No rope wall: the low invisible wall from the physics pass was REMOVED
@@ -4990,7 +5040,7 @@ function surfaceYAt(x, z) {
   }
   if (Math.abs(x) < RING_HALF && Math.abs(z) < RING_HALF) return MAT_TOP;
   // Hub ramp: corridor hall floor up to the stage top (west of stage).
-  if (x >= -47 && x < STAGE_X - STAGE_D / 2 && Math.abs(z) < 2.2) return STAGE_H * (x + 47) / 8;
+  if (x >= -47 && x < STAGE_X - STAGE_D / 2 && Math.abs(z) < 4.2) return STAGE_H * (x + 47) / 8; // full-width backstage ramp
   if (x >= STAGE_X - STAGE_D / 2 && x < STAGE_EDGE_X && Math.abs(z) < STAGE_W / 2) return STAGE_H;
   if (x >= STAGE_EDGE_X && x < RAMP_FOOT_X && Math.abs(z) < 1.1 * S) return entranceSurfaceY(x);
   return 0;
@@ -12441,7 +12491,7 @@ function hubWall(x1, z1, x2, z2, h = HUB_WALL_H, mat = null, visual = true, tOve
   const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
   const t = tOverride || (h <= HUB_WALL_H + 0.01 ? 0.5 : 0.3); // lowered walls get a hop-over cap width
   const w = Math.max(t, Math.abs(x2 - x1)), d = Math.max(t, Math.abs(z2 - z1));
-  if (visual) segBox(hubGroup, w, h, d, cx, h / 2, cz, mat || segMat(0x3d4148));
+  if (visual) registerFadeWall(segBox(hubGroup, w, h, d, cx, h / 2, cz, mat || segMat(0x3d4148)));
   staticBox(w / 2, h / 2, d / 2, cx, h / 2, cz);
 }
 function hubSign(text, x, y, z, ry, w = 4.2) {
@@ -12454,7 +12504,7 @@ function hubSign(text, x, y, z, ry, w = 4.2) {
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.2),
     new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
   sign.position.set(x, y, z); sign.rotation.y = ry;
-  hubGroup.add(sign);
+  hubGroup.add(sign); registerFadeWall(sign);
   return sign;
 }
 function hubDoorFrame(x, z, ry) {
@@ -12522,15 +12572,18 @@ function buildHub() {
   hubWall(-47, -4.2, -38.6, -4.2, CORRIDOR_WALL_H);
   hubWall(-47, 4.2, -38.6, 4.2, CORRIDOR_WALL_H);
   const rampLen = Math.hypot(8, STAGE_H);
-  const ramp = new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.35, 4.4), M.ramp);
+  // Full hall width (Kyle, Jan 1): the old 4.4 m ramp left side strips
+  // between ramp edge and hall wall where cats dropped and got trapped
+  // behind a wall that filled the screen. Ramp now meets both walls.
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.35, 8.4), M.ramp);
   ramp.position.set(-43, STAGE_H / 2 - 0.12, 0);
   ramp.rotation.z = Math.atan2(STAGE_H, 8);
   ramp.receiveShadow = true; ramp.castShadow = true;
   hubGroup.add(ramp);
   const rq = new CANNON.Quaternion();
   rq.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), Math.atan2(STAGE_H, 8));
-  staticBox(rampLen / 2, 0.18, 2.2, -43, STAGE_H / 2 - 0.12, 0, rq);
-  for (const rz of [-2.35, 2.35]) { // ramp edge lights
+  staticBox(rampLen / 2, 0.18, 4.2, -43, STAGE_H / 2 - 0.12, 0, rq);
+  for (const rz of [-4.0, 4.0]) { // ramp edge lights
     const strip = new THREE.Mesh(new THREE.BoxGeometry(rampLen, 0.09, 0.12),
       new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xe11d2e, emissiveIntensity: 1.4 }));
     strip.position.set(-43, STAGE_H / 2 + 0.08, rz);
@@ -12540,11 +12593,14 @@ function buildHub() {
   // Titantron split panels (original screen/truss hide in hub mode):
   // centre doorway at z=0 onto the stage.
   for (const sz of [-1, 1]) {
+    // Panels pushed out (Kyle, Jan 1): centre opening widened from
+    // z +-2 to z +-3.75 so stage -> backstage ramp is an open area,
+    // not a slot to squeeze through a wall.
     const panel = new THREE.Mesh(new THREE.BoxGeometry(0.4 * S, 4 * S, 8.5), M.screen);
-    panel.position.set(STAGE_X - 2.6 * S, 3.4 * S, sz * 6.25);
-    hubGroup.add(panel);
-    segBox(hubGroup, 0.8 * S, 6.5 * S, 8.5, STAGE_X - 3.1 * S, 3.25 * S, sz * 6.25, M.truss);
-    staticBox(0.9, 7, 4.25, STAGE_X - 2.85 * S, 7, sz * 6.25);
+    panel.position.set(STAGE_X - 2.6 * S, 3.4 * S, sz * 8.0);
+    hubGroup.add(panel); registerFadeWall(panel);
+    registerFadeWall(segBox(hubGroup, 0.8 * S, 6.5 * S, 8.5, STAGE_X - 3.1 * S, 3.25 * S, sz * 8.0, M.truss));
+    staticBox(0.9, 7, 4.25, STAGE_X - 2.85 * S, 7, sz * 8.0);
   }
   // --- Door frames + signs (correct spelling, canvas text) ---
   hubDoorFrame(-64, -4.6, 0); hubSign('INTERVIEW', -64, 4.1, -4.29, 0);
@@ -12578,6 +12634,17 @@ function buildHub() {
   const hubGarden = buildGarden(-112, 0, 'east', null);
   hubGroup.add(hubGarden);
   hubDoorFrame(-99, 0, Math.PI / 2); hubSign('GARDEN', -98.55, 2.68, 0, Math.PI / 2);
+  // Perimeter guard walls (Kyle, Jan 1): hopping a lowered set wall used
+  // to land cats in the void outside the rooms (behind sets, beyond the
+  // garden fence/parking/kitchen) with no clear route back. One guard
+  // rectangle seals the whole backstage complex; east ends tie into the
+  // arena containment. Guard walls fade when they block the camera.
+  const guardM = segMat(0x2a2d34);
+  hubWall(-123, -28, -19.5, -28, 2.6, guardM, true, 0.4);   // north
+  hubWall(-123, 22, -19.5, 22, 2.6, guardM, true, 0.4);     // south
+  hubWall(-123, -28, -123, 22, 2.6, guardM, true, 0.4);     // west (beyond garden)
+  hubWall(-19.5, -28, -19.5, -19.5, 2.6, guardM, true, 0.4); // NE tie-in
+  hubWall(-19.5, 19.5, -19.5, 22, 2.6, guardM, true, 0.4);   // SE tie-in
   // Hub destructibles in the new rooms (same break system as the sets).
   const K = { group: hubKitchen, origin: new THREE.Vector3(-44, 0, -20) };
   const G = { group: hubGarden, origin: new THREE.Vector3(-112, 0, 0) };
@@ -12592,6 +12659,72 @@ function buildHub() {
   d = _setCone(); setProp(G, 'hub-garden-cone', 'Traffic cone', -3.5, 0, 3.4, 0.7, d.g, d.pieces, d.bodyH, d.bodyY, 'break-cups', 0xe8641b);
 }
 buildHub();
+// Register tall thin walls (corridor/set/kitchen/garden hub copies) for
+// camera fade. Floors (flat), counters/props (short or chunky) excluded.
+{
+  scene.updateMatrixWorld(true);
+  const bb = new THREE.Box3(), size = new THREE.Vector3();
+  const consider = (root) => root.traverse((o) => {
+    if (!o.isMesh || o.userData.fadeWall) return;
+    bb.setFromObject(o); bb.getSize(size);
+    const thin = Math.min(size.x, size.z), wide = Math.max(size.x, size.z);
+    if (size.y >= 1.1 && thin <= 1.0 && wide >= 1.3) registerFadeWall(o); // incl. locker row/doors + low wall trim
+  });
+  consider(hubGroup);
+  for (const set of Object.values(SEGMENT_SETS)) consider(set.group);
+}
+const _fadeRay = new THREE.Raycaster();
+function updateWallFade(dt) {
+  const player = cats.find((c) => c.isPlayer && c.state === 'in') || cats.find((c) => c.state === 'in');
+  const occluded = new Set();
+  if (player && FADE_WALLS.length) {
+    const t = player.bodies.torso.position;
+    // Ray fan around the cat so the whole blocking stretch of wall
+    // fades, not just the one segment dead-centre (locker doors etc).
+    const toCat = new THREE.Vector3(t.x, t.y, t.z).sub(camera.position);
+    const right = new THREE.Vector3().crossVectors(toCat, new THREE.Vector3(0, 1, 0)).normalize();
+    for (const dy of [0.4, -0.3]) for (const side of [-1.15, -0.55, 0, 0.55, 1.15]) {
+      const target = new THREE.Vector3(t.x + right.x * side, t.y + dy, t.z + right.z * side);
+      const dir = target.clone().sub(camera.position);
+      const dist = dir.length();
+      if (dist < 0.5) continue;
+      _fadeRay.set(camera.position, dir.normalize());
+      _fadeRay.far = dist - 0.6;
+      for (const hit of _fadeRay.intersectObjects(FADE_WALLS, false)) {
+        let p = hit.object, vis = true;
+        while (p) { if (!p.visible) vis = false; p = p.parent; }
+        if (vis) occluded.add(hit.object);
+      }
+    }
+  }
+  // Expand to neighbouring segments so the whole blocking stretch
+  // (locker row, wall run) fades, not one panel (Kyle, Jan 1).
+  if (occluded.size) {
+    const seeds = [...occluded].map((m) => m.getWorldPosition(new THREE.Vector3()));
+    for (const m of FADE_WALLS) {
+      if (occluded.has(m)) continue;
+      const wp = m.getWorldPosition(new THREE.Vector3());
+      if (seeds.some((sp) => Math.hypot(wp.x - sp.x, wp.z - sp.z) < 3.2)) occluded.add(m);
+    }
+  }
+  const k = Math.min(1, dt * 7);
+  for (const m of FADE_WALLS) {
+    const target = occluded.has(m) ? 0.07 : 1;
+    const cur = m.userData.fadeOpacity ?? 1;
+    const next = cur + (target - cur) * k;
+    if (Math.abs(next - cur) < 0.002 && next === cur) continue;
+    m.userData.fadeOpacity = next;
+    const clones = Array.isArray(m.material) ? m.material : [m.material];
+    clones.forEach((mat, i) => {
+      const src = m.userData.fadeSourceMats && m.userData.fadeSourceMats[i];
+      if (src && src.map && mat.map !== src.map) { mat.map = src.map; mat.color.copy(src.color); mat.needsUpdate = true; }
+    });
+    for (const mat of clones) {
+      mat.opacity = next;
+      mat.depthWrite = next > 0.6;
+    }
+  }
+}
 function hubZoneAt(x, z) {
   if (z < -13 && x > -54 && x < -34) return 'Kitchen';
   if (z < -4.6 && x >= -54.3 && x <= -49.7) return 'Kitchen Hall';
@@ -13457,6 +13590,7 @@ function animate() {
     camera.position.add(shakeOffset);
   }
   updateSkyDomes();
+  updateWallFade(dt);
   renderer.render(scene, camera);
   if (shakeOffset) camera.position.sub(shakeOffset);
 }
@@ -13560,6 +13694,12 @@ function meshPieceDefs(tpl, fit, opts = {}) {
 }
 // Swap an existing destructible prop's whole + pieces for the mesh version.
 // Flattenable chairs keep flatten (mesh squashes) then break into mesh pieces.
+function registerFadeMeshGroup(group, name, dims) {
+  // Tall thin mesh props (lockers, doors) fade like walls; barricades never.
+  if (!group || name === 'barricade') return;
+  if (dims[1] < 1.1 || Math.min(dims[0], dims[2]) > 1.2 || Math.max(dims[0], dims[2]) < 1.3) return;
+  group.traverse((o) => { if (o.isMesh) registerFadeWall(o); });
+}
 function meshifyProp(prop, name, dims, opts = {}) {
   if (!prop) return;
   loadMeshTemplate(name).then((tpl) => {
@@ -13569,7 +13709,7 @@ function meshifyProp(prop, name, dims, opts = {}) {
       if (child.isLight) continue;
       prop.group.remove(child);
     }
-    prop.group.add(fit.group);
+    prop.group.add(fit.group); registerFadeMeshGroup(fit.group, name, dims);
     const pieces = meshPieceDefs(tpl, fit, opts);
     if (pieces.length) prop.pieces = pieces;
     if (opts.threshold) { prop.threshold = opts.threshold; prop._threshold0 = opts.threshold; }
@@ -13590,7 +13730,7 @@ function meshProp(set, id, label, name, dims, x, y, z, rotY, opts = {}) {
   loadMeshTemplate(name).then((tpl) => {
     if (!tpl) { prop.group.visible = false; return; }
     const fit = fitMeshWhole(tpl, dims, opts);
-    group.add(fit.group);
+    group.add(fit.group); registerFadeMeshGroup(fit.group, name, dims);
     prop.pieces = meshPieceDefs(tpl, fit, opts);
     MESH_LOADED[name] = true;
   });
@@ -13603,7 +13743,7 @@ function meshDecor(parent, name, dims, x, y, z, rotY = 0, opts = {}) {
     const fit = fitMeshWhole(tpl, dims, opts);
     fit.group.position.set(x, y, z);
     fit.group.rotation.y = rotY;
-    parent.add(fit.group);
+    parent.add(fit.group); registerFadeMeshGroup(fit.group, name, dims);
     MESH_LOADED[name] = true;
   });
 }
@@ -13844,6 +13984,10 @@ window.__fwfArena = {
       caption: document.getElementById('segmentCaption').textContent, dur: Segment.dur,
       beats: Segment.beats.filter((b) => b.who).map((b) => ({ at: Math.round(b.at * 10) / 10, hold: b.hold ? Math.round(b.hold * 10) / 10 : null, text: b.text })) }),
     segmentSets: () => Object.keys(SEGMENT_SETS),
+    wallFadeNow: (dt) => { updateWallFade(dt || 0.5); return FADE_WALLS.filter((m) => (m.userData.fadeOpacity ?? 1) < 0.5).length; },
+    wallFade: () => FADE_WALLS.map((m) => ({ name: m.name || '(wall)',
+      opacity: Math.round((m.userData.fadeOpacity ?? 1) * 100) / 100,
+      pos: m.getWorldPosition(new THREE.Vector3()).toArray().map((n) => Math.round(n * 10) / 10) })),
     hub: (action, a, b) => {
       if (action === 'start') return startHub();
       if (action === 'exit') { exitHub(); return true; }
