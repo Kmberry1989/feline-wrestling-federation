@@ -591,6 +591,65 @@
   .menu-hero h1 .hero-red { text-shadow: 0 0 24px rgba(225,29,46,0.8), 0 3px 0 #4d060d, 0 6px 0 rgba(0,0,0,.55), 0 10px 28px rgba(0,0,0,.85); }
   #perfectFlash { -webkit-text-stroke: 1.5px rgba(0,0,0,0.85);
     text-shadow: 0 0 22px #51ff7a, 0 0 44px rgba(81,255,122,0.6), 2px 2px 0 #000, -2px 2px 0 #000, 0 3px 0 rgba(0,0,0,0.5); }
+  /* Main menu icon tiles (Kyle, Dec 31): new generated icon set, four
+     equal full-bleed art cards in a 2x2 grid, label bar underneath.
+     Replaces the big/small card split; hidden modes keep atlas icons. */
+  #matchTypeRow { grid-template-columns:1fr 1fr; gap:12px; }
+  #matchTypeRow .type-btn[data-type="story"],
+  #matchTypeRow .type-btn[data-type="multiplayer"],
+  #matchTypeRow .type-btn[data-type="hub"],
+  #matchTypeRow .type-btn[data-type="belt"] {
+    grid-column:auto; flex-direction:column; align-items:stretch; justify-content:flex-start;
+    padding:0; overflow:hidden; min-height:0; height:clamp(168px,30vh,248px);
+    border-radius:18px; border:2px solid rgba(245,179,1,.45);
+    background:#0a0a12; gap:0;
+  }
+  #matchTypeRow .type-btn[data-type="story"] { order:1; }
+  #matchTypeRow .type-btn[data-type="multiplayer"] { order:2; }
+  #matchTypeRow .type-btn[data-type="hub"] { order:3; }
+  #matchTypeRow .type-btn[data-type="belt"] { order:4; }
+  #matchTypeRow .type-btn[data-type="story"]::before,
+  #matchTypeRow .type-btn[data-type="multiplayer"]::before,
+  #matchTypeRow .type-btn[data-type="hub"]::before,
+  #matchTypeRow .type-btn[data-type="belt"]::before {
+    width:100%; height:auto; flex:1 1 auto; min-height:0; margin:0; border-radius:0;
+    background-size:cover; background-position:center;
+  }
+  #matchTypeRow .type-btn[data-type="story"]::before { background-image:url('assets/textures/icons/menu-story-v2.webp'); }
+  #matchTypeRow .type-btn[data-type="multiplayer"]::before { background-image:url('assets/textures/icons/menu-multiplayer-v2.webp'); }
+  #matchTypeRow .type-btn[data-type="hub"]::before { background-image:url('assets/textures/icons/menu-explore-v2.webp'); }
+  #matchTypeRow .type-btn[data-type="belt"]::before { background-image:url('assets/textures/icons/menu-belt-v2.webp'); }
+  #matchTypeRow .type-btn .tb-text {
+    flex:none; padding:10px 8px 12px; text-align:center;
+    background:linear-gradient(180deg,rgba(122,13,22,.92),rgba(8,8,16,.97));
+    border-top:2px solid rgba(245,179,1,.55);
+  }
+  #matchTypeRow .type-btn .tb-label,
+  #matchTypeRow .type-btn[data-type="hub"] .tb-label,
+  #matchTypeRow .type-btn[data-type="belt"] .tb-label {
+    justify-content:center; margin:0; font-size:clamp(14px,4.4vw,22px); color:#fff; white-space:nowrap;
+    text-shadow:0 2px 0 #000,0 0 14px rgba(225,29,46,.65);
+  }
+  #matchTypeRow .type-btn.selected { border-color:#f5b301; box-shadow:0 0 0 1px #f5b301,0 14px 34px rgba(0,0,0,.55); }
+  @media (orientation:portrait) {
+    #matchTypeRow .type-btn[data-type="story"],
+    #matchTypeRow .type-btn[data-type="multiplayer"],
+    #matchTypeRow .type-btn[data-type="hub"],
+    #matchTypeRow .type-btn[data-type="belt"] { height:clamp(190px,27vh,240px); }
+  }
+  @media (max-height:520px) {
+    /* Landscape phones: four tiles across so the square art is not
+       cropped into strips. */
+    #matchTypeRow { gap:10px; grid-template-columns:repeat(4,1fr); }
+    #matchTypeRow .type-btn[data-type="story"],
+    #matchTypeRow .type-btn[data-type="multiplayer"],
+    #matchTypeRow .type-btn[data-type="hub"],
+    #matchTypeRow .type-btn[data-type="belt"] { height:clamp(150px,52vh,208px); }
+    #matchTypeRow .type-btn .tb-text { padding:7px 4px 9px; }
+    #matchTypeRow .type-btn .tb-label,
+    #matchTypeRow .type-btn[data-type="hub"] .tb-label,
+    #matchTypeRow .type-btn[data-type="belt"] .tb-label { font-size:clamp(12px,2vw,17px); }
+  }
 </style>
 <script type="importmap">
 {
@@ -1829,11 +1888,14 @@ const SIGN_CHECK_MIN = 120, SIGN_CHECK_SPAN = 240, SIGN_FLIP_CHANCE = 0.25;
   const seatCandidates = [];
   // 17 people (Kyle, Dec 14: Shelly/Grandma/Tessa/Marla joined Elaine):
   // front row 9 + second-row riser 8, symmetric about the west ramp gap
-  // (no seats 165-195 degrees), min seat spacing ~3.0 m so the 3.3 m
-  // planes never overlap bodies.
+  // (no seats 158-202 degrees), min seat spacing ~3.0 m so the 3.3 m
+  // planes never overlap bodies. Ramp buffer (Kyle, Dec 31): nearest
+  // seat is 2.56 m from the ramp edge — a few steps clear of the ramp,
+  // aisle barricade lines, and spotlight fixtures (the old 164/196
+  // seats stood inside the aisle).
   const seatRows = [
-    { rr: 13.8, baseY: 0,    angles: [98, 116, 134, 150, 164, 196, 210, 226, 244] },
-    { rr: 16.3, baseY: 1.15, angles: [107, 125, 143, 159, 201, 217, 235, 253] },
+    { rr: 13.8, baseY: 0,    angles: [94, 111, 128, 143, 157, 203, 217, 232, 247] },
+    { rr: 16.3, baseY: 1.15, angles: [105, 120, 137, 152, 208, 223, 240, 255] },
   ];
   // Interleave rows so manifest order spreads people across both rows.
   for (let k = 0; k < seatRows[0].angles.length; k++) {

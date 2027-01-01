@@ -755,8 +755,8 @@ function envCrowdSeats(env) {
 function buildCrowd(g, envSeats) {
   const seats = envSeats || [];
   if (!envSeats) {
-    const rows = [{ rr: 13.8, baseY: 0, angles: [98, 116, 134, 150, 164, 196, 210, 226, 244] },
-                  { rr: 16.3, baseY: 1.15, angles: [107, 125, 143, 159, 201, 217, 235, 253] }];
+    const rows = [{ rr: 13.8, baseY: 0, angles: [94, 111, 128, 143, 157, 203, 217, 232, 247] },
+                  { rr: 16.3, baseY: 1.15, angles: [105, 120, 137, 152, 208, 223, 240, 255] }];
     for (let k = 0; k < rows[0].angles.length; k++) for (let row = 0; row < 2; row++) {
       if (k >= rows[row].angles.length) continue;
       const a = rows[row].angles[k] * Math.PI / 180, rr = rows[row].rr;
